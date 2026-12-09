@@ -25,7 +25,7 @@ jobs:
     name: Tag and publish
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -71,7 +71,7 @@ jobs:
           echo "--- notes preview ---"
           head -20 release-notes.md
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.tagcheck.outputs.exists == 'false'
         with:
           node-version: ${{ env.NODE_VERSION }}
