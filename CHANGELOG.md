@@ -8,6 +8,25 @@ The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
 publishes a GitHub Release from that section's body. Add a new section at the
 top when cutting a release — do not edit a released section.
 
+## v0.1.1 — 2026-12-09
+
+### Fixes
+
+- The production build is now a single self-contained `index.html` with the
+  JavaScript and CSS inlined. Previously the bundle referenced `/assets/*.js`
+  and `/assets/*.css` from the filesystem root, so opening `index.html` from
+  disk failed with "Not allowed to load local resource" and then with a
+  `file://` CORS error, because browsers refuse to load module scripts and
+  stylesheets over `file://`. The built artifact now works both served over
+  HTTP and opened directly from disk, which is how the downloadable site
+  artifact is normally used.
+
+### Infrastructure
+
+- CI's bundle guard now asserts the single-file shape (no `dist/assets/`, an
+  inlined module script and style, and no root-absolute asset URLs) instead of
+  requiring `dist/assets/*.js` and `*.css`.
+
 ## v0.1.0 — 2026-12-09
 
 ### Features
