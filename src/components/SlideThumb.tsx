@@ -1,0 +1,133 @@
+import type { Slide } from '../lib/types.ts';
+import { currentVersion } from '../lib/selection.ts';
+import { AlertIcon, LeafIcon } from './icons.tsx';
+
+interface SlideThumbProps {
+  slide: Slide;
+}
+
+/** A small CSS-only rendition of the slide, keyed by its visual type. */
+export function SlideThumb({ slide }: SlideThumbProps) {
+  const { title } = currentVersion(slide);
+
+  return (
+    <span className="thumb" data-visual={slide.visual}>
+      {slide.visual === 'image' ? (
+        <span className="thumb__image">{slide.imageLabel ?? title}</span>
+      ) : (
+        <Content slide={slide} title={title} />
+      )}
+    </span>
+  );
+}
+
+function Content({ slide, title }: { slide: Slide; title: string }) {
+  switch (slide.visual) {
+    case 'title':
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          <span className="thumb__line thumb__line--short" />
+          <svg className="thumb__wave" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden>
+            <path d="M0 40V16c22 0 34 16 56 16s26-10 44-10v18Z" fill="#cfdff7" />
+            <path d="M0 40V26c18 0 30 14 52 14s30-6 48-6v6Z" fill="#9dc0ee" />
+          </svg>
+        </>
+      );
+
+    case 'agenda':
+      return (
+        <span className="thumb__agenda">
+          <span className="thumb__label">{title}</span>
+          {[0, 1, 2].map((i) => (
+            <span className="thumb__agenda-row" key={i}>
+              <span className="thumb__dot" />
+              <span className="thumb__line" style={{ width: `${70 - i * 12}%` }} />
+            </span>
+          ))}
+        </span>
+      );
+
+    case 'chart':
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          <span className="thumb__bars">
+            {[38, 58, 46, 78].map((h, i) => (
+              <span className="thumb__bar" key={i} style={{ height: `${h}%` }} />
+            ))}
+          </span>
+        </>
+      );
+
+    case 'donut':
+      return (
+        <span className="thumb__agenda-row">
+          <span className="thumb__donut" />
+          <span style={{ flex: 1 }}>
+            <span className="thumb__line" />
+            <span className="thumb__line thumb__line--short" style={{ marginTop: 5 }} />
+          </span>
+        </span>
+      );
+
+    case 'warning':
+      return (
+        <span className="thumb__agenda-row">
+          <span className="thumb__icon thumb__icon--warning">
+            <AlertIcon size={15} strokeWidth={2.2} />
+          </span>
+          <span style={{ flex: 1 }}>
+            <span className="thumb__line" />
+            <span className="thumb__line thumb__line--short" style={{ marginTop: 5 }} />
+          </span>
+        </span>
+      );
+
+    case 'leaf':
+      return (
+        <span className="thumb__agenda-row">
+          <span className="thumb__icon thumb__icon--leaf">
+            <LeafIcon size={15} strokeWidth={2.2} />
+          </span>
+          <span style={{ flex: 1 }}>
+            <span className="thumb__line" />
+            <span className="thumb__line thumb__line--short" style={{ marginTop: 5 }} />
+          </span>
+        </span>
+      );
+
+    case 'gantt':
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          <span className="thumb__gantt">
+            <span className="thumb__gantt-row" style={{ width: '46%' }} />
+            <span className="thumb__gantt-row" style={{ width: '72%', marginLeft: '14%' }} />
+            <span className="thumb__gantt-row" style={{ width: '54%', marginLeft: '30%' }} />
+          </span>
+        </>
+      );
+
+    case 'checklist':
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          {[0, 1, 2].map((i) => (
+            <span className="thumb__check-row" key={i}>
+              ✓<span className="thumb__line" style={{ width: `${78 - i * 14}%` }} />
+            </span>
+          ))}
+        </>
+      );
+
+    default:
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          <span className="thumb__line" />
+          <span className="thumb__line thumb__line--short" />
+        </>
+      );
+  }
+}

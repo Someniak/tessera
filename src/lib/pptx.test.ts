@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
+import { buildPptxBlob } from './download.ts';
+import { readPptx } from './pptx/read.ts';
+import { buildPptxParts } from './pptx/write.ts';
+import type { ExportSlide } from './selection.ts';
+
+const SLIDES: ExportSlide[] = [
+  { title: 'Project Plan', body: ['Quarterly delivery plan', 'Owner: Platform team'] },
+  { title: 'Risks & <Escapes>', body: ['Single owner', 'No rollback rehearsal'] },
+];
+
+const REQUIRED_PARTS = [
+  '[Content_Types].xml',
+  '_rels/.rels',
+  'ppt/presentation.xml',
+  'ppt/_rels/presentation.xml.rels',
+  'ppt/slideMasters/slideMaster1.xml',
+  'ppt/slideLayouts/slideLayout1.xml',
+  'ppt/theme/theme1.xml',
+  'ppt/slides/slide1.xml',
+  'ppt/slides/_rels/slide1.xml.rels',
+  'ppt/slides/slide2.xml',
+];
+
+describe('buildPptxParts', () => {
+  it('produces every part a PowerPoint reader needs', () => {
+    const parts = buildPptxParts(SLIDES);
+    for (const path of REQUIRED_PARTS) {
+      expect(Object.keys(parts), `missing ${path}`).toContain(path);
+    }
+  });
+
+  it('writes one slide part and a relationship per slide', () => {
+    const parts = buildPptxParts(SLIDES);
+    const slides = Object.keys(parts).filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p));
+    expect(slides).toHaveLength(2);
+    expect(parts['ppt/_rels/presentation.xml.rels']).toContain('slide2.xml');
+  });
+
+  it('lists every slide in the content types and slide id list', () => {
+    const parts = buildPptxParts(SLIDES);
+    expect(parts['[Content_Types].xml']).toContain('/ppt/slides/slide2.xml');
+    expect(parts['ppt/presentation.xml']).toContain('r:id="rId3"');
+  });
+
+  it('escapes XML metacharacters in slide text', () => {
+    const xml = buildPptxParts(SLIDES)['ppt/slides/slide2.xml'] ?? '';
+    expect(xml).toContain('Risks &amp; &lt;Escapes&gt;');
+    expect(xml).not.toContain('<Escapes>');
+  });
+});
+
+describe('pptx round-trip', () => {
+  it('reads back the slides written by the exporter', async () => {
+    const blob = await buildPptxBlob(SLIDES);
+    const imported = await readPptx(blob);
+
+    expect(imported).toHaveLength(2);
+    expect(imported[0]?.title).toBe('Project Plan');
+    expect(imported[0]?.body).toEqual(['Quarterly delivery plan', 'Owner: Platform team']);
+    expect(imported[1]?.title).toBe('Risks & <Escapes>');
+  });
+
+  it('produces a non-empty zip container', async () => {
+    const blob = await buildPptxBlob(SLIDES);
+    expect(blob.size).toBeGreaterThan(1000);
+    const zip = await JSZip.loadAsync(blob);
+    expect(Object.keys(zip.files).length).toBeGreaterThanOrEqual(REQUIRED_PARTS.length);
+  });
+
+  it('handles an empty deck without throwing', async () => {
+    const blob = await buildPptxBlob([]);
+    await expect(readPptx(blob)).rejects.toThrow(/No slides found/);
+  });
+});
+
+describe('readPptx ordering', () => {
+  it('follows presentation.xml order rather than file names', async () => {
+    const parts = buildPptxParts(SLIDES);
+    const reordered = { ...parts };
+    // Swap the display order of the two slides.
+    reordered['ppt/presentation.xml'] = (parts['ppt/presentation.xml'] ?? '').replace(
+      '<p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/>',
+      '<p:sldId id="256" r:id="rId3"/><p:sldId id="257" r:id="rId2"/>',
+    );
+
+    const zip = new JSZip();
+    for (const [path, xml] of Object.entries(reordered)) zip.file(path, xml);
+    const imported = await readPptx(await zip.generateAsync({ type: 'blob' }));
+
+    expect(imported.map((s) => s.title)).toEqual(['Risks & <Escapes>', 'Project Plan']);
+  });
+
+  it('rejects a zip that contains no slides', async () => {
+    const zip = new JSZip();
+    zip.file('hello.txt', 'not a deck');
+    const blob = await zip.generateAsync({ type: 'blob' });
+    await expect(readPptx(blob)).rejects.toThrow(/No slides found/);
+  });
+});

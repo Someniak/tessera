@@ -1,0 +1,46 @@
+# Contribution notes
+
+Short conventions for working in this repo. Read `README.md` first for the model.
+
+## The model is the contract
+
+Slides are owned by the pool; decks are derived. If a change makes a slide
+depend on a deck, or lets an export mutate the pool, it is wrong — see
+`src/lib/repository.test.ts`, which pins this.
+
+Version history is **append-only**. Restoring an older version appends it as a
+new version rather than deleting the versions in between
+(`src/lib/versions.ts`). Do not introduce a truncating restore.
+
+## Before opening a PR
+
+```sh
+npm run build          # typecheck + bundle
+npm test               # unit tests
+npm run preview &      # for the two checks below
+npm run verify:ui
+npm run verify:versions
+```
+
+The two `verify:*` scripts drive a real Chromium against the preview server.
+They need `npx playwright install chromium` once. On a host without the
+Chromium system libraries, install Playwright's deps or set
+`LD_LIBRARY_PATH`/`FONTCONFIG_FILE` as appropriate.
+
+## Conventions
+
+- **No new dependencies without need.** `pptx` read/write is hand-rolled OOXML
+  over `jszip`; keep it that way rather than pulling in a presentation library.
+- **Brand strings live in `src/brand.ts`.** Never hardcode the product name.
+- **Pure logic goes in `src/lib/`,** React in `src/components/`. Anything in
+  `lib/` should be testable without a DOM.
+- **Export order is pool order.** A deck is the selected slides sorted by
+  `number`; do not silently reorder.
+- **Imported slides carry text only.** Images, charts and layout are not
+  preserved on import — the visual degrades to a text slide.
+
+## Known gaps
+
+- No persistence: the pool is seeded in memory from `src/data/demoRepository.ts`
+  and resets on reload.
+- The version diff compares body lines only, not titles.
