@@ -57,6 +57,8 @@ Requires Node 20+. No backend, no database, no config.
 | `npm run verify:ui` | End-to-end checks against `npm run preview` (Playwright) |
 | `npm run verify:versions` | End-to-end checks for the Versions view |
 
+Both `verify:*` scripts accept `PREVIEW_URL` to target a different port.
+
 ## Features
 
 **Browse & select** — the pool grouped by topic tag (or flattened with
@@ -114,6 +116,32 @@ listed once, and exporting never mutates the repository.
 
 The pool is seeded in memory from `src/data/demoRepository.ts`; there is no
 persistence layer, so a reload resets it.
+
+## CI and releases
+
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
+
+1. **quality** — `npm ci`, typecheck, unit tests.
+2. **build** — production build, then a guard that fails if the bundle is
+   missing its entry point or suspiciously small, so a broken build can never be
+   published as a green artifact.
+3. **verify** — Chromium installed, preview server started, both Playwright
+   suites run. Failure screenshots are uploaded when it breaks.
+
+The **build** job publishes the deployable site as the `tessera-site-<sha>`
+artifact: the contents of `dist/` plus a `BUILD-INFO.txt` recording commit,
+branch and run. Download it from the Actions run and serve the directory as
+static files — that is the whole deployment.
+
+`.github/workflows/release.yml` owns tagging. On a `CHANGELOG.md` change to
+`main` it reads the newest `## vX.Y.Z` heading, extracts that section as the
+release notes, builds the bundle, and creates the tag and GitHub Release with
+the site attached as a zip. It is a no-op if the tag already exists, so bumping
+the changelog without changing the version is safe.
+
+To cut a release: add a new `## vX.Y.Z — YYYY-MM-DD` section at the top of
+[CHANGELOG.md](CHANGELOG.md), merge it to `main`, and let the workflow publish.
+Do not tag by hand.
 
 ## Screenshots
 

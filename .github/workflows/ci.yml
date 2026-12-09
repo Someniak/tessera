@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  quality:
+    name: Typecheck and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  build:
+    name: Build bundle
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      # Fail the job if the bundle is empty or missing the entry point, so a
+      # broken build can never be published as a green artifact.
+      - name: Verify bundle
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -f dist/favicon.svg
+          ls -1 dist/assets/*.js  > /dev/null
+          ls -1 dist/assets/*.css > /dev/null
+          size=$(du -sk dist | cut -f1)
+          echo "Bundle size: ${size} KB"
+          test "$size" -gt 20
+
+      # The deployable site: static files only, no sources, no node_modules.
+      - name: Package artifact
+        run: |
+          set -euo pipefail
+          mkdir -p artifact
+          cp -R dist/. artifact/
+          cat > artifact/BUILD-INFO.txt <<EOF
+          name:    ${{ github.repository }}
+          commit:  ${{ github.sha }}
+          ref:     ${{ github.ref_name }}
+          run:     ${{ github.run_id }} / ${{ github.run_number }}
+          node:    ${{ env.NODE_VERSION }}
+          built:   $(date -u +%Y-%m-%dT%H:%M:%SZ)
+          EOF
+
+      - name: Upload site bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: tessera-site-${{ github.sha }}
+          path: artifact
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - run: npm run build
+
+      - name: Start preview server
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 &
+          for i in $(seq 1 40); do
+            if curl -sf -o /dev/null http://127.0.0.1:4173/; then
+              echo "preview up after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "preview server did not start" >&2
+          exit 1
+
+      - run: npm run verify:ui
+      - run: npm run verify:versions
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots-${{ github.sha }}
+          path: tmp
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,102 @@
+name: Release
+
+# Derives the release from CHANGELOG.md: the newest `## vX.Y.Z` heading owns the
+# version, its section body becomes the GitHub Release notes. Push a commit that
+# bumps the changelog (normally via a PR merge to main) and this runs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - CHANGELOG.md
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  release:
+    name: Tag and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version from changelog
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 -E '^## v[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md \
+            | sed -E 's/^## (v[0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+          if [ -z "${version}" ]; then
+            echo "No '## vX.Y.Z' heading found in CHANGELOG.md" >&2
+            exit 1
+          fi
+          echo "value=${version}" >> "$GITHUB_OUTPUT"
+          echo "Resolved ${version}"
+
+      - name: Check whether the tag already exists
+        id: tagcheck
+        run: |
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/${{ steps.version.outputs.value }}" > /dev/null; then
+            echo "Tag ${{ steps.version.outputs.value }} already exists; nothing to release."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract release notes
+        if: steps.tagcheck.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          awk -v ver="${{ steps.version.outputs.value }}" '
+            $0 ~ "^## " ver "([ ]|$)" { inside = 1; next }
+            inside && /^## v[0-9]/ { exit }
+            inside && /^---$/ { exit }
+            inside { print }
+          ' CHANGELOG.md > release-notes.md
+          sed -i -e '/./,$!d' release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "Release notes came out empty" >&2
+            exit 1
+          fi
+          echo "--- notes preview ---"
+          head -20 release-notes.md
+
+      - uses: actions/setup-node@v4
+        if: steps.tagcheck.outputs.exists == 'false'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Build release bundle
+        if: steps.tagcheck.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cd dist
+          zip -qr "../tessera-${{ steps.version.outputs.value }}.zip" .
+          cd ..
+          ls -la "tessera-${{ steps.version.outputs.value }}.zip"
+
+      - name: Create tag and GitHub Release
+        if: steps.tagcheck.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.version.outputs.value }}"
+          gh release create "${tag}" \
+            --title "Tessera ${tag}" \
+            --notes-file release-notes.md \
+            --target "${{ github.sha }}" \
+            "tessera-${tag}.zip#Static site bundle (unzip and serve)"
