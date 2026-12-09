@@ -74,7 +74,7 @@ jobs:
           EOF
 
       - name: Upload site bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tessera-site-${{ github.sha }}
           path: artifact
@@ -118,7 +118,7 @@ jobs:
 
       - name: Upload failure screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failure-screenshots-${{ github.sha }}
           path: tmp
