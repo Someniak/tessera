@@ -51,7 +51,7 @@ Requires Node 20+. No backend, no database, no config.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Dev server with hot reload |
-| `npm run build` | Type-check, then bundle to `dist/` |
+| `npm run build` | Type-check, then bundle to `dist/` as a single `index.html` |
 | `npm run preview` | Serve the production bundle on port 4173 |
 | `npm test` | Unit tests (Vitest) |
 | `npm run verify:ui` | End-to-end checks against `npm run preview` (Playwright) |
@@ -132,6 +132,15 @@ The **build** job publishes the deployable site as the `tessera-site-<sha>`
 artifact: the contents of `dist/` plus a `BUILD-INFO.txt` recording commit,
 branch and run. Download it from the Actions run and serve the directory as
 static files — that is the whole deployment.
+
+The bundle is deliberately a **single self-contained `index.html`**: JavaScript
+and CSS are inlined, so nothing is fetched at runtime. That means the artifact
+also works when it is double-clicked from disk (`file://`) instead of served over
+HTTP, which a normal multi-file bundle cannot do — browsers block module scripts
+and stylesheets loaded over `file://`. `dist/` therefore holds only `index.html`
+and `favicon.svg`, with no `dist/assets/` directory. The trade-off is that the
+page is one ~300 KB file (JS is not cached separately between deploys) and the
+app must not rely on runtime `fetch()` of files shipped next to `index.html`.
 
 `.github/workflows/release.yml` owns tagging. On a `CHANGELOG.md` change to
 `main` it reads the newest `## vX.Y.Z` heading, extracts that section as the

@@ -45,15 +45,20 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-      # Fail the job if the bundle is empty or missing the entry point, so a
+      # Fail the job if the bundle is empty or missing its entry point, so a
       # broken build can never be published as a green artifact.
+      # The build is a single self-contained index.html (JS and CSS inlined) so
+      # it also works when opened straight from disk instead of a web server.
       - name: Verify bundle
         run: |
           set -euo pipefail
           test -f dist/index.html
           test -f dist/favicon.svg
-          ls -1 dist/assets/*.js  > /dev/null
-          ls -1 dist/assets/*.css > /dev/null
+          test ! -d dist/assets
+          grep -q '<script type="module"' dist/index.html
+          grep -q '<style' dist/index.html
+          # Nothing may be fetched at runtime: no root-absolute or assets/ URLs.
+          ! grep -qE '(src|href)="(/|\./assets/)' dist/index.html
           size=$(du -sk dist | cut -f1)
           echo "Bundle size: ${size} KB"
           test "$size" -gt 20
