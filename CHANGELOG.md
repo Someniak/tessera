@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
+publishes a GitHub Release from that section's body. Add a new section at the
+top when cutting a release — do not edit a released section.
+
+## v0.1.0 — 2026-12-09
+
+### Features
+
+- Slide pool with per-slide topic tags. A slide is the owned artifact — it has
+  an id, tags, a visual type and its own append-only version history — while a
+  deck exists only as export output.
+- Grouping by primary tag, with secondary tags shown as chips and still
+  matchable by the tag filter. Untagged slides collect in a trailing group.
+- Flat "Ungrouped" view for scanning the whole pool as one list.
+- Selection: per-tag select all/clear, All/Selected filters, tag and type
+  filters, title search, and grid or list layouts.
+- Export composes the selection into a real `.pptx`, written as hand-rolled
+  OOXML over jszip, in either latest-only or every-version-oldest-first mode,
+  with an editable file name.
+- Import reads `.pptx` files by drag-and-drop or picker, resolves slide order
+  through `presentation.xml` relationships rather than filenames, and extracts
+  title and body text.
+- Import can file slides under a chosen tag, at a chosen position, and either
+  append versions to slides whose title already exists or add them as new
+  slides.
+- Versions view lists every slide with more than one version, newest first,
+  with a line diff against the previous version.
+- Restoring an older version appends it as a new version instead of deleting
+  the versions in between, so history stays append-only and a restore is
+  itself undoable.
+- Brand identity centralized in `src/brand.ts`, with a mosaic mark and a
+  matching favicon, so renaming is a single edit.
+
+### Infrastructure
+
+- GitHub Actions CI runs typecheck, unit tests, the production build and both
+  Playwright verification suites, then publishes the built bundle as a
+  downloadable artifact.
+- Release workflow derives the tag and GitHub Release from this changelog and
+  attaches the same bundle.
+
+### Documentation
+
+- `README.md` describes the pool-to-deck model, features, layout and scripts.
+- `CONTRIBUTING.md` pins the invariants (pool ownership, append-only history,
+  export order) and lists the known gaps.
+- Reference screenshots in `docs/screenshots/`.
+
+---

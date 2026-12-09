@@ -39,6 +39,18 @@ Chromium system libraries, install Playwright's deps or set
 - **Imported slides carry text only.** Images, charts and layout are not
   preserved on import — the visual degrades to a text slide.
 
+## Releases
+
+Tagging is owned by `.github/workflows/release.yml`, which reads the version
+from `CHANGELOG.md`. **Never tag by hand and never push to `main` directly** —
+add a `## vX.Y.Z — YYYY-MM-DD` section at the top of the changelog in your PR
+and the workflow tags and publishes once it merges.
+
+Changelog conventions: group entries under Features / Bug Fixes / Refactoring /
+Infrastructure / Documentation / Tests / Chores, write in the present tense
+("Add", not "Added"), and keep one line per change. Do not edit a section that
+has already been released.
+
 ## Known gaps
 
 - No persistence: the pool is seeded in memory from `src/data/demoRepository.ts`
