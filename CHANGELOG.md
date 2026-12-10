@@ -20,10 +20,17 @@ top when cutting a release — do not edit a released section.
   `@aiden0z/pptx-renderer` (pure JavaScript, no WebAssembly, no server).
 - Map Wingdings/Symbol bullet glyphs to Unicode arrows and checks in previews.
 - Flag exports that mix decks with different page sizes.
+- Condense the library title, counts, filters and view controls into one sticky
+  bar, reclaiming roughly 200px of vertical space above the first card row.
 
 ### Fixes
 
 - Importing a deck no longer discards everything except title and body text.
+
+### Tests
+
+- Add lossless-export unit tests and end-to-end checks that exported slide XML
+  is byte-identical to the imported slide.
 
 ## v0.1.2 — 2026-12-10
 
