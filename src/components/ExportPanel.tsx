@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { VersionMode } from '../lib/selection.ts';
 import {
-  ChevronDownIcon,
   ExportIcon,
   FileIcon,
   FileStackIcon,
@@ -42,33 +41,41 @@ export function ExportPanel({
 
   return (
     <div className="export">
-      <p className="export__hint">
-        Compose these slides into a PowerPoint deck.
-      </p>
-
       <div className="export__card">
         <div className="export__row">
-          <SlideStackIcon size={18} />
-          <span>
-            <strong>{selectedCount}</strong> slide{selectedCount === 1 ? '' : 's'} selected
-            {selectedCount === 0 ? (
-              <span className="export__row-sub">of {totalCount} in the library</span>
-            ) : null}
+          <span className="export__icon">
+            <SlideStackIcon size={17} />
+          </span>
+          <span className="export__row-label">
+            <span className="export__row-title">
+              {selectedCount === 0 ? 'No slides selected' : (
+                <>
+                  <strong>{selectedCount}</strong> slide{selectedCount === 1 ? '' : 's'} selected
+                </>
+              )}
+            </span>
+            <span className="export__row-sub">
+              {selectedCount === 0
+                ? `Pick from ${totalCount} slide${totalCount === 1 ? '' : 's'} in the library`
+                : `of ${totalCount} in the library`}
+            </span>
           </span>
         </div>
 
         <div className="export__row export__row--select">
-          <FileStackIcon size={18} />
+          <span className="export__icon">
+            <FileStackIcon size={17} />
+          </span>
           <span className="export__row-label">
-            Including versions
+            <span className="export__row-title">Versions</span>
             <span className="export__row-sub">
               {mode === 'latest'
                 ? 'Latest version of each slide'
-                : 'All saved versions per slide'}
+                : 'Every saved version, oldest first'}
             </span>
           </span>
           <select
-            className="select"
+            className="select select--compact"
             aria-label="Including versions"
             value={mode}
             onChange={(e) => onModeChange(e.target.value as VersionMode)}
@@ -79,26 +86,29 @@ export function ExportPanel({
         </div>
 
         <div className="export__row">
-          <PptxGlyph size={18} />
-          <span className="export__row-label">
-            Output
-            <span className="export__row-sub">PowerPoint (.pptx)</span>
+          <span className="export__icon">
+            <PptxGlyph size={17} />
           </span>
-          <ChevronDownIcon size={16} className="export__row-chevron" />
+          <span className="export__row-label">
+            <span className="export__row-title">Format</span>
+            <span className="export__row-sub">PowerPoint presentation</span>
+          </span>
+          <span className="export__value">.pptx</span>
         </div>
 
-        <div className="export__row">
-          <FileIcon size={18} />
-          <span className="export__row-label" style={{ flex: 1 }}>
-            File name
+        <label className="export__row export__row--field">
+          <span className="export__icon">
+            <FileIcon size={17} />
+          </span>
+          <span className="export__row-label">
+            <span className="export__row-title">File name</span>
             <input
               className="export__file"
-              aria-label="File name"
               value={fileName}
               onChange={(e) => onFileNameChange(e.target.value)}
             />
           </span>
-        </div>
+        </label>
       </div>
 
       <button
@@ -112,6 +122,11 @@ export function ExportPanel({
           ? busyLabel
           : `Export ${selectedCount} slide${selectedCount === 1 ? '' : 's'}`}
       </button>
+
+      <p className="export__note">
+        Slides are copied into a new file. Nothing in the library changes, and the deck is not
+        stored — export again whenever you need it.
+      </p>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { Slide, SlideVersion } from './types.ts';
+import type { Slide, SlideSource, SlideVersion } from './types.ts';
 
 export function currentVersion(slide: Slide): SlideVersion {
   const latest = slide.versions[slide.versions.length - 1];
@@ -38,6 +38,8 @@ export type VersionMode = 'latest' | 'withHistory';
 export interface ExportSlide {
   title: string;
   body: string[];
+  /** Original part to copy verbatim; absent for synthesised slides. */
+  source?: SlideSource | undefined;
 }
 
 export interface ExportPlan {
@@ -68,7 +70,11 @@ export function planExport(
   for (const slide of chosen) {
     const versions = mode === 'withHistory' ? slide.versions : slide.versions.slice(-1);
     for (const v of versions) {
-      out.push({ title: v.title, body: [...v.body] });
+      out.push({
+        title: v.title,
+        body: [...v.body],
+        ...(v.source ? { source: v.source } : {}),
+      });
     }
   }
 

@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { planExport, toggleId, toggleTag, type VersionMode } from './lib/selection.ts';
-import { buildPptxBlob, downloadBlob } from './lib/download.ts';
+import { buildDeck, downloadBlob } from './lib/download.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
 import { ImportDialog } from './components/ImportDialog.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
 import {
+  AlertIcon,
+  CheckIcon,
   CloseIcon,
   ExportIcon,
   ImportIcon,
@@ -16,8 +18,15 @@ import {
 import { fileImportedSlides, type ImportRequest } from './lib/import.ts';
 import { recordSnapshot } from './lib/history.ts';
 import { activeLibrary, addLibrary, createCollection, selectLibrary, updateActive } from './lib/libraries.ts';
+import { storeDeck } from './lib/decks.ts';
 import { LibrarySwitcher } from './components/LibrarySwitcher.tsx';
 import { Drawer } from './components/Drawer.tsx';
+
+interface Notice {
+  id: number;
+  message: string;
+  tone: 'success' | 'error';
+}
 
 export function App() {
   const [collection, setCollection] = useState(() => createCollection());
@@ -27,11 +36,13 @@ export function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState('');
   const [fileName, setFileName] = useState('Presentation.pptx');
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const repository = activeLibrary(collection);
+  const drawerOpen = importOpen || exportOpen;
 
   const plan = useMemo(
     () => planExport(repository.slides, selected, mode, 'Presentation'),
@@ -51,6 +62,36 @@ export function App() {
     });
   }, [repository, filter, selected, query]);
 
+  const pushNotice = useCallback((message: string, tone: Notice['tone'] = 'success') => {
+    setNotice({ id: Date.now(), message, tone });
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // "/" focuses search, the way most library and editor tools behave.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = document.activeElement;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const handleToggle = useCallback((id: string) => {
     setSelected((prev) => toggleId(prev, id));
   }, []);
@@ -66,31 +107,40 @@ export function App() {
     if (plan.slides.length === 0) return;
     setExporting(true);
     try {
-      const blob = await buildPptxBlob(plan.slides);
-      downloadBlob(blob, fileName.trim() || plan.fileName);
-      setNotice(
-        `Exported ${plan.slideCount} slide${plan.slideCount === 1 ? '' : 's'} as a deck.`,
+      const built = await buildDeck(plan.slides);
+      downloadBlob(built.blob, fileName.trim() || plan.fileName);
+      const count = `${plan.slideCount} slide${plan.slideCount === 1 ? '' : 's'}`;
+      pushNotice(
+        !built.lossless
+          ? `Exported ${count} as a deck.`
+          : built.mixedSizes
+            ? `Exported ${count}, original formatting preserved. The selection mixes page sizes, so PowerPoint uses the first slide's size.`
+            : `Exported ${count} with original formatting preserved.`,
       );
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : 'Export failed.');
+      pushNotice(cause instanceof Error ? cause.message : 'Export failed.', 'error');
     } finally {
       setExporting(false);
     }
-  }, [plan, fileName]);
+  }, [plan, fileName, pushNotice]);
 
-  const handleImport = useCallback((request: ImportRequest) => {
-    setCollection((prev) =>
-      updateActive(prev, (library) =>
-        recordSnapshot(
-          fileImportedSlides(library, request),
-          `Import: ${request.fileName}`,
+  const handleImport = useCallback(
+    (request: ImportRequest) => {
+      const deckId = request.bytes ? storeDeck(request.fileName, request.bytes).id : undefined;
+      setCollection((prev) =>
+        updateActive(prev, (library) =>
+          recordSnapshot(
+            fileImportedSlides(library, { ...request, deckId }),
+            `Import: ${request.fileName}`,
+          ),
         ),
-      ),
-    );
-    setNotice(
-      `Filed ${request.slides.length} slide${request.slides.length === 1 ? '' : 's'} from ${request.fileName} into the library.`,
-    );
-  }, []);
+      );
+      pushNotice(
+        `Filed ${request.slides.length} slide${request.slides.length === 1 ? '' : 's'} from ${request.fileName} into the library.`,
+      );
+    },
+    [pushNotice],
+  );
 
   const handleSelectLibrary = useCallback((id: string) => {
     setCollection((prev) => selectLibrary(prev, id));
@@ -102,50 +152,76 @@ export function App() {
     setSelected(new Set());
   }, []);
 
+  const openImport = useCallback(() => {
+    setExportOpen(false);
+    setImportOpen(true);
+  }, []);
+
   return (
     <div className="app">
-      <div className={`main${importOpen || exportOpen ? ' main--drawer' : ''}`}>
+      <a className="skip-link" href="#library">
+        Skip to slide library
+      </a>
+
+      <div className={`main${drawerOpen ? ' main--drawer' : ''}`}>
         <header className="header">
           <div className="header__brand">
-            <BrandMark size={24} />
-            <span className="header__brand-name">{BRAND.name}</span>
+            <BrandMark size={28} />
+            <span className="header__wordmark">
+              <span className="header__brand-name">{BRAND.name}</span>
+              <span className="header__brand-tag">{BRAND.tagline}</span>
+            </span>
           </div>
+
+          <span className="header__divider" aria-hidden />
 
           <div className="header__library">
-            <LibrarySwitcher 
-              libraries={collection.libraries} 
-              activeId={repository.id} 
-              onSelect={handleSelectLibrary} 
+            <LibrarySwitcher
+              libraries={collection.libraries}
+              activeId={repository.id}
+              onSelect={handleSelectLibrary}
             />
+            <button
+              type="button"
+              className="icon-btn icon-btn--sm icon-btn--onDark"
+              aria-label="New library"
+              title="New library"
+              onClick={handleNewLibrary}
+            >
+              <PlusIcon size={16} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="icon-btn icon-btn--subtle"
-            aria-label="New library"
-            title="New library"
-            onClick={handleNewLibrary}
-          >
-            <PlusIcon size={16} />
-          </button>
 
-          <label className="header__search">
-            <SearchIcon size={16} />
+          <div className="header__spacer" />
+
+          <label className="search">
+            <SearchIcon size={16} className="search__icon" />
             <span className="sr-only">Search slides</span>
             <input
+              ref={searchRef}
               type="search"
               placeholder="Search slides…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setQuery('');
+                  event.currentTarget.blur();
+                }
+              }}
             />
+            {query === '' ? (
+              <kbd className="search__hint" aria-hidden>
+                /
+              </kbd>
+            ) : null}
           </label>
 
           <button
             type="button"
-            className="btn btn--ghost header__import"
-            onClick={() => {
-              setExportOpen(false);
-              setImportOpen(true);
-            }}
+            className="btn btn--ghost btn--sm header__import"
+            aria-label="Import"
+            onClick={openImport}
           >
             <ImportIcon size={16} />
             <span className="btn__label">Import</span>
@@ -153,7 +229,8 @@ export function App() {
 
           <button
             type="button"
-            className="btn btn--primary header__export"
+            className="btn btn--primary btn--sm header__export"
+            aria-label="Export"
             onClick={() => {
               setImportOpen(false);
               setExportOpen(true);
@@ -164,17 +241,21 @@ export function App() {
           </button>
         </header>
 
-        <div className="workspace">
+        <main className="workspace" id="library" tabIndex={-1}>
           <SlidePicker
             repository={repository}
             slides={slides}
             selected={selected}
             filter={filter}
+            query={query}
             onFilterChange={setFilter}
             onToggle={handleToggle}
             onToggleTag={handleToggleTag}
+            onClearSelection={() => setSelected(new Set())}
+            onClearQuery={() => setQuery('')}
+            onImport={openImport}
           />
-        </div>
+        </main>
 
         <ImportDialog
           open={importOpen}
@@ -190,10 +271,15 @@ export function App() {
 
         <Drawer open={exportOpen} onClose={() => setExportOpen(false)} labelledBy="export-title">
           <header className="dialog__head">
-            <ExportIcon size={22} />
-            <h2 className="dialog__title" id="export-title">
-              Export
-            </h2>
+            <span className="dialog__badge">
+              <ExportIcon size={18} />
+            </span>
+            <div className="dialog__heading">
+              <h2 className="dialog__title" id="export-title">
+                Export
+              </h2>
+              <p className="dialog__subtitle">Compose the selected slides into a deck.</p>
+            </div>
             <button
               type="button"
               className="icon-btn dialog__close"
@@ -219,16 +305,22 @@ export function App() {
       </div>
 
       {notice ? (
-        <div className="toast" role="status">
-          {notice}
+        <div
+          key={notice.id}
+          className={`toast toast--${notice.tone}`}
+          role={notice.tone === 'error' ? 'alert' : 'status'}
+        >
+          <span className="toast__icon" aria-hidden>
+            {notice.tone === 'error' ? <AlertIcon size={15} /> : <CheckIcon size={15} strokeWidth={2.6} />}
+          </span>
+          <span className="toast__text">{notice.message}</span>
           <button
             type="button"
-            className="icon-btn"
-            aria-label="Dismiss"
-            style={{ color: '#fff', width: 24, height: 24 }}
+            className="toast__close"
+            aria-label="Dismiss notification"
             onClick={() => setNotice(null)}
           >
-            ×
+            <CloseIcon size={14} />
           </button>
         </div>
       ) : null}

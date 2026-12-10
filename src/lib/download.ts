@@ -1,16 +1,44 @@
 import JSZip from 'jszip';
-import { buildPptxParts } from '../lib/pptx/write.ts';
-import type { ExportSlide } from '../lib/selection.ts';
+import { buildPptxParts } from './pptx/write.ts';
+import { buildLosslessDeck } from './pptx/splice.ts';
+import type { ExportSlide } from './selection.ts';
 
 const MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
-/** Serialises the OOXML parts into a real .pptx blob. */
-export async function buildPptxBlob(slides: readonly ExportSlide[]): Promise<Blob> {
+export interface BuiltDeck {
+  blob: Blob;
+  /** True when the selection mixed decks with different page sizes. */
+  mixedSizes: boolean;
+  /** True when the deck was spliced from original slide parts. */
+  lossless: boolean;
+}
+
+/**
+ * Serialises the OOXML parts into a real .pptx blob. Imported slides are
+ * spliced from their original parts, so the exported deck keeps the source
+ * slide exactly. Slides without a retained source fall back to generated OOXML.
+ */
+export async function buildDeck(slides: readonly ExportSlide[]): Promise<BuiltDeck> {
   const zip = new JSZip();
-  for (const [path, xml] of Object.entries(buildPptxParts(slides))) {
-    zip.file(path, xml);
+  const lossless = await buildLosslessDeck(slides);
+  const parts: Record<string, string | Uint8Array> = lossless?.parts ?? buildPptxParts(slides);
+  for (const [path, data] of Object.entries(parts)) {
+    zip.file(path, data);
   }
-  return zip.generateAsync({ type: 'blob', mimeType: MIME, compression: 'DEFLATE' });
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: MIME,
+    compression: 'DEFLATE',
+  });
+  return {
+    blob,
+    mixedSizes: lossless?.mixedSizes ?? false,
+    lossless: lossless !== null,
+  };
+}
+
+export async function buildPptxBlob(slides: readonly ExportSlide[]): Promise<Blob> {
+  return (await buildDeck(slides)).blob;
 }
 
 /** Triggers a browser download of a blob under the given file name. */
