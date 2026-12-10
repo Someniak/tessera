@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRepository } from '../data/demoRepository.ts';
+import { sampleRepository } from './__fixtures__/repository.ts';
 import { fileImportedSlides, type ImportRequest } from './import.ts';
 
 const slides = [
@@ -20,7 +20,7 @@ function request(overrides: Partial<ImportRequest> = {}): ImportRequest {
 
 describe('fileImportedSlides', () => {
   it('files new slides at the end by default', () => {
-    const repo = buildRepository();
+    const repo = sampleRepository();
     const before = repo.slides.length;
     const next = fileImportedSlides(repo, request());
     expect(next.slides).toHaveLength(before + 2);
@@ -28,12 +28,12 @@ describe('fileImportedSlides', () => {
   });
 
   it('files at the start when asked', () => {
-    const next = fileImportedSlides(buildRepository(), request({ position: 'start' }));
+    const next = fileImportedSlides(sampleRepository(), request({ position: 'start' }));
     expect(next.slides[0]?.versions[0]?.title).toBe('New Topic');
   });
 
   it('files after a specific slide', () => {
-    const repo = buildRepository();
+    const repo = sampleRepository();
     const anchor = repo.slides[1]!;
     const next = fileImportedSlides(repo, request({ position: `after:${anchor.id}` }));
     const index = next.slides.findIndex((s) => s.id === anchor.id);
@@ -41,13 +41,13 @@ describe('fileImportedSlides', () => {
   });
 
   it('keeps pool numbering contiguous after insertion', () => {
-    const next = fileImportedSlides(buildRepository(), request({ position: 'start' }));
+    const next = fileImportedSlides(sampleRepository(), request({ position: 'start' }));
     expect(next.slides.map((s) => s.number)).toEqual(next.slides.map((_, i) => i + 1));
   });
 
   it('files slides under the requested tag', () => {
     const next = fileImportedSlides(
-      buildRepository(),
+      sampleRepository(),
       request({ tags: { tagId: 'metrics' } }),
     );
     const created = next.slides.find((s) => s.versions[0]?.title === 'New Topic');
@@ -55,14 +55,14 @@ describe('fileImportedSlides', () => {
   });
 
   it('files slides untagged when no tag is chosen', () => {
-    const next = fileImportedSlides(buildRepository(), request({ tags: 'unsorted' }));
+    const next = fileImportedSlides(sampleRepository(), request({ tags: 'unsorted' }));
     const created = next.slides.find((s) => s.versions[0]?.title === 'New Topic');
     expect(created?.tagIds).toEqual([]);
   });
 
   it('drops an unknown tag instead of inventing one', () => {
     const next = fileImportedSlides(
-      buildRepository(),
+      sampleRepository(),
       request({ tags: { tagId: 'does-not-exist' } }),
     );
     const created = next.slides.find((s) => s.versions[0]?.title === 'New Topic');
@@ -70,38 +70,38 @@ describe('fileImportedSlides', () => {
   });
 
   it('adds a version instead of a slide when the title already exists', () => {
-    const repo = buildRepository();
+    const repo = sampleRepository();
     const before = repo.slides.length;
     const next = fileImportedSlides(
       repo,
-      request({ versioning: 'newVersions', slides: [{ title: 'Roadmap', body: ['Updated'] }] }),
+      request({ versioning: 'newVersions', slides: [{ title: 'Plan', body: ['Updated'] }] }),
     );
 
     expect(next.slides).toHaveLength(before);
-    const roadmap = next.slides.find((s) => s.versions.at(-1)?.title === 'Roadmap');
-    expect(roadmap?.versions.at(-1)?.body).toEqual(['Updated']);
-    expect(roadmap?.versions.length).toBe(3);
-    expect(roadmap?.versions.at(-1)?.version).toBe(13);
+    const plan = next.slides.find((s) => s.versions.at(-1)?.title === 'Plan');
+    expect(plan?.versions.at(-1)?.body).toEqual(['Updated']);
+    expect(plan?.versions.length).toBe(3);
+    expect(plan?.versions.at(-1)?.version).toBe(3);
   });
 
   it('keeps existing tags when versioning into a new tag', () => {
-    const repo = buildRepository();
-    const roadmap = repo.slides.find((s) => s.versions.at(-1)?.title === 'Roadmap')!;
+    const repo = sampleRepository();
+    const multi = repo.slides.find((s) => s.versions.at(-1)?.title === 'Plan')!;
     const next = fileImportedSlides(repo, {
-      slides: [{ title: 'Roadmap', body: ['Revised'] }],
+      slides: [{ title: 'Plan', body: ['Revised'] }],
       position: 'end',
       versioning: 'newVersions',
       tags: { tagId: 'risk' },
       fileName: 'revision.pptx',
     });
-    const after = next.slides.find((s) => s.id === roadmap.id)!;
+    const after = next.slides.find((s) => s.id === multi.id)!;
     expect(after.tagIds).toContain('planning');
     expect(after.tagIds).toContain('delivery');
     expect(after.tagIds).toContain('risk');
   });
 
   it('files unmatched titles as new slides under newVersions', () => {
-    const repo = buildRepository();
+    const repo = sampleRepository();
     const next = fileImportedSlides(
       repo,
       request({ versioning: 'newVersions', slides: [{ title: 'Brand new', body: [] }] }),
@@ -110,21 +110,21 @@ describe('fileImportedSlides', () => {
   });
 
   it('never mutates the input pool', () => {
-    const repo = buildRepository();
+    const repo = sampleRepository();
     const snapshot = JSON.stringify(repo);
     fileImportedSlides(repo, request({ position: 'start' }));
     expect(JSON.stringify(repo)).toBe(snapshot);
   });
 
-  it('bumps the pool version and timestamp', () => {
-    const repo = buildRepository();
+  it('advances the library timestamp', () => {
+    const repo = sampleRepository();
     const next = fileImportedSlides(repo, request());
-    expect(next.version).toBe(repo.version + 1);
     expect(next.updatedAt).not.toBe(repo.updatedAt);
+    expect(next.id).toBe(repo.id);
   });
 
   it('gives filed slides unique ids', () => {
-    const once = fileImportedSlides(buildRepository(), request());
+    const once = fileImportedSlides(sampleRepository(), request());
     const twice = fileImportedSlides(once, request());
     const ids = twice.slides.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);

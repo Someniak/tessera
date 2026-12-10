@@ -1,43 +1,35 @@
 import { useCallback, useMemo, useState } from 'react';
-import { buildRepository, DEFAULT_SELECTION } from './data/demoRepository.ts';
-import type { SlideRepository } from './lib/types.ts';
 import { planExport, toggleId, toggleTag, type VersionMode } from './lib/selection.ts';
 import { buildPptxBlob, downloadBlob } from './lib/download.ts';
 import { formatUpdatedAt } from './lib/format.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
 import { ImportDialog } from './components/ImportDialog.tsx';
-import { VersionsView } from './components/VersionsView.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
 import {
-  BellIcon,
   ChevronDownIcon,
-  ExportIcon,
-  HelpIcon,
-  HistoryIcon,
   ImportIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
   SlideStackIcon,
   SlidesIcon,
-  VersionsIcon,
 } from './components/icons.tsx';
 import { fileImportedSlides, type ImportRequest } from './lib/import.ts';
-import { restoreVersion } from './lib/versions.ts';
-
-type View = 'slides' | 'versions';
-
-const NAV = [
-  { id: 'slides', label: 'Slides', Icon: SlidesIcon },
-  { id: 'versions', label: 'Versions', Icon: VersionsIcon },
-] as const satisfies readonly { id: View; label: string; Icon: typeof SlidesIcon }[];
+import { currentHash, recordSnapshot } from './lib/history.ts';
+import { shortHash } from './lib/hash.ts';
+import {
+  activeLibrary,
+  addLibrary,
+  createCollection,
+  selectLibrary,
+  updateActive,
+} from './lib/libraries.ts';
 
 export function App() {
-  const [repository, setRepository] = useState<SlideRepository>(() => buildRepository());
-  const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(DEFAULT_SELECTION),
-  );
+  const [collection, setCollection] = useState(() => createCollection());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [filter, setFilter] = useState<SelectionFilter>('all');
   const [mode, setMode] = useState<VersionMode>('latest');
   const [importOpen, setImportOpen] = useState(false);
@@ -45,8 +37,10 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [fileName, setFileName] = useState('Presentation.pptx');
-  const [view, setView] = useState<View>('slides');
-  const [versionSlideId, setVersionSlideId] = useState<string | null>(null);
+
+  const repository = activeLibrary(collection);
+  const hash = currentHash(repository);
+  const currentSnapshot = repository.snapshots.at(-1) ?? null;
 
   const plan = useMemo(
     () => planExport(repository.slides, selected, mode, 'Presentation'),
@@ -93,23 +87,28 @@ export function App() {
     }
   }, [plan, fileName]);
 
-  const handleRestore = useCallback((slideId: string, versionNumber: number) => {
-    setRepository((prev) => {
-      const { repository: next, restored } = restoreVersion(prev, slideId, versionNumber);
-      setNotice(
-        restored
-          ? `Restored v${versionNumber} as v${restored.version}.`
-          : 'That version is already current.',
-      );
-      return next;
-    });
-  }, []);
-
   const handleImport = useCallback((request: ImportRequest) => {
-    setRepository((prev) => fileImportedSlides(prev, request));
+    setCollection((prev) =>
+      updateActive(prev, (library) =>
+        recordSnapshot(
+          fileImportedSlides(library, request),
+          `Import: ${request.fileName}`,
+        ),
+      ),
+    );
     setNotice(
       `Filed ${request.slides.length} slide${request.slides.length === 1 ? '' : 's'} from ${request.fileName} into the library.`,
     );
+  }, []);
+
+  const handleSelectLibrary = useCallback((id: string) => {
+    setCollection((prev) => selectLibrary(prev, id));
+    setSelected(new Set());
+  }, []);
+
+  const handleNewLibrary = useCallback(() => {
+    setCollection((prev) => addLibrary(prev, `Library ${prev.libraries.length + 1}`));
+    setSelected(new Set());
   }, []);
 
   return (
@@ -123,33 +122,9 @@ export function App() {
           </span>
         </div>
 
-        {NAV.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className="rail__item"
-            aria-current={view === id ? 'page' : undefined}
-            onClick={() => setView(id)}
-          >
-            <Icon size={18} />
-            {label}
-          </button>
-        ))}
-
-        <div className="rail__divider" />
-
-        <button type="button" className="rail__item">
-          <ExportIcon size={18} />
-          Export
-        </button>
-
-        <button
-          type="button"
-          className="rail__item"
-          onClick={() => setImportOpen(true)}
-        >
-          <ImportIcon size={18} />
-          Import
+        <button type="button" className="rail__item" aria-current="page">
+          <SlidesIcon size={18} />
+          Slides
         </button>
 
         <div className="rail__divider" />
@@ -165,7 +140,7 @@ export function App() {
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, fontSize: 13.5 }}>{repository.name}</div>
               <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-                {repository.slides.length} slides · v{repository.version}
+                {repository.slides.length} slides · {repository.snapshots.length} snapshots
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
                 Updated {formatUpdatedAt(repository.updatedAt)}
@@ -177,21 +152,37 @@ export function App() {
 
       <div className="main">
         <header className="header">
-          <div className="header__file">
+          <label className="header__file">
             <SlideStackIcon size={17} />
-            {repository.name}
+            <span className="sr-only">Library</span>
+            <select
+              className="header__library"
+              value={repository.id}
+              onChange={(event) => handleSelectLibrary(event.target.value)}
+            >
+              {collection.libraries.map((library) => (
+                <option key={library.id} value={library.id}>
+                  {library.name}
+                </option>
+              ))}
+            </select>
             <ChevronDownIcon size={15} />
-          </div>
-          <span className="header__chip">v{repository.version} (current)</span>
+          </label>
           <button
             type="button"
-            className="icon-btn"
-            aria-label="Version history"
-            aria-current={view === 'versions' ? 'page' : undefined}
-            onClick={() => setView('versions')}
+            className="icon-btn icon-btn--subtle"
+            aria-label="New library"
+            title="New library"
+            onClick={handleNewLibrary}
           >
-            <HistoryIcon size={18} />
+            <PlusIcon size={16} />
           </button>
+          <span
+            className="header__chip header__hash"
+            title={currentSnapshot ? `Snapshot ${hash}` : 'Not yet snapshotted'}
+          >
+            {shortHash(hash)}
+          </span>
 
           <label className="header__search">
             <SearchIcon size={16} />
@@ -204,52 +195,38 @@ export function App() {
             />
           </label>
 
-          <div className="header__actions">
-            <button type="button" className="icon-btn" aria-label="Notifications">
-              <BellIcon size={18} />
-            </button>
-            <button type="button" className="icon-btn" aria-label="Help">
-              <HelpIcon size={18} />
-            </button>
-            <span className="avatar" aria-hidden>
-              SC
-            </span>
-          </div>
+          <button
+            type="button"
+            className="btn btn--ghost header__import"
+            onClick={() => setImportOpen(true)}
+          >
+            <ImportIcon size={16} />
+            Import
+          </button>
         </header>
 
-        {view === 'slides' ? (
-          <div className="workspace">
-            <SlidePicker
-              repository={repository}
-              slides={slides}
-              selected={selected}
-              filter={filter}
-              onFilterChange={setFilter}
-              onToggle={handleToggle}
-              onToggleTag={handleToggleTag}
-            />
+        <div className="workspace">
+          <SlidePicker
+            repository={repository}
+            slides={slides}
+            selected={selected}
+            filter={filter}
+            onFilterChange={setFilter}
+            onToggle={handleToggle}
+            onToggleTag={handleToggleTag}
+          />
 
-            <ExportPanel
-              selectedCount={plan.sourceCount}
-              totalCount={repository.slides.length}
-              mode={mode}
-              onModeChange={setMode}
-              fileName={fileName}
-              onFileNameChange={setFileName}
-              onExport={() => void handleExport()}
-              exporting={exporting}
-            />
-          </div>
-        ) : (
-          <div className="workspace workspace--single">
-            <VersionsView
-              repository={repository}
-              onRestore={handleRestore}
-              {...(versionSlideId === null ? {} : { slide: repository.slides.find((s) => s.id === versionSlideId) })}
-              onSelectSlide={setVersionSlideId}
-            />
-          </div>
-        )}
+          <ExportPanel
+            selectedCount={plan.sourceCount}
+            totalCount={repository.slides.length}
+            mode={mode}
+            onModeChange={setMode}
+            fileName={fileName}
+            onFileNameChange={setFileName}
+            onExport={() => void handleExport()}
+            exporting={exporting}
+          />
+        </div>
       </div>
 
       <ImportDialog

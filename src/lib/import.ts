@@ -108,7 +108,6 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
 
   return {
     ...repo,
-    version: repo.version + 1,
     updatedAt: at,
     slides: renumber(slides),
   };

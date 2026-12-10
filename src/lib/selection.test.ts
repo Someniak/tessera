@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRepository, DEFAULT_SELECTION } from '../data/demoRepository.ts';
+import { SAMPLE_SELECTION, sampleRepository } from './__fixtures__/repository.ts';
 import {
   currentVersion,
   exportFileName,
@@ -11,9 +11,9 @@ import {
 
 describe('currentVersion', () => {
   it('returns the last (newest) version', () => {
-    const repo = buildRepository(new Date('2026-01-01T12:00:00Z'));
+    const repo = sampleRepository(new Date('2026-01-01T12:00:00Z'));
     const slide = repo.slides[2]!;
-    expect(currentVersion(slide).version).toBe(12);
+    expect(currentVersion(slide).version).toBe(3);
     expect(slide.versions.at(-1)).toBe(currentVersion(slide));
   });
 });
@@ -33,16 +33,16 @@ describe('toggleId', () => {
 
 describe('hasTag', () => {
   it('matches a slide carrying several tags', () => {
-    const repo = buildRepository();
-    const agenda = repo.slides.find((s) => currentVersion(s).title === 'Agenda')!;
-    expect(hasTag(agenda, 'planning')).toBe(true);
-    expect(hasTag(agenda, 'delivery')).toBe(true);
-    expect(hasTag(agenda, 'risk')).toBe(false);
+    const repo = sampleRepository();
+    const multi = repo.slides.find((s) => currentVersion(s).title === 'Plan')!;
+    expect(hasTag(multi, 'planning')).toBe(true);
+    expect(hasTag(multi, 'delivery')).toBe(true);
+    expect(hasTag(multi, 'risk')).toBe(false);
   });
 });
 
 describe('toggleTag', () => {
-  const repo = buildRepository();
+  const repo = sampleRepository();
 
   it('selects every slide carrying the tag when not all are selected', () => {
     const planning = repo.slides.filter((s) => hasTag(s, 'planning')).map((s) => s.id);
@@ -56,8 +56,8 @@ describe('toggleTag', () => {
   });
 
   it('leaves slides from other tags untouched', () => {
-    const selected = toggleTag(new Set(['slide-4']), repo.slides, 'risk');
-    expect(selected.has('slide-4')).toBe(true);
+    const selected = toggleTag(new Set(['slide-2']), repo.slides, 'risk');
+    expect(selected.has('slide-2')).toBe(true);
   });
 
   it('ignores an unknown tag', () => {
@@ -66,26 +66,26 @@ describe('toggleTag', () => {
 });
 
 describe('planExport', () => {
-  const repo = buildRepository();
+  const repo = sampleRepository();
 
   it('composes selected slides in pool order', () => {
-    const plan = planExport(repo.slides, new Set(['slide-5', 'slide-1']), 'latest', 'Deck');
+    const plan = planExport(repo.slides, new Set(['slide-4', 'slide-1']), 'latest', 'Deck');
     expect(plan.slideCount).toBe(2);
     expect(plan.sourceCount).toBe(2);
-    expect(plan.slides.map((s) => s.title)).toEqual(['Project Plan', 'Key findings']);
+    expect(plan.slides.map((s) => s.title)).toEqual(['Plan', 'Risk']);
   });
 
   it('uses only the newest version by default', () => {
     const plan = planExport(repo.slides, new Set(['slide-3']), 'latest', 'Deck');
     expect(plan.slides).toHaveLength(1);
-    expect(plan.slides[0]?.body).toContain('Two teams already migrated');
+    expect(plan.slides[0]?.body).toContain('Newest');
   });
 
   it('expands to every version, oldest first, in withHistory mode', () => {
     const plan = planExport(repo.slides, new Set(['slide-3']), 'withHistory', 'Deck');
     expect(plan.slides).toHaveLength(3);
-    expect(plan.slides[0]?.body).toEqual(['Where the project started']);
-    expect(plan.slides[2]?.body).toContain('Two teams already migrated');
+    expect(plan.slides[0]?.body).toEqual(['Old']);
+    expect(plan.slides[2]?.body).toContain('Newest');
   });
 
   it('counts distinct slides separately from written slides', () => {
@@ -95,8 +95,8 @@ describe('planExport', () => {
   });
 
   it('withHistory is a superset of latest for the same selection', () => {
-    const latest = planExport(repo.slides, DEFAULT_SELECTION, 'latest', 'Deck');
-    const history = planExport(repo.slides, DEFAULT_SELECTION, 'withHistory', 'Deck');
+    const latest = planExport(repo.slides, SAMPLE_SELECTION, 'latest', 'Deck');
+    const history = planExport(repo.slides, SAMPLE_SELECTION, 'withHistory', 'Deck');
     expect(history.slideCount).toBeGreaterThanOrEqual(latest.slideCount);
     expect(history.sourceCount).toBe(latest.sourceCount);
   });
@@ -117,7 +117,7 @@ describe('planExport', () => {
 
   it('leaves the pool untouched', () => {
     const snapshot = JSON.stringify(repo);
-    planExport(repo.slides, DEFAULT_SELECTION, 'withHistory', 'Deck');
+    planExport(repo.slides, SAMPLE_SELECTION, 'withHistory', 'Deck');
     expect(JSON.stringify(repo)).toBe(snapshot);
   });
 });

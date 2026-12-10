@@ -40,13 +40,35 @@ export interface Tag {
   title: string;
 }
 
-/** The pool is the source of truth; decks are composed from it at export. */
+/**
+ * A library snapshot records a full point-in-time state, the way a git commit
+ * records a tree. It carries a content hash so two states can be compared
+ * without diffing every slide, and a copy of the slides so it can be restored.
+ * There is no visible version number: identity is the hash.
+ */
+export interface LibrarySnapshot {
+  id: string;
+  /** Short content fingerprint of the slides at capture time. */
+  hash: string;
+  createdAt: string;
+  message: string;
+  /** Full state at capture time, so a restore does not need an object store. */
+  slides: Slide[];
+}
+
+/**
+ * A library is the source of truth: its slides, topic tags and snapshot
+ * history. Decks are composed from it at export. Libraries never share slides,
+ * so editing one can never leak into another.
+ */
 export interface SlideRepository {
+  id: string;
   name: string;
-  version: number;
   updatedAt: string;
   tags: Tag[];
   slides: Slide[];
+  /** Append-only history, oldest first. The last entry is the newest state. */
+  snapshots: LibrarySnapshot[];
 }
 
 export interface ImportedSlide {

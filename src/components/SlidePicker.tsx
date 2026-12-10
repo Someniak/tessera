@@ -154,7 +154,11 @@ export function SlidePicker({
       </div>
 
       <div className="groups">
-        {visible.length === 0 ? (
+        {repository.slides.length === 0 ? (
+          <p className="empty">
+            The library is empty. Import a .pptx deck to add slides.
+          </p>
+        ) : visible.length === 0 ? (
           <p className="panel__subtitle">No slides match these filters.</p>
         ) : grouped ? (
           groups.map((group) => {

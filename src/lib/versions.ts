@@ -51,7 +51,6 @@ export function restoreVersion(
   return {
     repository: {
       ...repository,
-      version: repository.version + 1,
       updatedAt: at,
       slides: repository.slides.map((s) =>
         s.id === slideId ? { ...s, versions: [...s.versions, restored] } : s,

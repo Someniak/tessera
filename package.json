@@ -9,8 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify:ui": "node scripts/verify.mjs",
-    "verify:versions": "node scripts/verify-versions.mjs"
+    "verify:ui": "node scripts/verify.mjs"
   },
   "dependencies": {
     "jszip": "^3.10.2",
