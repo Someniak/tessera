@@ -20,6 +20,8 @@ export interface SlideVersion {
   updatedAt: string;
   title: string;
   body: string[];
+  /** Rendered slide geometry captured at import, when one was available. */
+  preview?: SlidePreview | undefined;
 }
 
 export interface Slide {
@@ -74,6 +76,80 @@ export interface SlideRepository {
 export interface ImportedSlide {
   title: string;
   body: string[];
+  /** Optional geometry preview of the original slide, used for thumbnails. */
+  preview?: SlidePreview | undefined;
+}
+
+export interface PreviewRun {
+  text: string;
+  /** Font size in hundredths of a point, as OOXML stores it. */
+  size?: number | undefined;
+  bold?: boolean | undefined;
+  italic?: boolean | undefined;
+  underline?: boolean | undefined;
+  color?: string | undefined;
+}
+
+export interface PreviewParagraph {
+  runs: PreviewRun[];
+  align?: 'left' | 'center' | 'right' | undefined;
+  level?: number | undefined;
+  /** Bullet character, when the paragraph is a list item. */
+  bullet?: string | undefined;
+  /** Space before, in hundredths of a point. */
+  spaceBefore?: number | undefined;
+}
+
+export type PreviewShape =
+  | PreviewBoxShape
+  | PreviewTextShape
+  | PreviewImageShape
+  | PreviewTableShape;
+
+export interface PreviewBox {
+  /** Geometry in EMU, matching the slide coordinate space. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PreviewBoxShape extends PreviewBox {
+  kind: 'box';
+  fill?: string | undefined;
+  lineColor?: string | undefined;
+  lineWidth?: number | undefined;
+  /** Corner radius as a fraction of the shorter side. */
+  radius?: number | undefined;
+  shape?: 'rect' | 'ellipse' | undefined;
+}
+
+export interface PreviewTextShape extends PreviewBox {
+  kind: 'text';
+  paragraphs: PreviewParagraph[];
+  anchor?: 'top' | 'middle' | 'bottom' | undefined;
+  padding?: { left: number; top: number; right: number; bottom: number } | undefined;
+  fill?: string | undefined;
+}
+
+export interface PreviewImageShape extends PreviewBox {
+  kind: 'image';
+  src: string;
+}
+
+export interface PreviewTableShape extends PreviewBox {
+  kind: 'table';
+  columnWidths: number[];
+  rowHeights: number[];
+  rows: string[][];
+}
+
+export interface SlidePreview {
+  /** Slide size in EMU. */
+  width: number;
+  height: number;
+  background: string;
+  shapes: PreviewShape[];
 }
 
 /** Imported slides land here until they are tagged. */

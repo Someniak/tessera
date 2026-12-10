@@ -35,8 +35,9 @@ Chromium system libraries, install Playwright's deps or set
   `lib/` should be testable without a DOM.
 - **Export order is pool order.** A deck is the selected slides sorted by
   `number`; do not silently reorder.
-- **Imported slides carry text only.** Images, charts and layout are not
-  preserved on import — the visual degrades to a text slide.
+- **Imported slides export as text only.** Shape geometry, colours and images
+  are captured for the card thumbnail, but charts, SmartArt and grouped
+  transforms are skipped, and export writes a text slide.
 
 ## Releases
 

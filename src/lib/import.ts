@@ -78,6 +78,7 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
         updatedAt: at,
         title: imported.title,
         body: [...imported.body],
+        ...(imported.preview ? { preview: imported.preview } : {}),
       };
       // Keep the slide's existing tags and add the requested one, so filing a
       // revision into a topic does not silently re-file it away from others.
@@ -97,6 +98,7 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
           updatedAt: at,
           title: imported.title,
           body: [...imported.body],
+          ...(imported.preview ? { preview: imported.preview } : {}),
         },
       ],
     });

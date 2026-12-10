@@ -28,7 +28,11 @@ const pressed = () => page.locator('.card[aria-pressed="true"]').count();
 const cards = () => page.locator('.card').count();
 const openImport = async () => {
   await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-  await page.waitForSelector('.dialog');
+  await page.waitForSelector('.drawer');
+};
+const openExport = async () => {
+  await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+  await page.waitForSelector('.drawer');
 };
 const clearSelection = async () => {
   // Deselect every pressed card directly; group buttons are tested separately.
@@ -72,12 +76,15 @@ check('regrouping restores headings', (await page.locator('.group__title').count
 
 await clearSelection();
 check('selection cleared', (await pressed()) === 0, String(await pressed()));
+await openExport();
 check('export disabled when nothing selected', await page.locator('.btn--primary.btn--block').isDisabled());
+await page.locator('.dialog__close').click();
 
 // ---------- export ----------
 await page.locator('.card').nth(0).click();
 await page.locator('.card').nth(1).click();
 check('two selected', (await pressed()) === 2);
+await openExport();
 const dl1P = page.waitForEvent('download');
 await page.locator('.btn--primary.btn--block').click();
 const dl1 = await dl1P;
@@ -91,6 +98,7 @@ check('latest-mode export writes 2 slides', twoSlides.length === 2, String(twoSl
 await fresh({ versionAll: true });
 await page.locator('.card').nth(0).click();
 await page.locator('.card').nth(1).click();
+await openExport();
 await page.selectOption('select[aria-label="Including versions"]', 'withHistory');
 const dl2P = page.waitForEvent('download');
 await page.locator('.btn--primary.btn--block').click();
@@ -115,7 +123,6 @@ const summary = await page.locator('.import-summary').innerText();
 check('summary counts parsed slides', /\b9\b/.test(summary), summary);
 await page.selectOption('#import-versioning', 'newVersions');
 const beforeVersioned = await cards();
-const beforeChip = await page.locator('.header__chip').innerText();
 await page.locator('.dialog__footer .btn--primary').click();
 await page.waitForTimeout(400);
 check(
@@ -138,10 +145,6 @@ check(
   'every slide advanced to v2',
   perCard.every((c) => c.v === 2),
   JSON.stringify(perCard),
-);
-check(
-  'pool version advanced',
-  (await page.locator('.header__chip').innerText()) !== beforeChip,
 );
 
 // ---------- import: new slides at start ----------

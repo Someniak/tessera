@@ -1,7 +1,9 @@
 import JSZip from 'jszip';
 import type { ImportedSlide } from '../types.ts';
+import { parseColorMap, parseSlidePreview, parseThemeColors } from './preview.ts';
 
 const SLIDE_PATH = /^ppt\/slides\/slide(\d+)\.xml$/;
+const DEFAULT_SLIDE_SIZE = { cx: 12192000, cy: 6858000 };
 
 /**
  * Pulls the visible text out of a `<p:sp>` shape. Each `<a:p>` paragraph
@@ -69,18 +71,111 @@ export async function readPptx(file: Blob): Promise<ImportedSlide[]> {
   const zip = await JSZip.loadAsync(file);
 
   const order = await slideOrder(zip);
+  const size = await slideSize(zip);
+  const theme = await themeColors(zip);
+  const colorMap = await masterColorMap(zip);
   const slides: ImportedSlide[] = [];
 
   for (const path of order) {
     const part = zip.file(path);
     if (!part) continue;
-    slides.push(parseSlideXml(await part.async('string')));
+    const xml = await part.async('string');
+    const parsed = parseSlideXml(xml);
+    const preview = parseSlidePreview(xml, {
+      width: size.cx,
+      height: size.cy,
+      theme,
+      colorMap,
+      media: await slideMedia(zip, path),
+    });
+    slides.push({ ...parsed, preview });
   }
 
   if (slides.length === 0) {
     throw new Error('No slides found in that file. Is it a PowerPoint presentation?');
   }
   return slides;
+}
+
+async function slideSize(zip: JSZip): Promise<{ cx: number; cy: number }> {
+  const part = zip.file('ppt/presentation.xml');
+  if (!part) return DEFAULT_SLIDE_SIZE;
+  const xml = await part.async('string');
+  const match = /<p:sldSz[^>]*cx="(\d+)"[^>]*cy="(\d+)"/.exec(xml);
+  if (!match) return DEFAULT_SLIDE_SIZE;
+  return { cx: Number(match[1]), cy: Number(match[2]) };
+}
+
+async function themeColors(zip: JSZip): Promise<Record<string, string>> {
+  const path = Object.keys(zip.files).find((name) => /^ppt\/theme\/theme\d+\.xml$/.test(name));
+  if (!path) return {};
+  const part = zip.file(path);
+  if (!part) return {};
+  return parseThemeColors(await part.async('string'));
+}
+
+async function masterColorMap(zip: JSZip): Promise<Record<string, string>> {
+  const path = Object.keys(zip.files).find((name) =>
+    /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(name),
+  );
+  if (!path) return {};
+  const part = zip.file(path);
+  if (!part) return {};
+  return parseColorMap(await part.async('string'));
+}
+
+/** Resolves a slide's image relationships into data URLs. */
+async function slideMedia(zip: JSZip, slidePath: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const relsPath = slidePath.replace(/slides\/([^/]+)$/, 'slides/_rels/$1.rels');
+  const relsPart = zip.file(relsPath);
+  if (!relsPart) return out;
+
+  const rels = await relsPart.async('string');
+  for (const rel of rels.match(/<Relationship[^>]*>/g) ?? []) {
+    const id = /Id="([^"]*)"/.exec(rel)?.[1];
+    const target = /Target="([^"]*)"/.exec(rel)?.[1];
+    if (!id || !target) continue;
+    const mediaPath = resolvePath('ppt/slides/', target);
+    const media = zip.file(mediaPath);
+    if (!media) continue;
+    const mime = mimeFor(mediaPath);
+    if (!mime) continue;
+    out.set(id, `data:${mime};base64,${await media.async('base64')}`);
+  }
+  return out;
+}
+
+function resolvePath(base: string, target: string): string {
+  const parts = `${base}${target}`.split('/');
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+}
+
+function mimeFor(path: string): string | undefined {
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
+  switch (ext) {
+    case 'png':
+      return 'image/png';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'gif':
+      return 'image/gif';
+    case 'bmp':
+      return 'image/bmp';
+    case 'svg':
+      return 'image/svg+xml';
+    case 'webp':
+      return 'image/webp';
+    default:
+      return undefined;
+  }
 }
 
 async function slideOrder(zip: JSZip): Promise<string[]> {

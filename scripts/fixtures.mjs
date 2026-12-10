@@ -47,7 +47,7 @@ export async function writeDeck(name, titles, revised = false) {
 export async function importDeck(page, file, options = {}) {
   const { tag = 'unsorted', versioning = 'replace', position = 'end' } = options;
   await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-  await page.waitForSelector('.dialog');
+  await page.waitForSelector('.drawer');
   await page.setInputFiles('input[type=file]', file);
   await page.waitForSelector('.import-summary', { timeout: 15_000 });
   await page.selectOption('#import-tag', tag);

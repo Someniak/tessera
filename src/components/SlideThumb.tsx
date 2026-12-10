@@ -1,14 +1,26 @@
 import type { Slide } from '../lib/types.ts';
 import { currentVersion } from '../lib/selection.ts';
 import { AlertIcon, LeafIcon } from './icons.tsx';
+import { SlidePreviewCanvas } from './SlidePreview.tsx';
 
 interface SlideThumbProps {
   slide: Slide;
 }
 
-/** A small CSS-only rendition of the slide, keyed by its visual type. */
+/** A rendition of the slide: the captured geometry when we have it, otherwise
+ *  the stylised CSS stand-in keyed by visual type. */
 export function SlideThumb({ slide }: SlideThumbProps) {
-  const { title } = currentVersion(slide);
+  const version = currentVersion(slide);
+
+  if (version.preview) {
+    return (
+      <span className="thumb thumb--preview">
+        <SlidePreviewCanvas preview={version.preview} />
+      </span>
+    );
+  }
+
+  const { title } = version;
 
   return (
     <span className="thumb" data-visual={slide.visual}>

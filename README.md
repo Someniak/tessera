@@ -74,7 +74,10 @@ The file name is editable and downloads straight to the browser.
 
 **Import** — reads a `.pptx` via drag-and-drop or file picker, resolves slide
 order through `presentation.xml` relationships, and extracts title and body
-text. Two versioning modes:
+text. Each slide's geometry — shape positions, text runs, fills and embedded
+images — is captured at import so its card thumbnail renders like the original
+slide rather than a generic placeholder. Charts, SmartArt and grouped
+transforms are skipped. Two versioning modes:
 
 - *Create new versions* — an imported slide whose title matches an existing
   slide appends a version to that slide.
@@ -105,6 +108,7 @@ src/
     format.ts                date formatting
     pptx/write.ts            OOXML parts for a .pptx
     pptx/read.ts             .pptx parsing
+    pptx/preview.ts          slide geometry capture for thumbnails
 ```
 
 `lib/repository.test.ts` pins the pool model: slides outlive any deck, each is

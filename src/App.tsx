@@ -1,31 +1,23 @@
 import { useCallback, useMemo, useState } from 'react';
 import { planExport, toggleId, toggleTag, type VersionMode } from './lib/selection.ts';
 import { buildPptxBlob, downloadBlob } from './lib/download.ts';
-import { formatUpdatedAt } from './lib/format.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
 import { ImportDialog } from './components/ImportDialog.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
 import {
-  ChevronDownIcon,
+  CloseIcon,
+  ExportIcon,
   ImportIcon,
   PlusIcon,
   SearchIcon,
-  SettingsIcon,
-  SlideStackIcon,
-  SlidesIcon,
 } from './components/icons.tsx';
 import { fileImportedSlides, type ImportRequest } from './lib/import.ts';
-import { currentHash, recordSnapshot } from './lib/history.ts';
-import { shortHash } from './lib/hash.ts';
-import {
-  activeLibrary,
-  addLibrary,
-  createCollection,
-  selectLibrary,
-  updateActive,
-} from './lib/libraries.ts';
+import { recordSnapshot } from './lib/history.ts';
+import { activeLibrary, addLibrary, createCollection, selectLibrary, updateActive } from './lib/libraries.ts';
+import { LibrarySwitcher } from './components/LibrarySwitcher.tsx';
+import { Drawer } from './components/Drawer.tsx';
 
 export function App() {
   const [collection, setCollection] = useState(() => createCollection());
@@ -33,14 +25,13 @@ export function App() {
   const [filter, setFilter] = useState<SelectionFilter>('all');
   const [mode, setMode] = useState<VersionMode>('latest');
   const [importOpen, setImportOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [fileName, setFileName] = useState('Presentation.pptx');
 
   const repository = activeLibrary(collection);
-  const hash = currentHash(repository);
-  const currentSnapshot = repository.snapshots.at(-1) ?? null;
 
   const plan = useMemo(
     () => planExport(repository.slides, selected, mode, 'Presentation'),
@@ -113,61 +104,20 @@ export function App() {
 
   return (
     <div className="app">
-      <nav className="rail" aria-label="Main">
-        <div className="rail__brand">
-          <BrandMark size={28} />
-          <span className="rail__brand-text">
-            <span className="rail__name">{BRAND.name}</span>
-            <span className="rail__tagline">{BRAND.tagline}</span>
-          </span>
-        </div>
-
-        <button type="button" className="rail__item" aria-current="page">
-          <SlidesIcon size={18} />
-          Slides
-        </button>
-
-        <div className="rail__divider" />
-
-        <button type="button" className="rail__item">
-          <SettingsIcon size={18} />
-          Settings
-        </button>
-
-        <div className="rail__footer">
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <SlideStackIcon size={22} />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 13.5 }}>{repository.name}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-                {repository.slides.length} slides · {repository.snapshots.length} snapshots
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-                Updated {formatUpdatedAt(repository.updatedAt)}
-              </div>
-            </div>
-          </div>
-        </div>
-      </nav>
-
-      <div className="main">
+      <div className={`main${importOpen || exportOpen ? ' main--drawer' : ''}`}>
         <header className="header">
-          <label className="header__file">
-            <SlideStackIcon size={17} />
-            <span className="sr-only">Library</span>
-            <select
-              className="header__library"
-              value={repository.id}
-              onChange={(event) => handleSelectLibrary(event.target.value)}
-            >
-              {collection.libraries.map((library) => (
-                <option key={library.id} value={library.id}>
-                  {library.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDownIcon size={15} />
-          </label>
+          <div className="header__brand">
+            <BrandMark size={24} />
+            <span className="header__brand-name">{BRAND.name}</span>
+          </div>
+
+          <div className="header__library">
+            <LibrarySwitcher 
+              libraries={collection.libraries} 
+              activeId={repository.id} 
+              onSelect={handleSelectLibrary} 
+            />
+          </div>
           <button
             type="button"
             className="icon-btn icon-btn--subtle"
@@ -177,12 +127,6 @@ export function App() {
           >
             <PlusIcon size={16} />
           </button>
-          <span
-            className="header__chip header__hash"
-            title={currentSnapshot ? `Snapshot ${hash}` : 'Not yet snapshotted'}
-          >
-            {shortHash(hash)}
-          </span>
 
           <label className="header__search">
             <SearchIcon size={16} />
@@ -198,10 +142,25 @@ export function App() {
           <button
             type="button"
             className="btn btn--ghost header__import"
-            onClick={() => setImportOpen(true)}
+            onClick={() => {
+              setExportOpen(false);
+              setImportOpen(true);
+            }}
           >
             <ImportIcon size={16} />
-            Import
+            <span className="btn__label">Import</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn--primary header__export"
+            onClick={() => {
+              setImportOpen(false);
+              setExportOpen(true);
+            }}
+          >
+            <ExportIcon size={16} />
+            <span className="btn__label">Export</span>
           </button>
         </header>
 
@@ -215,31 +174,49 @@ export function App() {
             onToggle={handleToggle}
             onToggleTag={handleToggleTag}
           />
-
-          <ExportPanel
-            selectedCount={plan.sourceCount}
-            totalCount={repository.slides.length}
-            mode={mode}
-            onModeChange={setMode}
-            fileName={fileName}
-            onFileNameChange={setFileName}
-            onExport={() => void handleExport()}
-            exporting={exporting}
-          />
         </div>
-      </div>
 
-      <ImportDialog
-        open={importOpen}
-        slideNumbers={repository.slides.map((slide) => ({
-          id: slide.id,
-          number: slide.number,
-          title: slide.versions[slide.versions.length - 1]?.title ?? '',
-        }))}
-        tags={repository.tags}
-        onClose={() => setImportOpen(false)}
-        onImport={handleImport}
-      />
+        <ImportDialog
+          open={importOpen}
+          slideNumbers={repository.slides.map((slide) => ({
+            id: slide.id,
+            number: slide.number,
+            title: slide.versions[slide.versions.length - 1]?.title ?? '',
+          }))}
+          tags={repository.tags}
+          onClose={() => setImportOpen(false)}
+          onImport={handleImport}
+        />
+
+        <Drawer open={exportOpen} onClose={() => setExportOpen(false)} labelledBy="export-title">
+          <header className="dialog__head">
+            <ExportIcon size={22} />
+            <h2 className="dialog__title" id="export-title">
+              Export
+            </h2>
+            <button
+              type="button"
+              className="icon-btn dialog__close"
+              aria-label="Close"
+              onClick={() => setExportOpen(false)}
+            >
+              <CloseIcon size={18} />
+            </button>
+          </header>
+          <div className="drawer__body">
+            <ExportPanel
+              selectedCount={plan.sourceCount}
+              totalCount={repository.slides.length}
+              mode={mode}
+              onModeChange={setMode}
+              fileName={fileName}
+              onFileNameChange={setFileName}
+              onExport={() => void handleExport()}
+              exporting={exporting}
+            />
+          </div>
+        </Drawer>
+      </div>
 
       {notice ? (
         <div className="toast" role="status">

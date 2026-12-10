@@ -30,8 +30,11 @@ await fresh();
 await shot('01-workspace');
 
 // 2 — all-versions export mode
+await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+await page.waitForSelector('.drawer');
 await page.selectOption('select[aria-label="Including versions"]', 'withHistory');
 await shot('02-export-all-versions');
+await page.locator('.dialog__close').click();
 
 // 3 — selected-only filter
 await fresh();
@@ -55,7 +58,7 @@ await shot('05-ungrouped');
 // 5 — import dialog, empty
 await fresh();
 await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-await page.waitForSelector('.dialog');
+await page.waitForSelector('.drawer');
 await shot('06-import-dialog');
 
 // 6 — import dialog with a parsed file
