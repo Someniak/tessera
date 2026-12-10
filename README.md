@@ -55,9 +55,8 @@ Requires Node 20+. No backend, no database, no config.
 | `npm run preview` | Serve the production bundle on port 4173 |
 | `npm test` | Unit tests (Vitest) |
 | `npm run verify:ui` | End-to-end checks against `npm run preview` (Playwright) |
-| `npm run verify:versions` | End-to-end checks for the Versions view |
 
-Both `verify:*` scripts accept `PREVIEW_URL` to target a different port.
+`verify:ui` accepts `PREVIEW_URL` to target a different port.
 
 ## Features
 
@@ -73,15 +72,12 @@ parts built in `src/lib/pptx/write.ts`, zipped with JSZip). Two modes:
 
 The file name is editable and downloads straight to the browser.
 
-**Versions** — every save of a slide is kept. The Versions view lists each slide
-that has more than one version, shows them newest-first with a line diff against
-the version before, and offers **Restore** on any older one. Restoring *appends*
-the old content as a new version rather than deleting the versions in between,
-so history stays append-only and a restore is itself undoable.
-
 **Import** — reads a `.pptx` via drag-and-drop or file picker, resolves slide
 order through `presentation.xml` relationships, and extracts title and body
-text. Two versioning modes:
+text. Each slide's geometry — shape positions, text runs, fills and embedded
+images — is captured at import so its card thumbnail renders like the original
+slide rather than a generic placeholder. Charts, SmartArt and grouped
+transforms are skipped. Two versioning modes:
 
 - *Create new versions* — an imported slide whose title matches an existing
   slide appends a version to that slide.
@@ -95,12 +91,15 @@ one rather than re-filing it away from its other topics.
 
 ```
 src/
-  App.tsx                    shell: repository state, header, rail, wiring
+  App.tsx                    shell: library collection, header, rail, wiring
   components/                SlidePicker, SlideCard, SlideThumb, ExportPanel,
-                             ImportDialog, VersionsView, icons
-  data/demoRepository.ts     seed pool (9 slides, 4 topic tags, history)
+                             ImportDialog, icons
+  data/repository.ts         empty library factory + default topic tags
   lib/
-    types.ts                 Slide, SlideVersion, SlideRepository
+    types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
+    libraries.ts             independent library collection (switch, add, update)
+    history.ts               hash-based snapshots and library restore
+    hash.ts                  content fingerprint for a library state
     selection.ts             selection, tag toggling, deck composition
     grouping.ts              grouping the pool by primary tag
     versions.ts              restore (append-only) and line diffing
@@ -109,13 +108,27 @@ src/
     format.ts                date formatting
     pptx/write.ts            OOXML parts for a .pptx
     pptx/read.ts             .pptx parsing
+    pptx/preview.ts          slide geometry capture for thumbnails
 ```
 
 `lib/repository.test.ts` pins the pool model: slides outlive any deck, each is
 listed once, and exporting never mutates the repository.
 
-The pool is seeded in memory from `src/data/demoRepository.ts`; there is no
-persistence layer, so a reload resets it.
+The app can hold several independent libraries. Each one owns its slides, tags
+and history, so switching library never leaks content between them. The library
+starts empty and is held in memory; slides arrive by import, and there is no
+persistence layer, so a reload resets everything.
+
+### Library history is content-addressed
+
+There is no visible version counter on a library. Instead, every state is
+captured as a **snapshot** carrying a short content hash (like a git commit),
+computed from the slides, their ids, order, tags and version bodies. Importing a
+deck, restoring a slide version, or restoring a snapshot records a new snapshot.
+Restoring a whole library rewinds the pool to an earlier snapshot and appends
+that restore as another snapshot, so history is append-only and undoable. Slide
+version numbers still drive the per-slide diff in the Versions view.
+
 
 ## CI and releases
 
@@ -154,13 +167,13 @@ Do not tag by hand.
 
 ## Screenshots
 
-| | |
-|---|---|
-| ![Import](docs/screenshots/import.png) | ![Versions](docs/screenshots/versions.png) |
+| |
+|---|
+| ![Import](docs/screenshots/import.png) |
 
 ## Notes
 
-`scripts/verify.mjs` and `scripts/verify-versions.mjs` need the preview server
-running and a Playwright Chromium install (`npx playwright install chromium`).
+`scripts/verify.mjs` needs the preview server running and a Playwright Chromium
+install (`npx playwright install chromium`).
 
 Contributions and known gaps: see [CONTRIBUTING.md](CONTRIBUTING.md).

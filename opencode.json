@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "omlx": {
+      "name": "oMLX",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8000/v1",
+        "apiKey": "sk-omlx-CLbPApYwEQWPFJHUda5z9su0"
+      },
+      "models": {
+        "gemma-4-26B-A4B-it-oQ3.5e-mtp": {
+          "name": "gemma-4-26B-A4B-it-oQ3.5e-mtp"
+        }
+      }
+    }
+  }
+}

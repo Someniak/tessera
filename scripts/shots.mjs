@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { seedLibrary } from './fixtures.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
@@ -18,8 +19,9 @@ const shot = async (name) => {
   console.log(`${name}.png ${Math.round(fs.statSync(file).size / 1024)}KB`);
 };
 
-const fresh = async () => {
+const fresh = async (options) => {
   await page.goto(URL, { waitUntil: 'load' });
+  await seedLibrary(page, options);
   await page.waitForSelector('.card');
 };
 
@@ -28,11 +30,16 @@ await fresh();
 await shot('01-workspace');
 
 // 2 — all-versions export mode
+await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+await page.waitForSelector('.drawer');
 await page.selectOption('select[aria-label="Including versions"]', 'withHistory');
 await shot('02-export-all-versions');
+await page.locator('.dialog__close').click();
 
 // 3 — selected-only filter
 await fresh();
+await page.locator('.card').nth(0).click();
+await page.locator('.card').nth(1).click();
 await page.locator('.pill', { hasText: 'Selected' }).click();
 await shot('03-selected-filter');
 
@@ -51,7 +58,7 @@ await shot('05-ungrouped');
 // 5 — import dialog, empty
 await fresh();
 await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-await page.waitForSelector('.dialog');
+await page.waitForSelector('.drawer');
 await shot('06-import-dialog');
 
 // 6 — import dialog with a parsed file
@@ -66,18 +73,6 @@ await page.selectOption('#import-position', 'start');
 await page.locator('.dialog__footer .btn--primary').click();
 await page.waitForTimeout(500);
 await shot('08-after-import');
-
-// 9 — versions view
-await fresh();
-await page.getByRole('button', { name: 'Versions', exact: true }).click();
-await page.waitForSelector('.versions');
-await page.locator('.versions__slide', { hasText: 'Context' }).click();
-await shot('09-versions');
-
-// 10 — restore an old version
-await page.locator('.version', { hasText: 'v10' }).getByRole('button', { name: 'Restore' }).click();
-await page.waitForTimeout(400);
-await shot('10-restored');
 
 // 8 — narrow viewport
 await page.setViewportSize({ width: 720, height: 1100 });

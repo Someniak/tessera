@@ -17,13 +17,12 @@ new version rather than deleting the versions in between
 ```sh
 npm run build          # typecheck + bundle
 npm test               # unit tests
-npm run preview &      # for the two checks below
+npm run preview &      # for the check below
 npm run verify:ui
-npm run verify:versions
 ```
 
-The two `verify:*` scripts drive a real Chromium against the preview server.
-They need `npx playwright install chromium` once. On a host without the
+The `verify:ui` script drives a real Chromium against the preview server.
+It needs `npx playwright install chromium` once. On a host without the
 Chromium system libraries, install Playwright's deps or set
 `LD_LIBRARY_PATH`/`FONTCONFIG_FILE` as appropriate.
 
@@ -36,8 +35,9 @@ Chromium system libraries, install Playwright's deps or set
   `lib/` should be testable without a DOM.
 - **Export order is pool order.** A deck is the selected slides sorted by
   `number`; do not silently reorder.
-- **Imported slides carry text only.** Images, charts and layout are not
-  preserved on import — the visual degrades to a text slide.
+- **Imported slides export as text only.** Shape geometry, colours and images
+  are captured for the card thumbnail, but charts, SmartArt and grouped
+  transforms are skipped, and export writes a text slide.
 
 ## Releases
 
@@ -53,6 +53,10 @@ has already been released.
 
 ## Known gaps
 
-- No persistence: the pool is seeded in memory from `src/data/demoRepository.ts`
-  and resets on reload.
+- No persistence: libraries start empty (`src/data/repository.ts`), live in
+  memory, and reset on reload. Multiple libraries are supported in memory
+  (`src/lib/libraries.ts`) but are not saved between sessions.
+- Library history is hash-based (`src/lib/history.ts`): each state is a snapshot
+  with a content fingerprint. There is no branch/merge model, only linear
+  append-and-restore.
 - The version diff compares body lines only, not titles.

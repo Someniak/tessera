@@ -41,13 +41,7 @@ export function ExportPanel({
   const disabled = selectedCount === 0 || exporting;
 
   return (
-    <aside className="panel export" aria-labelledby="export-title">
-      <div className="export__head">
-        <ExportIcon size={22} />
-        <h2 className="export__title" id="export-title">
-          Export
-        </h2>
-      </div>
+    <div className="export">
       <p className="export__hint">
         Compose these slides into a PowerPoint deck.
       </p>
@@ -118,6 +112,6 @@ export function ExportPanel({
           ? busyLabel
           : `Export ${selectedCount} slide${selectedCount === 1 ? '' : 's'}`}
       </button>
-    </aside>
+    </div>
   );
 }

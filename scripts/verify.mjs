@@ -1,12 +1,11 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
+import { ALL_TITLES, TMP, seedLibrary, writeDeck } from './fixtures.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
-const OUT = path.join(ROOT, 'tmp');
+const OUT = TMP;
 fs.mkdirSync(OUT, { recursive: true });
 
 const failures = [];
@@ -20,15 +19,20 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-const fresh = async () => {
+const fresh = async (options) => {
   await page.goto(URL, { waitUntil: 'load' });
+  await seedLibrary(page, options);
   await page.waitForSelector('.card');
 };
 const pressed = () => page.locator('.card[aria-pressed="true"]').count();
 const cards = () => page.locator('.card').count();
 const openImport = async () => {
   await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-  await page.waitForSelector('.dialog');
+  await page.waitForSelector('.drawer');
+};
+const openExport = async () => {
+  await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+  await page.waitForSelector('.drawer');
 };
 const clearSelection = async () => {
   // Deselect every pressed card directly; group buttons are tested separately.
@@ -39,10 +43,13 @@ const clearSelection = async () => {
   }
 };
 
+const twoPath = await writeDeck('two-slides', ['New Topic', 'Second Topic']);
+const allRevisedPath = await writeDeck('all-revised', ALL_TITLES, true);
+
 // ---------- selection behaviour ----------
 await fresh();
 check('renders 9 slides', (await cards()) === 9, String(await cards()));
-check('4 pre-selected like the design', (await pressed()) === 4, String(await pressed()));
+check('starts with nothing selected', (await pressed()) === 0, String(await pressed()));
 
 // Tag groups, not narrative sections.
 const groupTitles = await page.locator('.group__title').allTextContents();
@@ -53,9 +60,9 @@ check(
 );
 
 await page.locator('.group__head', { hasText: 'Risk' }).getByRole('button', { name: 'Select all' }).click();
-check('tag select-all adds every slide carrying it', (await pressed()) === 5, String(await pressed()));
+check('tag select-all adds every slide carrying it', (await pressed()) === 2, String(await pressed()));
 await page.locator('.group__head', { hasText: 'Risk' }).getByRole('button', { name: 'Clear' }).click();
-check('tag clear removes every slide carrying it', (await pressed()) === 3, String(await pressed()));
+check('tag clear removes every slide carrying it', (await pressed()) === 0, String(await pressed()));
 
 // Grouping toggle flattens the pool without losing slides.
 const groupsBefore = await page.locator('.group__title').count();
@@ -69,23 +76,29 @@ check('regrouping restores headings', (await page.locator('.group__title').count
 
 await clearSelection();
 check('selection cleared', (await pressed()) === 0, String(await pressed()));
+await openExport();
 check('export disabled when nothing selected', await page.locator('.btn--primary.btn--block').isDisabled());
+await page.locator('.dialog__close').click();
 
 // ---------- export ----------
 await page.locator('.card').nth(0).click();
 await page.locator('.card').nth(1).click();
 check('two selected', (await pressed()) === 2);
+await openExport();
 const dl1P = page.waitForEvent('download');
 await page.locator('.btn--primary.btn--block').click();
 const dl1 = await dl1P;
-const twoPath = path.join(OUT, 'two.pptx');
-await dl1.saveAs(twoPath);
-const twoZip = await JSZip.loadAsync(fs.readFileSync(twoPath));
+const twoPathOut = path.join(OUT, 'two.pptx');
+await dl1.saveAs(twoPathOut);
+const twoZip = await JSZip.loadAsync(fs.readFileSync(twoPathOut));
 const twoSlides = Object.keys(twoZip.files).filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p));
 check('latest-mode export writes 2 slides', twoSlides.length === 2, String(twoSlides.length));
 
 // history mode writes superseded versions too
-await fresh();
+await fresh({ versionAll: true });
+await page.locator('.card').nth(0).click();
+await page.locator('.card').nth(1).click();
+await openExport();
 await page.selectOption('select[aria-label="Including versions"]', 'withHistory');
 const dl2P = page.waitForEvent('download');
 await page.locator('.btn--primary.btn--block').click();
@@ -94,8 +107,8 @@ const histPath = path.join(OUT, 'history.pptx');
 await dl2.saveAs(histPath);
 const histZip = await JSZip.loadAsync(fs.readFileSync(histPath));
 const histSlides = Object.keys(histZip.files).filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p));
-// Default selection is slides 1, 3, 5 and 6 which together hold 9 versions.
-check('history export writes one part per version', histSlides.length === 9, String(histSlides.length));
+// Each seeded slide carries two versions, so two selected slides write four.
+check('history export writes one part per version', histSlides.length === 4, String(histSlides.length));
 
 await page.screenshot({ path: path.join(OUT, 'main.png'), fullPage: true });
 
@@ -104,7 +117,7 @@ await fresh();
 await openImport();
 await page.screenshot({ path: path.join(OUT, 'import.png') });
 check('import offers a tag picker', (await page.locator('#import-tag option').allInnerTexts()).join('|') === 'Unsorted|Planning|Metrics|Risk|Delivery', (await page.locator('#import-tag option').allInnerTexts()).join('|'));
-await page.setInputFiles('input[type=file]', histPath);
+await page.setInputFiles('input[type=file]', allRevisedPath);
 await page.waitForSelector('.import-summary', { timeout: 5000 });
 const summary = await page.locator('.import-summary').innerText();
 check('summary counts parsed slides', /\b9\b/.test(summary), summary);
@@ -125,15 +138,14 @@ const perCard = await page.evaluate(() =>
   })),
 );
 notes.push(`cards after versioned import: ${JSON.stringify(perCard)}`);
-// "Context" holds three versions and appears three times in the history
-// export, so it advances from v12 to v15; "Key findings" holds two.
+// Every seeded slide was v1, so the revised deck advances each one once.
 const context = perCard.find((c) => c.name.endsWith('Context'));
-check('Context gained three versions (v12 -> v15)', context?.v === 15, JSON.stringify(context));
-const keyFindings = perCard.find((c) => c.name.endsWith('Key findings'));
-check('Key findings gained two versions', keyFindings?.v === 14, JSON.stringify(keyFindings));
-const agenda = perCard.find((c) => c.name.endsWith('Agenda'));
-check('Agenda untouched (not in export)', agenda?.v === 11, JSON.stringify(agenda));
-check('pool version advanced', (await page.locator('.header__chip').innerText()).trim() !== 'v12 (current)');
+check('Context gained a version (v1 -> v2)', context?.v === 2, JSON.stringify(context));
+check(
+  'every slide advanced to v2',
+  perCard.every((c) => c.v === 2),
+  JSON.stringify(perCard),
+);
 
 // ---------- import: new slides at start ----------
 await fresh();
@@ -152,7 +164,7 @@ const shown = await page.evaluate(() =>
 );
 check(
   'every pool slide shown exactly once',
-  shown.length === 11 && [...shown].toSorted((a, b) => a - b).join(',') === shown.toSorted((a, b) => a - b).join(',') && new Set(shown).size === 11,
+  shown.length === 11 && new Set(shown).size === 11,
   JSON.stringify(shown),
 );
 check('numbers are contiguous', shown.toSorted((a, b) => a - b).every((n, i) => n === i + 1), JSON.stringify(shown));

@@ -15,6 +15,7 @@ import {
   TagIcon,
   SlideStackIcon,
 } from './icons.tsx';
+import { Drawer } from './Drawer.tsx';
 
 interface ImportDialogProps {
   open: boolean;
@@ -34,15 +35,6 @@ export function ImportDialog({ open, slideNumbers, tags, onClose, onImport }: Im
   const [versioning, setVersioning] = useState<ImportVersioning>('newVersions');
   const [tagChoice, setTagChoice] = useState<string>('unsorted');
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   useEffect(() => {
     if (open) return;
@@ -86,30 +78,23 @@ export function ImportDialog({ open, slideNumbers, tags, onClose, onImport }: Im
   };
 
   return (
-    <div
-      className="overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="import-title">
-        <header className="dialog__head">
-          <ImportIcon size={22} />
-          <h2 className="dialog__title" id="import-title">
-            Import slides
-          </h2>
-          <button
-            type="button"
-            className="icon-btn dialog__close"
-            aria-label="Close"
-            onClick={onClose}
-          >
-            <CloseIcon size={18} />
-          </button>
-        </header>
+    <Drawer open={open} onClose={onClose} labelledBy="import-title">
+      <header className="dialog__head">
+        <ImportIcon size={22} />
+        <h2 className="dialog__title" id="import-title">
+          Import slides
+        </h2>
+        <button
+          type="button"
+          className="icon-btn dialog__close"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          <CloseIcon size={18} />
+        </button>
+      </header>
 
-        <div className="dialog__body">
+      <div className="dialog__body">
           <p className="dialog__hint">
             File slides from a PowerPoint deck into the slide library.
           </p>
@@ -240,8 +225,7 @@ export function ImportDialog({ open, slideNumbers, tags, onClose, onImport }: Im
             Import
           </button>
         </footer>
-      </div>
-    </div>
+    </Drawer>
   );
 }
 

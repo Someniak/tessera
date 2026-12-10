@@ -60,6 +60,7 @@ describe('pptx round-trip', () => {
     expect(imported[0]?.title).toBe('Project Plan');
     expect(imported[0]?.body).toEqual(['Quarterly delivery plan', 'Owner: Platform team']);
     expect(imported[1]?.title).toBe('Risks & <Escapes>');
+    expect(imported[0]?.preview?.shapes.length).toBeGreaterThan(0);
   });
 
   it('produces a non-empty zip container', async () => {

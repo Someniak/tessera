@@ -119,7 +119,6 @@ jobs:
           exit 1
 
       - run: npm run verify:ui
-      - run: npm run verify:versions
 
       - name: Upload failure screenshots
         if: failure()

@@ -8,6 +8,26 @@ The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
 publishes a GitHub Release from that section's body. Add a new section at the
 top when cutting a release — do not edit a released section.
 
+## v0.1.2 — 2026-12-10
+
+### Features
+
+- Render imported slides from captured geometry: shape positions, text runs,
+  fills, embedded images and tables now drive the card thumbnail, so the pool
+  shows the original slide instead of a generic placeholder.
+- Open import and export in docked side panels rather than modal dialogs, so
+  the workspace stays visible and every control stays clickable.
+- Replace the native library `<select>` with a styled dropdown.
+
+### Fixes
+
+- Prevent horizontal overflow on narrow screens after simplifying the header.
+
+### Refactoring
+
+- Remove the left rail and its Settings entry, move the brand into the header,
+  and drop the snapshot hash chip.
+
 ## v0.1.1 — 2026-12-09
 
 ### Fixes
