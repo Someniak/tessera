@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import type { Slide, SlideRepository, SlideVisual } from '../lib/types.ts';
 import { groupByTag } from '../lib/grouping.ts';
-import { BRAND } from '../brand.ts';
 import { SlideCard } from './SlideCard.tsx';
-import { ChevronDownIcon, ChevronRightIcon, GridIcon, ListIcon } from './icons.tsx';
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  GridIcon,
+  ImportIcon,
+  ListIcon,
+} from './icons.tsx';
 
 export type SelectionFilter = 'all' | 'selected';
 
@@ -12,10 +17,15 @@ interface SlidePickerProps {
   slides: Slide[];
   selected: ReadonlySet<string>;
   filter: SelectionFilter;
+  /** Active search text, so the empty state can offer the right way out. */
+  query: string;
   onFilterChange: (filter: SelectionFilter) => void;
   onToggle: (id: string) => void;
   /** Selects every slide carrying the tag, or clears them when all are selected. */
   onToggleTag: (tagId: string) => void;
+  onClearSelection: () => void;
+  onClearQuery: () => void;
+  onImport: () => void;
 }
 
 export function SlidePicker({
@@ -23,9 +33,13 @@ export function SlidePicker({
   slides,
   selected,
   filter,
+  query,
   onFilterChange,
   onToggle,
   onToggleTag,
+  onClearSelection,
+  onClearQuery,
+  onImport,
 }: SlidePickerProps) {
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -40,6 +54,8 @@ export function SlidePicker({
   });
 
   const groups = groupByTag(repository, visible);
+  const versionCount = repository.slides.reduce((sum, slide) => sum + slide.versions.length, 0);
+  const filtered = tag !== 'all' || visual !== 'all' || query.trim() !== '';
 
   const toggleCollapsed = (id: string) => {
     setCollapsed((prev) => {
@@ -48,6 +64,13 @@ export function SlidePicker({
       else next.add(id);
       return next;
     });
+  };
+
+  const resetFilters = () => {
+    setTag('all');
+    setVisual('all');
+    onFilterChange('all');
+    onClearQuery();
   };
 
   const renderGrid = (groupSlides: Slide[]) => (
@@ -65,108 +88,167 @@ export function SlidePicker({
   );
 
   return (
-    <section className="panel" aria-labelledby="picker-title">
-      <header className="panel__head">
-        <div>
-          <h1 className="panel__title" id="picker-title">
+    <section className="library" aria-labelledby="picker-title">
+      <div className="library-bar">
+        <div className="library-bar__heading">
+          <h1 className="page-title" id="picker-title">
             Slide library
           </h1>
-          <p className="panel__subtitle">{BRAND.blurb}</p>
+          <p className="library-meta">
+            <span>
+              <strong>{visible.length}</strong>
+              {filtered ? ` of ${repository.slides.length}` : ''}{' '}
+              slide{repository.slides.length === 1 ? '' : 's'}
+            </span>
+            <span className="library-meta__sep library-meta__extra" aria-hidden>
+              ·
+            </span>
+            <span className="library-meta__extra">{repository.tags.length} tags</span>
+            <span className="library-meta__sep library-meta__extra" aria-hidden>
+              ·
+            </span>
+            <span className="library-meta__extra">{versionCount} versions</span>
+          </p>
         </div>
-      </header>
 
-      <div className="toolbar">
-        <button
-          type="button"
-          className="pill"
-          aria-pressed={filter === 'all'}
-          onClick={() => onFilterChange('all')}
-        >
-          All slides <span className="pill__count">{repository.slides.length}</span>
-        </button>
-        <button
-          type="button"
-          className="pill"
-          aria-pressed={filter === 'selected'}
-          onClick={() => onFilterChange('selected')}
-        >
-          Selected <span className="pill__count">{selected.size}</span>
-        </button>
+        {repository.slides.length > 0 ? (
+          <div className="toolbar" role="toolbar" aria-label="Library controls">
+            <button
+              type="button"
+              className="pill"
+              aria-pressed={filter === 'all'}
+              onClick={() => onFilterChange('all')}
+            >
+              All slides <span className="pill__count">{repository.slides.length}</span>
+            </button>
+            <button
+              type="button"
+              className="pill"
+              aria-pressed={filter === 'selected'}
+              onClick={() => onFilterChange('selected')}
+            >
+              Selected <span className="pill__count">{selected.size}</span>
+            </button>
 
-        <div className="toolbar__spacer" />
+            {selected.size > 0 ? (
+              <button type="button" className="text-btn" onClick={onClearSelection}>
+                Clear
+              </button>
+            ) : null}
 
-        <button
-          type="button"
-          className="pill"
-          aria-pressed={!grouped}
-          onClick={() => setGrouped((prev) => !prev)}
-        >
-          {grouped ? 'Grouped' : 'Ungrouped'}
-        </button>
+            <span className="toolbar__divider" aria-hidden />
 
-        <div className="segmented" role="group" aria-label="Layout">
-          <button
-            type="button"
-            aria-pressed={layout === 'grid'}
-            aria-label="Grid layout"
-            onClick={() => setLayout('grid')}
-          >
-            <GridIcon size={16} />
-          </button>
-          <button
-            type="button"
-            aria-pressed={layout === 'list'}
-            aria-label="List layout"
-            onClick={() => setLayout('list')}
-          >
-            <ListIcon size={16} />
-          </button>
-        </div>
-      </div>
+            <label className="filter">
+              <span className="filter__label">Tag</span>
+              <select
+                className="select"
+                aria-label="Filter by tag"
+                data-active={tag !== 'all'}
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+              >
+                <option value="all">All tags</option>
+                {repository.tags.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="filter">
+              <span className="filter__label">Type</span>
+              <select
+                className="select"
+                aria-label="Filter by type"
+                data-active={visual !== 'all'}
+                value={visual}
+                onChange={(e) => setVisual(e.target.value)}
+              >
+                <option value="all">All types</option>
+                {SLIDE_VISUALS.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-      <div className="toolbar" style={{ paddingTop: 0 }}>
-        <select
-          className="select"
-          aria-label="Filter by tag"
-          value={tag}
-          onChange={(e) => setTag(e.target.value)}
-        >
-          <option value="all">Tag: All</option>
-          {repository.tags.map((t) => (
-            <option key={t.id} value={t.id}>
-              Tag: {t.title}
-            </option>
-          ))}
-        </select>
-        <select
-          className="select"
-          aria-label="Filter by type"
-          value={visual}
-          onChange={(e) => setVisual(e.target.value)}
-        >
-          <option value="all">Type: All</option>
-          {SLIDE_VISUALS.map((v) => (
-            <option key={v} value={v}>
-              Type: {v}
-            </option>
-          ))}
-        </select>
+            {filtered ? (
+              <button type="button" className="text-btn" onClick={resetFilters}>
+                Reset
+              </button>
+            ) : null}
+
+            <div className="toolbar__view">
+              <button
+                type="button"
+                className="pill"
+                aria-pressed={!grouped}
+                title={grouped ? 'Show one flat list instead of tag groups' : 'Group slides by tag'}
+                onClick={() => setGrouped((prev) => !prev)}
+              >
+                {grouped ? 'Grouped' : 'Ungrouped'}
+              </button>
+
+              <div className="segmented" role="group" aria-label="Layout">
+                <button
+                  type="button"
+                  aria-pressed={layout === 'grid'}
+                  aria-label="Grid layout"
+                  onClick={() => setLayout('grid')}
+                >
+                  <GridIcon size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={layout === 'list'}
+                  aria-label="List layout"
+                  onClick={() => setLayout('list')}
+                >
+                  <ListIcon size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="groups">
         {repository.slides.length === 0 ? (
-          <p className="empty">
-            The library is empty. Import a .pptx deck to add slides.
-          </p>
+          <div className="empty">
+            <span className="empty__mark">
+              <ImportIcon size={22} />
+            </span>
+            <h2 className="empty__title">Your library is empty</h2>
+            <p className="empty__text">
+              Import a .pptx deck and Tessera files each slide into the pool. Every slide keeps its
+              own version history, so re-importing a deck updates slides instead of duplicating
+              them.
+            </p>
+            <button type="button" className="btn btn--primary" onClick={onImport}>
+              <ImportIcon size={16} />
+              Import slides
+            </button>
+          </div>
         ) : visible.length === 0 ? (
-          <p className="panel__subtitle">No slides match these filters.</p>
+          <div className="empty empty--filtered">
+            <h2 className="empty__title">No slides match</h2>
+            <p className="empty__text">
+              {query.trim() !== ''
+                ? `Nothing in this library matches “${query.trim()}”.`
+                : 'No slides carry the selected tag and type.'}
+            </p>
+            <button type="button" className="btn btn--ghost" onClick={resetFilters}>
+              Clear filters
+            </button>
+          </div>
         ) : grouped ? (
           groups.map((group) => {
             const isCollapsed = collapsed.has(group.id);
             const allSelected = group.slides.every((s) => selected.has(s.id));
             const isTag = group.id !== 'untagged';
             return (
-              <div key={group.id}>
+              <div className="group" key={group.id}>
                 <div className="group__head">
                   <button
                     type="button"
@@ -182,6 +264,7 @@ export function SlidePicker({
                     <span className="group__title">{group.title}</span>
                     <span className="group__count">{group.slides.length}</span>
                   </button>
+                  <span className="group__rule" aria-hidden />
                   {isTag ? (
                     <button
                       type="button"
@@ -204,15 +287,15 @@ export function SlidePicker({
   );
 }
 
-const SLIDE_VISUALS = [
-  'title',
-  'agenda',
-  'image',
-  'chart',
-  'donut',
-  'warning',
-  'leaf',
-  'gantt',
-  'checklist',
-  'text',
-] as const satisfies readonly SlideVisual[];
+const SLIDE_VISUALS: readonly { value: SlideVisual; label: string }[] = [
+  { value: 'title', label: 'Title' },
+  { value: 'agenda', label: 'Agenda' },
+  { value: 'image', label: 'Image' },
+  { value: 'chart', label: 'Chart' },
+  { value: 'donut', label: 'Donut' },
+  { value: 'warning', label: 'Warning' },
+  { value: 'leaf', label: 'Sustainability' },
+  { value: 'gantt', label: 'Timeline' },
+  { value: 'checklist', label: 'Checklist' },
+  { value: 'text', label: 'Text' },
+];

@@ -11,6 +11,10 @@ export interface ImportRequest {
   /** Tag the imported slides are filed under. */
   tags: ImportTags;
   fileName: string;
+  /** Original package bytes, kept for lossless export. */
+  bytes?: ArrayBuffer | undefined;
+  /** Deck store id, assigned by the caller before filing. */
+  deckId?: string | undefined;
 }
 
 let counter = 0;
@@ -62,7 +66,8 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
   const index = insertionIndex(repo, request.position);
   const tagIds = tagIdsFor(repo, request.tags);
 
-  for (const imported of request.slides) {
+  for (const [index, imported] of request.slides.entries()) {
+    const source = request.deckId ? { deckId: request.deckId, index } : undefined;
     const matchIndex =
       request.versioning === 'newVersions'
         ? slides.findIndex(
@@ -79,6 +84,7 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
         title: imported.title,
         body: [...imported.body],
         ...(imported.preview ? { preview: imported.preview } : {}),
+        ...(source ? { source } : {}),
       };
       // Keep the slide's existing tags and add the requested one, so filing a
       // revision into a topic does not silently re-file it away from others.
@@ -99,6 +105,7 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
           title: imported.title,
           body: [...imported.body],
           ...(imported.preview ? { preview: imported.preview } : {}),
+          ...(source ? { source } : {}),
         },
       ],
     });

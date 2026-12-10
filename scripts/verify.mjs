@@ -94,6 +94,23 @@ const twoZip = await JSZip.loadAsync(fs.readFileSync(twoPathOut));
 const twoSlides = Object.keys(twoZip.files).filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p));
 check('latest-mode export writes 2 slides', twoSlides.length === 2, String(twoSlides.length));
 
+// The exported slide part must be the source slide, not a rewritten one.
+const planningSource = await JSZip.loadAsync(fs.readFileSync(path.join(TMP, 'planning-v1.pptx')));
+const exportedFirst = await twoZip.file('ppt/slides/slide1.xml').async('string');
+const sourceFirst = await planningSource.file('ppt/slides/slide1.xml').async('string');
+check('export copies the source slide verbatim', exportedFirst === sourceFirst);
+const exportedRels = await twoZip.file('ppt/slides/_rels/slide1.xml.rels').async('string');
+const layoutTarget = /Target="([^"]*slideLayouts[^"]*)"/.exec(exportedRels)?.[1];
+let resolvedLayout = null;
+if (layoutTarget) {
+  const part = twoZip.file(path.posix.normalize(`ppt/slides/${layoutTarget}`));
+  resolvedLayout = part ? await part.async('string') : null;
+}
+check(
+  'exported slide relationship resolves inside the package',
+  resolvedLayout !== null && resolvedLayout.includes('p:sldLayout'),
+);
+
 // history mode writes superseded versions too
 await fresh({ versionAll: true });
 await page.locator('.card').nth(0).click();

@@ -23,14 +23,10 @@ export function SlideCard({ slide, tags, selected, onToggle }: SlideCardProps) {
       aria-pressed={selected}
       onClick={() => onToggle(slide.id)}
     >
-      <span className="card__check" aria-hidden>
-        {selected ? <CheckIcon size={13} strokeWidth={3} /> : null}
-      </span>
-      <span className="card__version" aria-hidden>
-        v{version.version}
-      </span>
-      <span className="card__thumb">
-        <SlideThumb slide={slide} />
+      <span className="card__frame">
+        <span className="card__thumb">
+          <SlideThumb slide={slide} />
+        </span>
       </span>
       <span className="card__meta">
         <span className="card__name">{version.title}</span>
@@ -46,13 +42,19 @@ export function SlideCard({ slide, tags, selected, onToggle }: SlideCardProps) {
           )}
         </span>
         <span className="card__time">
-          v{version.version} · {formatUpdatedAt(version.updatedAt)}
+          <span className="card__version">v{version.version}</span>
+          <span className="card__time-dot" aria-hidden />
+          {formatUpdatedAt(version.updatedAt)}
+        </span>
+        <span className="card__check" aria-hidden>
+          {selected ? <CheckIcon size={13} strokeWidth={3} /> : null}
         </span>
       </span>
       <span className="sr-only">
         {selected ? 'Selected. ' : ''}
         Toggle slide {version.title}
         {tags.length > 0 ? `, tagged ${tags.join(', ')}` : ', untagged'}
+        {`, version ${version.version}`}
       </span>
     </button>
   );

@@ -8,6 +8,30 @@ The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
 publishes a GitHub Release from that section's body. Add a new section at the
 top when cutting a release — do not edit a released section.
 
+## Unreleased
+
+### Features
+
+- Lossless export: imported slides keep their original OOXML part, and export
+  copies the slide, layout, master, theme, media and related parts into the new
+  package. The slide XML is byte-identical to the source, so PowerPoint renders
+  the exported slide exactly as imported.
+- Render card thumbnails from the original package in the browser with
+  `@aiden0z/pptx-renderer` (pure JavaScript, no WebAssembly, no server).
+- Map Wingdings/Symbol bullet glyphs to Unicode arrows and checks in previews.
+- Flag exports that mix decks with different page sizes.
+- Condense the library title, counts, filters and view controls into one sticky
+  bar, reclaiming roughly 200px of vertical space above the first card row.
+
+### Fixes
+
+- Importing a deck no longer discards everything except title and body text.
+
+### Tests
+
+- Add lossless-export unit tests and end-to-end checks that exported slide XML
+  is byte-identical to the imported slide.
+
 ## v0.1.2 — 2026-12-10
 
 ### Features

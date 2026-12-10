@@ -48,14 +48,14 @@ export function BrandMark({ size = 26, tile = true, title }: BrandMarkProps) {
             width={t.w}
             height={t.h}
             rx="1.6"
-            fill={tile ? 'rgba(255,255,255,0.42)' : '#9dbcf5'}
+            fill={tile ? 'rgba(255,255,255,0.42)' : '#a9bdff'}
           />
         ),
       )}
       <defs>
         <linearGradient id="tessera-tile" x1="0" y1="0" x2="24" y2="24">
-          <stop stopColor="#3b7bf5" />
-          <stop offset="1" stopColor="#1d4ed8" />
+          <stop stopColor="#5b83ff" />
+          <stop offset="1" stopColor="#1a3dbb" />
         </linearGradient>
       </defs>
     </svg>

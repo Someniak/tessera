@@ -22,6 +22,8 @@ export interface SlideVersion {
   body: string[];
   /** Rendered slide geometry captured at import, when one was available. */
   preview?: SlidePreview | undefined;
+  /** Original slide part, so export can copy the slide losslessly. */
+  source?: SlideSource | undefined;
 }
 
 export interface Slide {
@@ -78,6 +80,21 @@ export interface ImportedSlide {
   body: string[];
   /** Optional geometry preview of the original slide, used for thumbnails. */
   preview?: SlidePreview | undefined;
+  /**
+   * Pointer to the original part in the imported package. Export copies that
+   * part verbatim, so the deck keeps the source slide's exact appearance.
+   */
+  source?: SlideSource | undefined;
+}
+
+/**
+ * Where a slide version came from. The bytes live in the session deck store;
+ * the version keeps only the pointer, so snapshots stay cheap.
+ */
+export interface SlideSource {
+  deckId: string;
+  /** Zero-based position in the source deck's presentation order. */
+  index: number;
 }
 
 export interface PreviewRun {

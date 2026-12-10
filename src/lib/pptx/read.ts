@@ -67,10 +67,10 @@ export function parseSlideXml(xml: string): ImportedSlide {
  * Reads a .pptx (or .pptm) file and returns its slides in presentation order.
  * Falls back to slide-number order when relationships cannot be resolved.
  */
-export async function readPptx(file: Blob): Promise<ImportedSlide[]> {
+export async function readPptx(file: Blob | ArrayBuffer): Promise<ImportedSlide[]> {
   const zip = await JSZip.loadAsync(file);
 
-  const order = await slideOrder(zip);
+  const order = await slidePathsInOrder(zip);
   const size = await slideSize(zip);
   const theme = await themeColors(zip);
   const colorMap = await masterColorMap(zip);
@@ -178,11 +178,10 @@ function mimeFor(path: string): string | undefined {
   }
 }
 
-async function slideOrder(zip: JSZip): Promise<string[]> {
+export async function slidePathsInOrder(zip: JSZip): Promise<string[]> {
   const sorted = Object.keys(zip.files)
     .filter((path) => SLIDE_PATH.test(path))
     .toSorted((a, b) => slideNumber(a) - slideNumber(b));
-
   const presentation = zip.file('ppt/presentation.xml');
   if (!presentation) return sorted;
 

@@ -64,20 +64,24 @@ Requires Node 20+. No backend, no database, no config.
 Grouped/Ungrouped), tag select all/clear, All/Selected filters, tag and type
 filters, search, and grid or list layout.
 
-**Export** — composes the selected slides into a genuine `.pptx` package (OOXML
-parts built in `src/lib/pptx/write.ts`, zipped with JSZip). Two modes:
+**Export** — composes the selected slides into a genuine `.pptx` package. An
+imported slide keeps its original OOXML part, so export copies that part and
+everything it depends on (layout, master, theme, media) into the new package and
+rewrites only relationship targets. The slide XML is byte-for-byte the source,
+which means PowerPoint opens the exported slide exactly as it was imported.
+Two modes:
 
 - *Latest only* — one slide per selected slide.
 - *All versions* — every saved version of each selected slide, oldest first.
 
-The file name is editable and downloads straight to the browser.
+Mixed page sizes are flagged: PowerPoint uses the first slide's page size for
+the whole deck. The file name is editable and downloads straight to the browser.
 
 **Import** — reads a `.pptx` via drag-and-drop or file picker, resolves slide
 order through `presentation.xml` relationships, and extracts title and body
-text. Each slide's geometry — shape positions, text runs, fills and embedded
-images — is captured at import so its card thumbnail renders like the original
-slide rather than a generic placeholder. Charts, SmartArt and grouped
-transforms are skipped. Two versioning modes:
+text. The original package is kept in memory for the session, so thumbnails and
+export both work from the real slide rather than a reconstruction. Two
+versioning modes:
 
 - *Create new versions* — an imported slide whose title matches an existing
   slide appends a version to that slide.
@@ -87,26 +91,47 @@ New slides are filed under a chosen tag (or left Untagged), optionally after an
 existing slide. Versioning into a slide keeps its existing tags and adds the new
 one rather than re-filing it away from its other topics.
 
+## Fidelity
+
+Two different guarantees, stated plainly:
+
+- **Export is lossless.** The slide part is copied, not regenerated. What
+  changes is only the package wiring around it (slide order, relationship
+  targets, content types). Nothing is uploaded and no renderer is involved.
+- **Preview is browser-rendered.** Cards and thumbnails draw the original
+  package with [`@aiden0z/pptx-renderer`](https://github.com/aiden0z/pptx-renderer),
+  a pure-JavaScript HTML/SVG renderer. It handles themes, masters, grouped
+  shapes, images, tables, charts and SmartArt fallbacks, but text shaping and
+  exotic effects can differ from PowerPoint by a few pixels. The preview is an
+  honest approximation; the export is the source of truth.
+
+No WebAssembly, no cloud service and no native helper are required. Symbol-font
+bullets (Wingdings/Symbol) are mapped to Unicode glyphs in the preview only.
+
+
 ## Layout
 
 ```
 src/
-  App.tsx                    shell: library collection, header, rail, wiring
-  components/                SlidePicker, SlideCard, SlideThumb, ExportPanel,
-                             ImportDialog, icons
+  App.tsx                    shell: library collection, header, wiring
+  components/                SlidePicker, SlideCard, SlideThumb, RenderedSlide,
+                             ExportPanel, ImportDialog, icons
   data/repository.ts         empty library factory + default topic tags
   lib/
     types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
     libraries.ts             independent library collection (switch, add, update)
+    decks.ts                 in-memory store of original imported packages
     history.ts               hash-based snapshots and library restore
     hash.ts                  content fingerprint for a library state
     selection.ts             selection, tag toggling, deck composition
     grouping.ts              grouping the pool by primary tag
     versions.ts              restore (append-only) and line diffing
     import.ts                filing imported slides into the repository
+    render.ts                original-package preview rendering for thumbnails
     download.ts              pptx blob + browser download
     format.ts                date formatting
-    pptx/write.ts            OOXML parts for a .pptx
+    pptx/write.ts            generated OOXML parts (fallback only)
+    pptx/splice.ts           lossless export by copying original parts
     pptx/read.ts             .pptx parsing
     pptx/preview.ts          slide geometry capture for thumbnails
 ```
