@@ -53,12 +53,12 @@ jobs:
         run: |
           set -euo pipefail
           test -f dist/index.html
-          test -f dist/favicon.svg
           test ! -d dist/assets
           grep -q '<script type="module"' dist/index.html
           grep -q '<style' dist/index.html
-          # Nothing may be fetched at runtime: no root-absolute or assets/ URLs.
-          ! grep -qE '(src|href)="(/|\./assets/)' dist/index.html
+          # Nothing may be fetched at runtime: no off-origin src/href, no
+          # fetch/WebSocket/XHR, and the exact CSP must be present.
+          npm run check:bundle
           size=$(du -sk dist | cut -f1)
           echo "Bundle size: ${size} KB"
           test "$size" -gt 20
@@ -128,3 +128,38 @@ jobs:
           path: tmp
           if-no-files-found: ignore
           retention-days: 7
+
+  offline:
+    name: Offline proof (no network route)
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Chromium and tcpdump
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y tcpdump
+
+      - run: npm run build
+
+      # Runs the full Playwright suite inside a network namespace with only
+      # loopback, while tcpdump asserts zero non-loopback packets.
+      - run: npm run verify:offline
+
+      - name: Upload offline proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: offline-proof-${{ github.sha }}
+          path: tmp/offline
+          if-no-files-found: ignore
+          retention-days: 30

@@ -54,9 +54,41 @@ Requires Node 20+. No backend, no database, no config.
 | `npm run build` | Type-check, then bundle to `dist/` as a single `index.html` |
 | `npm run preview` | Serve the production bundle on port 4173 |
 | `npm test` | Unit tests (Vitest) |
+| `npm run check:bundle` | Fail if `dist/index.html` can reach the network |
 | `npm run verify:ui` | End-to-end checks against `npm run preview` (Playwright) |
+| `npm run verify:offline` | Full browser suite inside a loopback-only network namespace |
 
 `verify:ui` accepts `PREVIEW_URL` to target a different port.
+
+## No network access
+
+The shipped page makes zero network requests, and CI proves it two ways:
+
+- **Static guard** — `npm run check:bundle` runs after the build and fails on an
+  off-origin `src`/`href`, a `fetch`/`WebSocket`/XHR symbol, an external CSS
+  asset, or a CSP that differs from the expected policy.
+- **Runtime proof** — `npm run verify:offline` runs the full Playwright suite
+  inside a Linux network namespace that has only loopback. tcpdump captures
+  every interface for the whole run and the script fails on a single
+  non-loopback packet. The proof text and raw `.pcap` land in `tmp/offline/`.
+
+The bundle carries this policy in a `<meta http-equiv="Content-Security-Policy">`:
+
+```
+default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
+img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none';
+object-src 'none'; base-uri 'none'
+```
+
+The dev server strips the tag (it needs same-origin modules and the HMR socket);
+the production build keeps it. `frame-ancestors` and `sandbox` are ignored in a
+meta tag, so they are not listed.
+
+This guarantees the *page* cannot fetch anything. It does not control the
+browser itself: in normal use the browser may still update or send telemetry on
+its own channel. If the requirement is that the *process* cannot reach the
+internet, run it on a host or VM with no route out — `verify:offline` shows the
+app is fully functional in exactly that environment.
 
 ## Features
 
@@ -160,11 +192,14 @@ version numbers still drive the per-slide diff in the Versions view.
 `.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
 
 1. **quality** — `npm ci`, typecheck, unit tests.
-2. **build** — production build, then a guard that fails if the bundle is
-   missing its entry point or suspiciously small, so a broken build can never be
+2. **build** — production build, then `check:bundle` (no off-origin references,
+   no network APIs, exact CSP) plus a guard that fails if the bundle is missing
+   its entry point or suspiciously small, so a broken build can never be
    published as a green artifact.
 3. **verify** — Chromium installed, preview server started, both Playwright
    suites run. Failure screenshots are uploaded when it breaks.
+4. **offline** — the same browser suite inside a loopback-only network namespace
+   with tcpdump watching every interface; the proof is uploaded as an artifact.
 
 The **build** job publishes the deployable site as the `tessera-site-<sha>`
 artifact: the contents of `dist/` plus a `BUILD-INFO.txt` recording commit,
@@ -175,10 +210,11 @@ The bundle is deliberately a **single self-contained `index.html`**: JavaScript
 and CSS are inlined, so nothing is fetched at runtime. That means the artifact
 also works when it is double-clicked from disk (`file://`) instead of served over
 HTTP, which a normal multi-file bundle cannot do — browsers block module scripts
-and stylesheets loaded over `file://`. `dist/` therefore holds only `index.html`
-and `favicon.svg`, with no `dist/assets/` directory. The trade-off is that the
-page is one ~300 KB file (JS is not cached separately between deploys) and the
-app must not rely on runtime `fetch()` of files shipped next to `index.html`.
+and stylesheets loaded over `file://`. `dist/` therefore holds only
+`index.html` (the favicon is inlined as a data URI), with no `dist/assets/`
+directory. The trade-off is that the page is one ~1.6 MB file (JS is not cached
+separately between deploys) and the app must not rely on runtime `fetch()` of
+files shipped next to `index.html`.
 
 `.github/workflows/release.yml` owns tagging. On a `CHANGELOG.md` change to
 `main` it reads the newest `## vX.Y.Z` heading, extracts that section as the
@@ -199,6 +235,8 @@ Do not tag by hand.
 ## Notes
 
 `scripts/verify.mjs` needs the preview server running and a Playwright Chromium
-install (`npx playwright install chromium`).
+install (`npx playwright install chromium`). `verify:offline` is Linux-only and
+also needs `unshare`, `iproute2` and `tcpdump`; it uses unprivileged user
+namespaces when the kernel allows them, otherwise passwordless `sudo`.
 
 Contributions and known gaps: see [CONTRIBUTING.md](CONTRIBUTING.md).

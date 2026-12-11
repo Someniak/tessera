@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify:ui": "node scripts/verify.mjs"
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "verify:ui": "node scripts/verify.mjs",
+    "verify:offline": "bash scripts/verify-offline.sh"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "^1.4.0",
