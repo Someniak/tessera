@@ -32,6 +32,19 @@ top when cutting a release — do not edit a released section.
 - Add lossless-export unit tests and end-to-end checks that exported slide XML
   is byte-identical to the imported slide.
 
+## v0.1.3 — 2026-12-11
+
+### Infrastructure
+
+- Enforce a strict Content-Security-Policy on the shipped page and inline the
+  favicon, so the bundle has no off-origin asset references.
+- Add `npm run check:bundle` to fail the build when `dist/index.html` contains
+  network APIs, external references, or a weaker policy.
+- Add `npm run verify:offline`: the full browser suite runs inside a
+  loopback-only network namespace while tcpdump proves zero non-loopback
+  packets, and CI uploads the proof.
+- Ignore the `.opencode/` runtime directory.
+
 ## v0.1.2 — 2026-12-10
 
 ### Features
