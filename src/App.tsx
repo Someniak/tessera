@@ -531,20 +531,6 @@ export function App() {
               ? 'error'
               : 'warn';
 
-  const saveShortLabel = persistenceOff
-    ? 'Session'
-    : storageIssue || saveFailed
-      ? 'Attention'
-      : backupWriting
-        ? 'Saving'
-        : backupState === 'ready'
-          ? 'Backup on'
-          : backupState === 'needs-permission'
-            ? 'Permission'
-            : backupState === 'error'
-              ? 'Attention'
-              : 'Saved';
-
   if (!hydrated) {
     return (
       <div className="boot" role="status">
@@ -624,7 +610,6 @@ export function App() {
             <span className="btn__label">Workspace</span>
             <span className={`header__save-badge header__save-badge--${saveTone}`} aria-hidden>
               <SaveStatusIcon tone={saveTone} size={12} />
-              <span className="header__save-text">{saveShortLabel}</span>
             </span>
           </button>
 
