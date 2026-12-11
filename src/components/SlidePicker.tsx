@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Slide, SlideRepository, SlideVisual } from '../lib/types.ts';
 import { groupByTag } from '../lib/grouping.ts';
 import { SlideCard } from './SlideCard.tsx';
+import { SaveStatusIcon, type SaveTone } from './SaveStatus.tsx';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -27,7 +28,7 @@ interface SlidePickerProps {
   onClearQuery: () => void;
   onImport: () => void;
   saveLabel: string;
-  saveTone: 'ok' | 'warn' | 'error' | 'busy' | 'local';
+  saveTone: SaveTone;
   onOpenWorkspace: () => void;
 }
 
@@ -121,7 +122,9 @@ export function SlidePicker({
             onClick={onOpenWorkspace}
             title="Open workspace and backup"
           >
-            <span className="save-state__dot" aria-hidden />
+            <span className="save-state__badge" aria-hidden>
+              <SaveStatusIcon tone={saveTone} size={12} />
+            </span>
             <span>{saveLabel}</span>
           </button>
           <span className="sr-only" role="status" aria-live="polite">

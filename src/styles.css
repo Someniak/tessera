@@ -282,32 +282,42 @@ select {
   flex: 1 1 auto;
 }
 
-.header__save-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.45);
+.header__save-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  border-radius: var(--radius-pill);
 }
 
-.header__save-dot--ok {
-  background: #4ade80;
+.header__save-badge--ok {
+  color: #f0fdf4;
+  background: #15803d;
 }
 
-.header__save-dot--warn {
-  background: #fbbf24;
+.header__save-badge--warn {
+  color: #fffbeb;
+  background: #b45309;
 }
 
-.header__save-dot--error {
-  background: #f87171;
+.header__save-badge--error {
+  color: #fef2f2;
+  background: #b91c1c;
 }
 
-.header__save-dot--busy {
-  background: var(--cobalt-400);
+.header__save-badge--busy {
+  color: #eff6ff;
+  background: #1d4ed8;
 }
 
-.header__save-dot--local {
-  background: rgba(255, 255, 255, 0.45);
+.header__save-badge--local {
+  color: #e5e7eb;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 /* ---------- search --------------------------------------------------- */
@@ -552,26 +562,23 @@ select {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 6px;
+  gap: 7px;
   max-width: 100%;
-  margin-top: 5px;
-  padding: 2px 9px 2px 8px;
+  margin-top: 6px;
+  padding: 3px 10px 3px 4px;
   font: inherit;
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 650;
   line-height: 1.5;
-  color: var(--text-muted);
   white-space: nowrap;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
 }
 
 .save-state:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
+  border-color: currentColor;
 }
 
 .save-state:focus-visible {
@@ -579,32 +586,84 @@ select {
   outline-offset: 2px;
 }
 
-.save-state__dot {
+.save-state__badge {
+  display: grid;
   flex: none;
-  width: 7px;
-  height: 7px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: #fff;
   border-radius: 50%;
-  background: var(--text-faint);
 }
 
-.save-state--ok .save-state__dot {
-  background: var(--green-600);
+.save-state--ok {
+  color: #166534;
+  background: #dcfce7;
+  border-color: #bbf7d0;
 }
 
-.save-state--warn .save-state__dot {
-  background: var(--amber-500);
+.save-state--ok .save-state__badge {
+  background: #15803d;
 }
 
-.save-state--error .save-state__dot {
-  background: var(--danger);
+.save-state--warn {
+  color: #92400e;
+  background: #fef3c7;
+  border-color: #fde68a;
 }
 
-.save-state--busy .save-state__dot {
-  background: var(--cobalt-500);
+.save-state--warn .save-state__badge {
+  background: #b45309;
 }
 
-.save-state--local .save-state__dot {
-  background: var(--text-faint);
+.save-state--error {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #fecaca;
+}
+
+.save-state--error .save-state__badge {
+  background: #b91c1c;
+}
+
+.save-state--busy {
+  color: #1e40af;
+  background: #dbeafe;
+  border-color: #bfdbfe;
+}
+
+.save-state--busy .save-state__badge {
+  background: #1d4ed8;
+}
+
+.save-state--local {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+.save-state--local .save-state__badge {
+  background: #64748b;
+}
+
+.status-spinner {
+  display: inline-block;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: status-spin 700ms linear infinite;
+}
+
+@keyframes status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-spinner {
+    animation-duration: 2.4s;
+  }
 }
 
 /* ---------- toolbar -------------------------------------------------- */
@@ -2165,6 +2224,17 @@ select {
   .search {
     width: clamp(200px, 30vw, 320px);
   }
+
+  .header__save-text {
+    display: none;
+  }
+
+  .header__save-badge {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    justify-content: center;
+  }
 }
 
 @media (max-width: 900px) {
@@ -2293,6 +2363,18 @@ select {
     width: 42px;
     height: 42px;
     padding: 0;
+  }
+
+  .header__workspace {
+    position: relative;
+  }
+
+  .header__save-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 16px;
+    height: 16px;
   }
 
   .workspace {

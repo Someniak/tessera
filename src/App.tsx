@@ -5,6 +5,7 @@ import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx'
 import { ExportPanel } from './components/ExportPanel.tsx';
 import { ImportDialog } from './components/ImportDialog.tsx';
 import { WorkspacePanel } from './components/WorkspacePanel.tsx';
+import { SaveStatusIcon, type SaveTone } from './components/SaveStatus.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
 import {
@@ -516,7 +517,7 @@ export function App() {
                 ? 'Backup needs attention'
                 : 'Saved locally';
 
-  const saveTone: 'ok' | 'warn' | 'error' | 'busy' | 'local' = persistenceOff
+  const saveTone: SaveTone = persistenceOff
     ? 'local'
     : storageIssue || saveFailed
       ? 'error'
@@ -529,6 +530,20 @@ export function App() {
             : backupState === 'error'
               ? 'error'
               : 'warn';
+
+  const saveShortLabel = persistenceOff
+    ? 'Session'
+    : storageIssue || saveFailed
+      ? 'Attention'
+      : backupWriting
+        ? 'Saving'
+        : backupState === 'ready'
+          ? 'Backup on'
+          : backupState === 'needs-permission'
+            ? 'Permission'
+            : backupState === 'error'
+              ? 'Attention'
+              : 'Saved';
 
   if (!hydrated) {
     return (
@@ -607,7 +622,10 @@ export function App() {
           >
             <ArchiveIcon size={16} />
             <span className="btn__label">Workspace</span>
-            <span className={`header__save-dot header__save-dot--${saveTone}`} aria-hidden />
+            <span className={`header__save-badge header__save-badge--${saveTone}`} aria-hidden>
+              <SaveStatusIcon tone={saveTone} size={12} />
+              <span className="header__save-text">{saveShortLabel}</span>
+            </span>
           </button>
 
           <button

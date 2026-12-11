@@ -58,7 +58,8 @@ top when cutting a release — do not edit a released section.
   restore on narrow screens; add visible focus handling to docked drawers.
 - Build workspace zips in an inline worker (`worker-src blob:`) with a
   main-thread fallback.
-- Improve panel contrast and live status announcements.
+- Improve panel contrast and live status announcements, and make save/backup
+  status icon-led so it is readable without relying on color.
 
 ### Tests
 
