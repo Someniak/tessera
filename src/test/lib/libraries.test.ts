@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Slide } from './types.ts';
+import type { Slide } from '../../lib/types.ts';
 import {
   activeLibrary,
   addLibrary,
   createCollection,
   selectLibrary,
   updateActive,
-} from './libraries.ts';
+} from '../../lib/libraries.ts';
 
 const NOW = new Date('2026-05-01T10:00:00Z');
 

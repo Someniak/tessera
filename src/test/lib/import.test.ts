@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { sampleRepository } from './__fixtures__/repository.ts';
-import { fileImportedSlides, type ImportRequest } from './import.ts';
+import { sampleRepository } from '../fixtures/repository.ts';
+import { fileImportedSlides, type ImportRequest } from '../../lib/import.ts';
 
 const slides = [
   { title: 'New Topic', body: ['First point'] },

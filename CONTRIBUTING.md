@@ -6,7 +6,7 @@ Short conventions for working in this repo. Read `README.md` first for the model
 
 Slides are owned by the pool; decks are derived. If a change makes a slide
 depend on a deck, or lets an export mutate the pool, it is wrong — see
-`src/lib/repository.test.ts`, which pins this.
+`src/test/lib/repository.test.ts`, which pins this.
 
 Version history is **append-only**. Restoring an older version appends it as a
 new version rather than deleting the versions in between
@@ -53,9 +53,10 @@ has already been released.
 
 ## Known gaps
 
-- No persistence: libraries start empty (`src/data/repository.ts`), live in
-  memory, and reset on reload. Multiple libraries are supported in memory
-  (`src/lib/libraries.ts`) but are not saved between sessions.
+- Library snapshots are not persisted yet. The collection and original deck
+  bytes live in IndexedDB (`src/lib/persistence.ts`); per-slide versions are
+  saved, but library snapshots are dropped on write because no UI reads them and
+  they duplicate preview data (see `todo.md`). There is no multi-tab sync.
 - Library history is hash-based (`src/lib/history.ts`): each state is a snapshot
   with a content fingerprint. There is no branch/merge model, only linear
   append-and-restore.

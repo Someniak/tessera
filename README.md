@@ -168,10 +168,14 @@ src/
     pptx/splice.ts           lossless export by copying original parts
     pptx/read.ts             .pptx parsing
     pptx/preview.ts          slide geometry capture for thumbnails
+  test/
+    setup.ts                 deterministic test environment
+    fixtures/repository.ts   shared library fixture
+    lib/                     unit tests, mirroring src/lib
 ```
 
-`lib/repository.test.ts` pins the pool model: slides outlive any deck, each is
-listed once, and exporting never mutates the repository.
+`src/test/lib/repository.test.ts` pins the pool model: slides outlive any deck, each
+is listed once, and exporting never mutates the repository.
 
 The app can hold several independent libraries. Each one owns its slides, tags
 and history, so switching library never leaks content between them. The library

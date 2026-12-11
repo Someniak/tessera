@@ -42,6 +42,10 @@ top when cutting a release — do not edit a released section.
   so every run is isolated.
 - Add `todo.md` with the remaining import and snapshot performance work.
 
+### Tests
+
+- Move unit tests, fixtures and setup into `src/test/`, mirroring `src/lib`.
+
 ### Notes
 
 - Library snapshots are not persisted yet; per-slide version history is.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { sampleRepository } from './__fixtures__/repository.ts';
-import { hashSlides, shortHash } from './hash.ts';
-import { currentHash, recordSnapshot, restoreSnapshot, snapshot } from './history.ts';
+import { sampleRepository } from '../fixtures/repository.ts';
+import { hashSlides, shortHash } from '../../lib/hash.ts';
+import { currentHash, recordSnapshot, restoreSnapshot, snapshot } from '../../lib/history.ts';
 
 const NOW = new Date('2026-05-01T10:00:00Z');
 

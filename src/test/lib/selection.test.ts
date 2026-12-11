@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_SELECTION, sampleRepository } from './__fixtures__/repository.ts';
+import { SAMPLE_SELECTION, sampleRepository } from '../fixtures/repository.ts';
 import {
   currentVersion,
   exportFileName,
@@ -7,7 +7,7 @@ import {
   planExport,
   toggleId,
   toggleTag,
-} from './selection.ts';
+} from '../../lib/selection.ts';
 
 describe('currentVersion', () => {
   it('returns the last (newest) version', () => {

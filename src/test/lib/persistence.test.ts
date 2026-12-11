@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { adoptLibraryIds, buildRepository } from '../data/repository.ts';
-import { adoptDecks, resetDecks, storeDeck } from './decks.ts';
-import { adoptSlideIds, fileImportedSlides } from './import.ts';
-import { loadPersistedState } from './persistence.ts';
+import { adoptLibraryIds, buildRepository } from '../../data/repository.ts';
+import { adoptDecks, resetDecks, storeDeck } from '../../lib/decks.ts';
+import { adoptSlideIds, fileImportedSlides } from '../../lib/import.ts';
+import { loadPersistedState } from '../../lib/persistence.ts';
 
 describe('persistence id adoption', () => {
   it('keeps new library ids ahead of restored ids', () => {
