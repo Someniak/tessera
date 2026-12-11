@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { Slide } from './types.ts';
+import type { Slide } from '../../lib/types.ts';
 import {
   activeLibrary,
   addLibrary,
   createCollection,
+  removeLibrary,
+  renameLibrary,
   selectLibrary,
   updateActive,
-} from './libraries.ts';
+} from '../../lib/libraries.ts';
 
 const NOW = new Date('2026-05-01T10:00:00Z');
 
@@ -61,5 +63,22 @@ describe('libraries', () => {
   it('ignores selecting an unknown library', () => {
     const collection = createCollection(NOW);
     expect(selectLibrary(collection, 'nope')).toBe(collection);
+  });
+
+  it('renames a library and ignores empty names', () => {
+    const collection = createCollection(NOW);
+    const id = collection.activeId;
+    const renamed = renameLibrary(collection, id, '  Team library  ', NOW);
+    expect(activeLibrary(renamed).name).toBe('Team library');
+    expect(renameLibrary(renamed, id, '   ', NOW)).toBe(renamed);
+  });
+
+  it('removes a library but never the last one', () => {
+    const two = addLibrary(createCollection(NOW), 'Second', NOW);
+    const firstId = two.libraries[0]!.id;
+    const removed = removeLibrary(two, firstId);
+    expect(removed.libraries).toHaveLength(1);
+    expect(removed.activeId).toBe(removed.libraries[0]!.id);
+    expect(removeLibrary(removed, removed.libraries[0]!.id)).toBe(removed);
   });
 });

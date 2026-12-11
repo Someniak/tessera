@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sampleRepository } from './__fixtures__/repository.ts';
+import { sampleRepository } from '../fixtures/repository.ts';
 import {
   diffAgainstPrevious,
   diffLines,
@@ -7,7 +7,7 @@ import {
   latestOf,
   nextVersionNumber,
   restoreVersion,
-} from './versions.ts';
+} from '../../lib/versions.ts';
 
 const NOW = new Date('2026-05-01T10:00:00Z');
 

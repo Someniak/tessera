@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { resetDecks, storeDeck } from '../decks.ts';
-import type { ExportSlide } from '../selection.ts';
-import { buildLosslessDeck } from './splice.ts';
-import { buildPptxParts } from './write.ts';
+import { resetDecks, storeDeck } from '../../../lib/decks.ts';
+import type { ExportSlide } from '../../../lib/selection.ts';
+import { buildLosslessDeck } from '../../../lib/pptx/splice.ts';
+import { buildPptxParts } from '../../../lib/pptx/write.ts';
 
 const PNG = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,

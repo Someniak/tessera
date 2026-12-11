@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatUpdatedAt } from './format.ts';
+import { formatUpdatedAt } from '../../lib/format.ts';
 
 const NOW = new Date('2026-03-10T15:00:00Z');
 

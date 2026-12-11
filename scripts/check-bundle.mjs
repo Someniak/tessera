@@ -18,8 +18,8 @@ const HTML = path.join(DIST, 'index.html');
 
 const EXPECTED_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; " +
-  "object-src 'none'; base-uri 'none'";
+  "img-src data: blob:; font-src data:; worker-src blob:; connect-src 'none'; " +
+  "form-action 'none'; object-src 'none'; base-uri 'none'";
 
 const failures = [];
 const fail = (message) => failures.push(message);

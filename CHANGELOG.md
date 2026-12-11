@@ -10,6 +10,8 @@ top when cutting a release — do not edit a released section.
 
 ## Unreleased
 
+## v0.1.4 — 2026-12-11
+
 ### Features
 
 - Lossless export: imported slides keep their original OOXML part, and export
@@ -22,15 +24,52 @@ top when cutting a release — do not edit a released section.
 - Flag exports that mix decks with different page sizes.
 - Condense the library title, counts, filters and view controls into one sticky
   bar, reclaiming roughly 200px of vertical space above the first card row.
+- Persist the library collection and original imported `.pptx` bytes in
+  IndexedDB, so libraries, thumbnails and lossless export survive a reload.
+- Add portable workspace bundles (`.zip`) with export/import, preserving the
+  original `.pptx` bytes for lossless export and previews. Import adds the
+  bundle’s libraries without replacing existing work.
+- Add optional auto-backup to a local file through the File System Access API,
+  suitable for a OneDrive/SharePoint-synced folder; the app stays offline.
+- Add library rename and delete in the Workspace panel, with confirmation and a
+  guard that keeps at least one library.
+- Add `?fresh=1` to start empty and disable persistence; browser tests use it
+  so every run is isolated.
+- Add `todo.md` with the remaining import and snapshot performance work.
 
 ### Fixes
 
 - Importing a deck no longer discards everything except title and body text.
+- Never overwrite unreadable saved data. Show a recovery banner with download,
+  start-fresh and backup actions, and pause local saving until resolved.
+  Browser storage that is unavailable gets the same backup path.
+- Keep save and backup status in one place — the header Workspace button.
+  Browser saving stays quiet; auto-backup shows Backup on/Saving plus permission
+  and error states. Status is icon-led and does not rely on color.
+- Guard workspace imports against concurrent edits, and flush pending local
+  changes when the tab is hidden or closed.
+- Recover auto-backup when the file moved or permission was lost; warn before
+  overwriting an existing file and offer a new-file action.
+- Replace an untouched empty default library when restoring a workspace.
+
+### Refactoring
+
+- Make the Workspace panel a modal sheet with a backdrop, focus trap and focus
+  restore on narrow screens; add visible focus handling to docked drawers.
+- Build workspace zips in an inline worker (`worker-src blob:`) with a
+  main-thread fallback.
+- Improve panel contrast and live status announcements, and make save/backup
+  status icon-led so it is readable without relying on color.
 
 ### Tests
 
 - Add lossless-export unit tests and end-to-end checks that exported slide XML
   is byte-identical to the imported slide.
+- Move unit tests, fixtures and setup into `src/test/`, mirroring `src/lib`.
+
+### Notes
+
+- Library snapshots are not persisted yet; per-slide version history is.
 
 ## v0.1.3 — 2026-12-11
 

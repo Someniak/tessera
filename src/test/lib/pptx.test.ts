@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { buildPptxBlob } from './download.ts';
-import { readPptx } from './pptx/read.ts';
-import { buildPptxParts } from './pptx/write.ts';
-import type { ExportSlide } from './selection.ts';
+import { buildPptxBlob } from '../../lib/download.ts';
+import { readPptx } from '../../lib/pptx/read.ts';
+import { buildPptxParts } from '../../lib/pptx/write.ts';
+import type { ExportSlide } from '../../lib/selection.ts';
 
 const SLIDES: ExportSlide[] = [
   { title: 'Project Plan', body: ['Quarterly delivery plan', 'Owner: Platform team'] },

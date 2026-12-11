@@ -1,4 +1,4 @@
-import type { Slide, SlideRepository, Tag } from '../types.ts';
+import type { Slide, SlideRepository, Tag } from '../../lib/types.ts';
 
 /**
  * A small, hand-built library for unit tests. It is never imported by the app:

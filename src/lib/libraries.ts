@@ -17,6 +17,18 @@ export function createCollection(now: Date = new Date()): LibraryCollection {
   return { libraries: [first], activeId: first.id };
 }
 
+/**
+ * Copies a collection without in-memory snapshot history. Snapshots duplicate
+ * preview data and no UI reads them, so persistence and workspace bundles drop
+ * them rather than carrying the cost.
+ */
+export function stripSnapshots(collection: LibraryCollection): LibraryCollection {
+  return {
+    ...collection,
+    libraries: collection.libraries.map((library) => ({ ...library, snapshots: [] })),
+  };
+}
+
 export function activeLibrary(collection: LibraryCollection): SlideRepository {
   return (
     collection.libraries.find((library) => library.id === collection.activeId) ??
@@ -51,4 +63,39 @@ export function addLibrary(
 ): LibraryCollection {
   const library = buildRepository(now, name);
   return { libraries: [...collection.libraries, library], activeId: library.id };
+}
+
+/** Renames one library. Empty names are ignored. */
+export function renameLibrary(
+  collection: LibraryCollection,
+  id: string,
+  name: string,
+  now: Date = new Date(),
+): LibraryCollection {
+  const trimmed = name.trim();
+  if (!trimmed || !collection.libraries.some((library) => library.id === id)) {
+    return collection;
+  }
+  return {
+    ...collection,
+    libraries: collection.libraries.map((library) =>
+      library.id === id ? { ...library, name: trimmed, updatedAt: now.toISOString() } : library,
+    ),
+  };
+}
+
+/** Removes one library; the last library is never removed. */
+export function removeLibrary(
+  collection: LibraryCollection,
+  id: string,
+): LibraryCollection {
+  if (collection.libraries.length <= 1) return collection;
+  const libraries = collection.libraries.filter((library) => library.id !== id);
+  if (libraries.length === collection.libraries.length) return collection;
+  return {
+    ...collection,
+    libraries,
+    activeId:
+      collection.activeId === id ? libraries[0]!.id : collection.activeId,
+  };
 }

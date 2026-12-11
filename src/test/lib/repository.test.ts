@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_SELECTION, sampleRepository } from './__fixtures__/repository.ts';
-import { planExport } from './selection.ts';
-import { fileImportedSlides } from './import.ts';
-import { UNTAGGED, groupByTag, primaryTag } from './grouping.ts';
+import { SAMPLE_SELECTION, sampleRepository } from '../fixtures/repository.ts';
+import { planExport } from '../../lib/selection.ts';
+import { fileImportedSlides } from '../../lib/import.ts';
+import { UNTAGGED, groupByTag, primaryTag } from '../../lib/grouping.ts';
 
 /**
  * These tests pin the model: slides form one flat pool, grouped for browsing by

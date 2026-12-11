@@ -2,9 +2,10 @@
  * Session store for imported decks.
  *
  * Slides keep the original package around so export can copy the slide part
- * verbatim instead of rebuilding it. The store is in memory only: nothing is
- * uploaded, and a page reload starts with an empty library anyway.
+ * verbatim instead of rebuilding it. The store is in memory at runtime and is
+ * hydrated from IndexedDB on load, so a reload keeps the originals.
  */
+import { numericSuffix } from './ids.ts';
 
 export interface StoredDeck {
   id: string;
@@ -30,6 +31,21 @@ export function storeDeck(name: string, bytes: ArrayBuffer): StoredDeck {
 
 export function getDeck(id: string): StoredDeck | undefined {
   return decks.get(id);
+}
+
+/** Every package currently held in memory, for workspace export. */
+export function getAllDecks(): StoredDeck[] {
+  return [...decks.values()];
+}
+
+/** Restores persisted decks and keeps new deck ids clear of stored ones. */
+export function adoptDecks(entries: readonly StoredDeck[]): void {
+  decks.clear();
+  counter = 0;
+  for (const entry of entries) {
+    decks.set(entry.id, entry);
+    counter = Math.max(counter, numericSuffix(entry.id, 'deck-'));
+  }
 }
 
 /** Test helper: forget every stored package. */

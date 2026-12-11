@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseColorMap, parseSlidePreview, parseThemeColors } from './preview.ts';
+import { parseColorMap, parseSlidePreview, parseThemeColors } from '../../../lib/pptx/preview.ts';
 
 const CONTEXT = {
   width: 12192000,

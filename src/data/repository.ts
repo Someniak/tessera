@@ -1,5 +1,6 @@
 import { BRAND } from '../brand.ts';
 import type { SlideRepository, Tag } from '../lib/types.ts';
+import { numericSuffix } from '../lib/ids.ts';
 
 /**
  * Topic tags available for filing slides. These are library configuration, not
@@ -14,15 +15,23 @@ export const DEFAULT_TAGS: readonly Tag[] = [
 
 let counter = 0;
 
+/** Keeps new library ids ahead of ids restored from local storage. */
+export function adoptLibraryIds(ids: readonly string[]): void {
+  for (const id of ids) counter = Math.max(counter, numericSuffix(id, 'library-'));
+}
+
+export function createLibraryId(): string {
+  counter += 1;
+  return `library-${counter}`;
+}
+
 /**
- * A brand-new, empty library. Nothing is persisted, so every load starts here;
- * slides arrive by import. Libraries are independent, so each one owns its own
- * slides, tags and snapshot history.
+ * A brand-new, empty library. The default tags are configuration, not content;
+ * slides arrive by import or workspace import.
  */
 export function buildRepository(now: Date = new Date(), name: string = BRAND.libraryName): SlideRepository {
-  counter += 1;
   return {
-    id: `library-${counter}`,
+    id: createLibraryId(),
     name,
     updatedAt: now.toISOString(),
     tags: DEFAULT_TAGS.map((tag) => ({ ...tag })),
