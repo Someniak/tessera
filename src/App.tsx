@@ -15,10 +15,12 @@ import {
   PlusIcon,
   SearchIcon,
 } from './components/icons.tsx';
-import { fileImportedSlides, type ImportRequest } from './lib/import.ts';
+import { fileImportedSlides, adoptSlideIds, type ImportRequest } from './lib/import.ts';
 import { recordSnapshot } from './lib/history.ts';
 import { activeLibrary, addLibrary, createCollection, selectLibrary, updateActive } from './lib/libraries.ts';
-import { storeDeck } from './lib/decks.ts';
+import { adoptDecks, storeDeck } from './lib/decks.ts';
+import { adoptLibraryIds } from './data/repository.ts';
+import { loadPersistedState, saveCollection, saveDeck } from './lib/persistence.ts';
 import { LibrarySwitcher } from './components/LibrarySwitcher.tsx';
 import { Drawer } from './components/Drawer.tsx';
 
@@ -30,6 +32,7 @@ interface Notice {
 
 export function App() {
   const [collection, setCollection] = useState(() => createCollection());
+  const [hydrated, setHydrated] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [filter, setFilter] = useState<SelectionFilter>('all');
   const [mode, setMode] = useState<VersionMode>('latest');
@@ -71,6 +74,47 @@ export function App() {
     const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  // Browser tests append ?fresh=1 so each run starts from an empty library.
+  const persistenceOff = new URLSearchParams(window.location.search).has('fresh');
+  const persistenceErrorShown = useRef(false);
+
+  useEffect(() => {
+    if (persistenceOff) {
+      setHydrated(true);
+      return;
+    }
+    let cancelled = false;
+    void loadPersistedState()
+      .then((saved) => {
+        if (cancelled || !saved) return;
+        adoptDecks(saved.decks);
+        adoptLibraryIds(saved.collection.libraries.map((library) => library.id));
+        adoptSlideIds(saved.collection.libraries.flatMap((library) => library.slides));
+        setCollection(saved.collection);
+      })
+      .catch(() => {
+        if (!cancelled) pushNotice('The saved library could not be loaded.', 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [persistenceOff, pushNotice]);
+
+  useEffect(() => {
+    if (!hydrated || persistenceOff) return;
+    const timer = setTimeout(() => {
+      void saveCollection(collection).catch(() => {
+        if (persistenceErrorShown.current) return;
+        persistenceErrorShown.current = true;
+        pushNotice('Library changes could not be saved in this browser.', 'error');
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [collection, hydrated, persistenceOff, pushNotice]);
 
   // "/" focuses search, the way most library and editor tools behave.
   useEffect(() => {
@@ -126,7 +170,15 @@ export function App() {
 
   const handleImport = useCallback(
     (request: ImportRequest) => {
-      const deckId = request.bytes ? storeDeck(request.fileName, request.bytes).id : undefined;
+      const deck = request.bytes ? storeDeck(request.fileName, request.bytes) : undefined;
+      if (deck && !persistenceOff) {
+        void saveDeck(deck).catch(() => {
+          if (persistenceErrorShown.current) return;
+          persistenceErrorShown.current = true;
+          pushNotice('The imported file could not be saved for reloads.', 'error');
+        });
+      }
+      const deckId = deck?.id;
       setCollection((prev) =>
         updateActive(prev, (library) =>
           recordSnapshot(
@@ -139,7 +191,7 @@ export function App() {
         `Filed ${request.slides.length} slide${request.slides.length === 1 ? '' : 's'} from ${request.fileName} into the library.`,
       );
     },
-    [pushNotice],
+    [persistenceOff, pushNotice],
   );
 
   const handleSelectLibrary = useCallback((id: string) => {
@@ -156,6 +208,14 @@ export function App() {
     setExportOpen(false);
     setImportOpen(true);
   }, []);
+
+  if (!hydrated) {
+    return (
+      <div className="boot" role="status">
+        Loading library…
+      </div>
+    );
+  }
 
   return (
     <div className="app">

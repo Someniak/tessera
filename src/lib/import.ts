@@ -1,4 +1,5 @@
 import type { ImportedSlide, Slide, SlideRepository, SlideVersion } from './types.ts';
+import { numericSuffix } from './ids.ts';
 
 export type ImportPosition = 'end' | 'start' | `after:${string}`;
 export type ImportVersioning = 'newVersions' | 'replace';
@@ -22,6 +23,11 @@ let counter = 0;
 function nextSlideId(): string {
   counter += 1;
   return `imported-${counter}`;
+}
+
+/** Keeps new slide ids ahead of ids restored from local storage. */
+export function adoptSlideIds(slides: readonly Pick<Slide, 'id'>[]): void {
+  for (const slide of slides) counter = Math.max(counter, numericSuffix(slide.id, 'imported-'));
 }
 
 /** Re-numbers the pool so `number` stays a stable, gap-free identity. */

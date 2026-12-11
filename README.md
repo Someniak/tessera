@@ -44,7 +44,7 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-Requires Node 20+. No backend, no database, no config.
+Requires Node 20+. No backend and no config. Data stays in the browser.
 
 ## Scripts
 
@@ -111,9 +111,9 @@ the whole deck. The file name is editable and downloads straight to the browser.
 
 **Import** — reads a `.pptx` via drag-and-drop or file picker, resolves slide
 order through `presentation.xml` relationships, and extracts title and body
-text. The original package is kept in memory for the session, so thumbnails and
-export both work from the real slide rather than a reconstruction. Two
-versioning modes:
+text. The original package is stored in IndexedDB and rehydrated on load, so
+thumbnails and export both work from the real slide rather than a
+reconstruction. Two versioning modes:
 
 - *Create new versions* — an imported slide whose title matches an existing
   slide appends a version to that slide.
@@ -152,7 +152,9 @@ src/
   lib/
     types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
     libraries.ts             independent library collection (switch, add, update)
-    decks.ts                 in-memory store of original imported packages
+    persistence.ts           IndexedDB store for the collection and deck bytes
+    ids.ts                   id-suffix helper for storage hydration
+    decks.ts                 in-memory deck store, hydrated from IndexedDB
     history.ts               hash-based snapshots and library restore
     hash.ts                  content fingerprint for a library state
     selection.ts             selection, tag toggling, deck composition
@@ -173,8 +175,28 @@ listed once, and exporting never mutates the repository.
 
 The app can hold several independent libraries. Each one owns its slides, tags
 and history, so switching library never leaks content between them. The library
-starts empty and is held in memory; slides arrive by import, and there is no
-persistence layer, so a reload resets everything.
+starts empty; slides arrive by import.
+
+### Local storage
+
+Everything is local — no upload, no backend. Libraries and their slides are
+saved in an IndexedDB database named `tessera`:
+
+- `state/collection` — the active `LibraryCollection` (libraries, tags, slides,
+  versions, active library).
+- `decks` — the original imported `.pptx` bytes, keyed by deck id, so lossless
+  export and previews survive a reload.
+
+Writes are debounced, and the page shows a brief loading state while it
+hydrates. Selection, filters and the export file name are session-only.
+Library snapshots are not persisted yet: no UI reads them and they duplicate
+preview data (see [todo.md](todo.md)).
+
+Tip: a reload restores your library. To start clean, clear site data for the
+origin, or open the page with `?fresh=1`, which disables both loading and
+saving. Browser tests use that flag so each run starts empty. On `file://`,
+IndexedDB may be unavailable or per-file; the app still works, but only for the
+session.
 
 ### Library history is content-addressed
 

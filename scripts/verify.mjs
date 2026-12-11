@@ -4,7 +4,9 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { ALL_TITLES, TMP, seedLibrary, writeDeck } from './fixtures.mjs';
 
-const URL = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
+const BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
+// The app persists to IndexedDB; tests opt out so every run starts empty.
+const URL = `${BASE}${BASE.includes('?') ? '&' : '?'}fresh=1`;
 const OUT = TMP;
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -213,6 +215,66 @@ await page.setViewportSize({ width: 420, height: 900 });
 await page.waitForTimeout(200);
 const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 check('no horizontal overflow at 420px', overflow2 <= 1, String(overflow2));
+
+// ---------- persistence ----------
+// The other checks opt out with ?fresh=1. This one uses the real page, imports
+// a deck, reloads, and expects the library and original package to come back.
+await page.setViewportSize({ width: 1600, height: 980 });
+await page.goto(URL, { waitUntil: 'load' });
+await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      // A leftover connection from an earlier run can block deletion.
+      const timer = setTimeout(resolve, 2000);
+      const request = indexedDB.deleteDatabase('tessera');
+      request.onsuccess = request.onerror = request.onblocked = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    }),
+);
+await page.goto(BASE, { waitUntil: 'load' });
+await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+await page.waitForSelector('.drawer');
+await page.setInputFiles('input[type=file]', twoPath);
+await page.waitForSelector('.import-summary');
+await page.locator('.dialog__footer .btn--primary').click();
+await page.waitForTimeout(800);
+const storedDecks = await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(-1), 2000);
+      const open = indexedDB.open('tessera');
+      open.onsuccess = () => {
+        const request = open.result
+          .transaction('decks', 'readonly')
+          .objectStore('decks')
+          .count();
+        request.onsuccess = () => {
+          clearTimeout(timer);
+          resolve(request.result);
+        };
+        request.onerror = () => {
+          clearTimeout(timer);
+          resolve(-1);
+        };
+      };
+      open.onerror = open.onblocked = () => {
+        clearTimeout(timer);
+        resolve(-1);
+      };
+    }),
+);
+check('original deck bytes are persisted', storedDecks === 1, String(storedDecks));
+await page.reload({ waitUntil: 'load' });
+await page.waitForSelector('.card');
+check('library survives a reload', (await cards()) === 2, String(await cards()));
+const persistedTitles = await page.locator('.card__name').allInnerTexts();
+check(
+  'persisted slides keep their titles',
+  persistedTitles.join('|') === 'New Topic|Second Topic',
+  persistedTitles.join('|'),
+);
 
 check('no page errors', errors.length === 0, errors.join(' ; '));
 

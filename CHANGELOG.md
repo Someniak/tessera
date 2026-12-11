@@ -32,6 +32,20 @@ top when cutting a release — do not edit a released section.
 - Add lossless-export unit tests and end-to-end checks that exported slide XML
   is byte-identical to the imported slide.
 
+## v0.1.4 — 2026-12-11
+
+### Features
+
+- Persist the library collection and original imported `.pptx` bytes in
+  IndexedDB, so libraries, thumbnails and lossless export survive a reload.
+- Add `?fresh=1` to start empty and disable persistence; browser tests use it
+  so every run is isolated.
+- Add `todo.md` with the remaining import and snapshot performance work.
+
+### Notes
+
+- Library snapshots are not persisted yet; per-slide version history is.
+
 ## v0.1.3 — 2026-12-11
 
 ### Infrastructure

@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { seedLibrary } from './fixtures.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const URL = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
+const BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
+// Screenshot runs start from an empty library, like the browser checks.
+const URL = `${BASE}${BASE.includes('?') ? '&' : '?'}fresh=1`;
 const OUT = path.join(ROOT, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
 
