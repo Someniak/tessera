@@ -5,3 +5,5 @@ shots/
 *.local
 .DS_Store
 core.*
+# OpenCode runtime state (sessions, shell logs, local db)
+.opencode/

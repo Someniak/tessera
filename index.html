@@ -2,8 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      Strict production policy: the shipped page may not load or contact
+      anything. The dev server needs same-origin module scripts and its HMR
+      socket, so vite.config.ts strips this tag in serve mode only. The build
+      keeps it, and scripts/check-bundle.mjs asserts the exact value.
+      frame-ancestors and sandbox are ignored in <meta>, so they are not listed.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0idCIgeDE9IjAiIHkxPSIwIiB4Mj0iMjQiIHkyPSIyNCI+CiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiMzYjdiZjUiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWQ0ZWQ4Ii8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI3IiBmaWxsPSJ1cmwoI3QpIi8+CiAgPHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjguNSIgaGVpZ2h0PSI4LjUiIHJ4PSIxLjYiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC40MikiLz4KICA8cmVjdCB4PSIxMi41IiB5PSIzIiB3aWR0aD0iOC41IiBoZWlnaHQ9IjguNSIgcng9IjEuNiIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjQyKSIvPgogIDxyZWN0IHg9IjMiIHk9IjEyLjUiIHdpZHRoPSI4LjUiIGhlaWdodD0iOC41IiByeD0iMS42IiBmaWxsPSJyZ2JhKDI1NSwyNTUsMjU1LDAuNDIpIi8+CiAgPHJlY3QgeD0iMTIuNSIgeT0iMTIuNSIgd2lkdGg9IjguNSIgaGVpZ2h0PSI4LjUiIHJ4PSIxLjYiIGZpbGw9IiNmZmZmZmYiLz4KPC9zdmc+Cg=="
+    />
     <meta name="description" content="Tessera — slide intelligence. A versioned slide library with composable export." />
     <meta name="theme-color" content="#14161b" />
     <title>Tessera — slide intelligence</title>
