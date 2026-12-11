@@ -76,9 +76,12 @@ The bundle carries this policy in a `<meta http-equiv="Content-Security-Policy">
 
 ```
 default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
-img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none';
-object-src 'none'; base-uri 'none'
+img-src data: blob:; font-src data:; worker-src blob:; connect-src 'none';
+form-action 'none'; object-src 'none'; base-uri 'none'
 ```
+
+`worker-src blob:` covers the inline worker that builds workspace zips; it
+allows a local blob worker, not a network worker.
 
 The dev server strips the tag (it needs same-origin modules and the HMR socket);
 the production build keeps it. `frame-ancestors` and `sandbox` are ignored in a
@@ -150,7 +153,8 @@ bullets (Wingdings/Symbol) are mapped to Unicode glyphs in the preview only.
 src/
   App.tsx                    shell: library collection, header, wiring
   components/                SlidePicker, SlideCard, SlideThumb, RenderedSlide,
-                             ExportPanel, ImportDialog, WorkspacePanel, icons
+                             ExportPanel, ImportDialog, WorkspacePanel,
+                             StorageBanner, icons
   data/repository.ts         empty library factory + default topic tags
   lib/
     types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
@@ -158,6 +162,8 @@ src/
     persistence.ts           IndexedDB store for the collection and deck bytes
     schema.ts                shape checks for stored state and bundles
     workspace.ts             portable .zip bundle export/import
+    workspace-format.ts      zip/manifest format shared with the worker
+    workspace-worker.ts      off-main-thread workspace zip worker
     file-system.ts           optional auto-backup file helpers
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
@@ -197,16 +203,27 @@ saved in an IndexedDB database named `tessera`:
 - `decks` — the original imported `.pptx` bytes, keyed by deck id, so lossless
   export and previews survive a reload.
 
-Writes are debounced, and the page shows a brief loading state while it
-hydrates. Selection, filters and the export file name are session-only.
-Library snapshots are not persisted yet: no UI reads them and they duplicate
-preview data (see [todo.md](todo.md)).
+Writes are debounced, with a best-effort flush when the tab is hidden or
+closed. The library bar shows the current state — **Saved locally**,
+**Backing up…**, **Backup needs attention**, or **Local save failed** — and
+clicking it opens the Workspace panel. Selection, filters and the export file
+name are session-only. Library snapshots are not persisted yet: no UI reads
+them and they duplicate preview data (see [todo.md](todo.md)).
+
+If the stored record cannot be read, the app does **not** overwrite it. It
+shows a banner with **Download stored data** and **Start fresh**, and local
+saving stays paused until you choose. If IndexedDB is unavailable (private
+mode, some `file://` setups), the banner says so and the app stays usable for
+the session.
+
+Libraries can be renamed or deleted in the Workspace panel; the last library
+cannot be deleted, and deleting one asks for confirmation. A restore into a
+fresh app replaces the untouched empty default library rather than leaving an
+unused one behind.
 
 Tip: a reload restores your library. To start clean, clear site data for the
 origin, or open the page with `?fresh=1`, which disables both loading and
-saving. Browser tests use that flag so each run starts empty. On `file://`,
-IndexedDB may be unavailable or per-file; the app still works, but only for the
-session.
+saving. Browser tests use that flag so each run starts empty.
 
 ### Backup and sharing
 
@@ -219,10 +236,16 @@ network call:
   it adds the bundle’s libraries as new libraries (nothing is replaced), with
   fresh ids and remapped deck pointers. Keep the file in SharePoint/OneDrive,
   email it, or archive it.
-- **Auto-backup** — on Chrome/Edge, choose a file and the app rewrites the same
-  workspace bundle after changes (debounced). Point it at a folder synced by
-  OneDrive and SharePoint keeps the copy: the page writes locally, the sync
-  client does the upload. Firefox and Safari fall back to manual downloads.
+- **Auto-backup** — on a desktop Chromium browser (Chrome, Edge or Brave),
+  choose a new or dedicated file; it is overwritten after every change. Point
+  it at a folder synced by OneDrive and SharePoint keeps the copy: the page
+  writes locally, the sync client does the upload. The panel shows **On**,
+  **Saving…**, **Needs permission** or **Write failed**, with **Reconnect** and
+  **Choose new file…** recovery. Firefox and Safari fall back to manual
+  downloads.
+
+The workspace zip is built in an inline worker, so exporting or backing up a
+large library does not block the UI thread.
 
 SharePoint is file storage here, not a live database. Concurrent editors can
 overwrite each other (OneDrive usually leaves a conflict copy) and there is no

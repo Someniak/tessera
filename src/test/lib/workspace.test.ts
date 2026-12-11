@@ -76,6 +76,16 @@ describe('workspace bundle', () => {
     expect(contents.collection.libraries[0]?.slides[0]?.versions[0]?.source).toBeUndefined();
   });
 
+  it('replaces the untouched default library on a restore', async () => {
+    const { collection } = seed();
+    const contents = await readWorkspaceBundle(await buildWorkspaceZip(collection));
+    const blank = buildRepository(new Date('2026-02-01T00:00:00Z'));
+    const merged = mergeWorkspace({ libraries: [blank], activeId: blank.id }, contents);
+
+    expect(merged.collection.libraries).toHaveLength(1);
+    expect(merged.collection.libraries[0]?.name).toBe(collection.libraries[0]?.name);
+  });
+
   it('rejects a zip without a manifest', async () => {
     const zip = new JSZip();
     zip.file('readme.txt', 'not a workspace');

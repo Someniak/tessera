@@ -26,6 +26,9 @@ interface SlidePickerProps {
   onClearSelection: () => void;
   onClearQuery: () => void;
   onImport: () => void;
+  saveLabel: string;
+  saveTone: 'ok' | 'warn' | 'error' | 'busy' | 'local';
+  onOpenWorkspace: () => void;
 }
 
 export function SlidePicker({
@@ -40,6 +43,9 @@ export function SlidePicker({
   onClearSelection,
   onClearQuery,
   onImport,
+  saveLabel,
+  saveTone,
+  onOpenWorkspace,
 }: SlidePickerProps) {
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -109,6 +115,18 @@ export function SlidePicker({
             </span>
             <span className="library-meta__extra">{versionCount} versions</span>
           </p>
+          <button
+            type="button"
+            className={`save-state save-state--${saveTone}`}
+            onClick={onOpenWorkspace}
+            title="Open workspace and backup"
+          >
+            <span className="save-state__dot" aria-hidden />
+            <span>{saveLabel}</span>
+          </button>
+          <span className="sr-only" role="status" aria-live="polite">
+            {saveLabel}
+          </span>
         </div>
 
         {repository.slides.length > 0 ? (

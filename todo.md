@@ -8,9 +8,8 @@
   - Library snapshots are not persisted yet: no UI reads them and they
     duplicate preview image data.
   - `?fresh=1` disables persistence so browser tests start empty.
-  - Follow-ups: storage quota/error UX, multi-tab last-writer handling, an
-    explicit "reset local data" control, and persist snapshots if a library
-    history UI returns.
+  - Follow-ups: multi-tab last-writer handling, and persist snapshots if a
+    library history UI returns.
 
 ## Potential performance work
 
@@ -29,9 +28,9 @@ images ≈ 111 KB.
   `src/lib/render.ts` with an LRU, and drop decks that no slide references.
 - [ ] Unmount off-screen thumbnails or virtualise the grid. `RenderedSlide`
   flips `visible` once and stays mounted after first intersection.
-- [ ] Move `.pptx` parsing and export zipping (`readPptx`, `buildDeck`) to a
-  Web Worker so large decks do not block the UI thread. The workspace export and
-  auto-backup zip build runs on the main thread too.
+- [ ] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
+  a Web Worker so large decks do not block the UI thread. Workspace export and
+  auto-backup zips already run in an inline worker.
 - [ ] Downscale preview images to thumbnail size instead of storing
   full-resolution base64.
 - [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then

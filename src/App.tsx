@@ -8,22 +8,32 @@ import { WorkspacePanel } from './components/WorkspacePanel.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
 import {
+  ArchiveIcon,
   AlertIcon,
   CheckIcon,
   CloseIcon,
   ExportIcon,
-  FileStackIcon,
   ImportIcon,
   PlusIcon,
   SearchIcon,
 } from './components/icons.tsx';
+import { StorageBanner, type StorageIssue } from './components/StorageBanner.tsx';
 import { fileImportedSlides, adoptSlideIds, type ImportRequest } from './lib/import.ts';
 import { recordSnapshot } from './lib/history.ts';
-import { activeLibrary, addLibrary, createCollection, selectLibrary, updateActive } from './lib/libraries.ts';
+import {
+  activeLibrary,
+  addLibrary,
+  createCollection,
+  removeLibrary,
+  renameLibrary,
+  selectLibrary,
+  updateActive,
+} from './lib/libraries.ts';
 import { adoptDecks, getAllDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
 import {
   clearBackupHandle,
+  clearPersistedCollection,
   loadBackupHandle,
   loadPersistedState,
   saveBackupHandle,
@@ -60,7 +70,14 @@ export function App() {
   const [workspaceBusy, setWorkspaceBusy] = useState<'export' | 'import' | null>(null);
   const [backupHandle, setBackupHandle] = useState<FileSystemFileHandle | null>(null);
   const [backupState, setBackupState] = useState<BackupState>('off');
+  const [backupWriting, setBackupWriting] = useState(false);
   const [backupSavedAt, setBackupSavedAt] = useState<string | null>(null);
+  const [storageIssue, setStorageIssue] = useState<StorageIssue | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const collectionRef = useRef(collection);
+  const backupWritingRef = useRef(false);
+  const backupPendingRef = useRef(false);
+  const backupSuspendedRef = useRef(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState('');
@@ -102,6 +119,42 @@ export function App() {
   const persistenceOff = new URLSearchParams(window.location.search).has('fresh');
   const persistenceErrorShown = useRef(false);
 
+  // Keep async handlers (workspace import, auto-backup) on the latest state.
+  useEffect(() => {
+    collectionRef.current = collection;
+  }, [collection]);
+
+  const writeBackup = useCallback(
+    async (handle: FileSystemFileHandle): Promise<void> => {
+      if (backupWritingRef.current) {
+        backupPendingRef.current = true;
+        return;
+      }
+      backupWritingRef.current = true;
+      setBackupWriting(true);
+      try {
+        const blob = await buildWorkspaceBundle(collectionRef.current);
+        await writeWorkspaceFile(handle, blob);
+        setBackupSavedAt(new Date().toISOString());
+        setBackupState('ready');
+      } catch {
+        setBackupState('error');
+        pushNotice(
+          'Auto-backup could not write the workspace file. Open Workspace to reconnect or choose a new file.',
+          'error',
+        );
+      } finally {
+        backupWritingRef.current = false;
+        setBackupWriting(false);
+        if (backupPendingRef.current) {
+          backupPendingRef.current = false;
+          void writeBackup(handle);
+        }
+      }
+    },
+    [pushNotice],
+  );
+
   useEffect(() => {
     if (persistenceOff) {
       setHydrated(true);
@@ -109,15 +162,27 @@ export function App() {
     }
     let cancelled = false;
     void loadPersistedState()
-      .then((saved) => {
-        if (cancelled || !saved) return;
-        adoptDecks(saved.decks);
-        adoptLibraryIds(saved.collection.libraries.map((library) => library.id));
-        adoptSlideIds(saved.collection.libraries.flatMap((library) => library.slides));
-        setCollection(saved.collection);
+      .then((result) => {
+        if (cancelled) return;
+        if (result.status === 'loaded' && result.state) {
+          adoptDecks(result.state.decks);
+          adoptLibraryIds(result.state.collection.libraries.map((library) => library.id));
+          adoptSlideIds(result.state.collection.libraries.flatMap((library) => library.slides));
+          setCollection(result.state.collection);
+        } else if (result.status === 'invalid') {
+          setStorageIssue({ kind: 'invalid', raw: result.raw });
+          // Do not let a stored auto-backup resume and overwrite a good file
+          // with the empty recovery state. Clear it; the user can re-select.
+          backupSuspendedRef.current = true;
+          setBackupHandle(null);
+          setBackupState('off');
+          void clearBackupHandle().catch(() => {});
+        } else if (result.status === 'unavailable') {
+          setStorageIssue({ kind: 'unavailable' });
+        }
       })
       .catch(() => {
-        if (!cancelled) pushNotice('The saved library could not be loaded.', 'error');
+        if (!cancelled) setStorageIssue({ kind: 'unavailable' });
       })
       .finally(() => {
         if (!cancelled) setHydrated(true);
@@ -125,22 +190,48 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [persistenceOff, pushNotice]);
+  }, [persistenceOff]);
 
   useEffect(() => {
-    if (!hydrated || persistenceOff) return;
+    if (!hydrated || persistenceOff || storageIssue) return;
     const timer = setTimeout(() => {
-      void saveCollection(collection).catch(() => {
-        if (persistenceErrorShown.current) return;
-        persistenceErrorShown.current = true;
-        pushNotice('Library changes could not be saved in this browser.', 'error');
-      });
+      void saveCollection(collection)
+        .then(() => {
+          setSaveFailed(false);
+          persistenceErrorShown.current = false;
+        })
+        .catch(() => {
+          setSaveFailed(true);
+          if (persistenceErrorShown.current) return;
+          persistenceErrorShown.current = true;
+          pushNotice(
+            'Library changes could not be saved in this browser. Open Workspace to download a backup.',
+            'error',
+          );
+        });
     }, 300);
     return () => clearTimeout(timer);
-  }, [collection, hydrated, persistenceOff, pushNotice]);
+  }, [collection, hydrated, persistenceOff, storageIssue, pushNotice]);
+
+  // Best-effort flush if the tab is hidden or closed inside the debounce window.
+  useEffect(() => {
+    if (!hydrated || persistenceOff || storageIssue) return;
+    const flush = () => {
+      void saveCollection(collectionRef.current).catch(() => {});
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [hydrated, persistenceOff, storageIssue]);
 
   useEffect(() => {
-    if (persistenceOff) return;
+    if (persistenceOff || storageIssue?.kind === 'invalid' || backupSuspendedRef.current) return;
     let cancelled = false;
     void loadBackupHandle()
       .then(async (handle) => {
@@ -160,24 +251,23 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [persistenceOff]);
+  }, [persistenceOff, storageIssue]);
 
   useEffect(() => {
-    if (!hydrated || persistenceOff || backupState !== 'ready' || !backupHandle) return;
+    if (
+      !hydrated ||
+      persistenceOff ||
+      storageIssue?.kind === 'invalid' ||
+      backupState !== 'ready' ||
+      !backupHandle
+    ) {
+      return;
+    }
     const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const blob = await buildWorkspaceBundle(collection);
-          await writeWorkspaceFile(backupHandle, blob);
-          setBackupSavedAt(new Date().toISOString());
-        } catch {
-          setBackupState('error');
-          pushNotice('Auto-backup could not write the workspace file.', 'error');
-        }
-      })();
+      void writeBackup(backupHandle);
     }, 1200);
     return () => clearTimeout(timer);
-  }, [collection, hydrated, persistenceOff, backupState, backupHandle, pushNotice]);
+  }, [collection, hydrated, persistenceOff, storageIssue, backupState, backupHandle, writeBackup]);
 
   // "/" focuses search, the way most library and editor tools behave.
   useEffect(() => {
@@ -286,7 +376,7 @@ export function App() {
       setWorkspaceBusy('import');
       try {
         const contents = await readWorkspaceBundle(file);
-        const merged = mergeWorkspace(collection, contents);
+        const merged = mergeWorkspace(collectionRef.current, contents);
         if (!persistenceOff) {
           for (const deck of merged.decks) {
             void saveDeck(deck).catch(() => {
@@ -310,24 +400,62 @@ export function App() {
         setWorkspaceBusy(null);
       }
     },
-    [collection, persistenceOff, pushNotice],
+    [persistenceOff, pushNotice],
   );
+
+  const handleRenameLibrary = useCallback((id: string, name: string) => {
+    setCollection((previous) => renameLibrary(previous, id, name));
+  }, []);
+
+  const handleDeleteLibrary = useCallback((id: string) => {
+    setCollection((previous) => removeLibrary(previous, id));
+    setSelected(new Set());
+  }, []);
+
+  const handleDownloadRecovered = useCallback(() => {
+    if (storageIssue?.kind !== 'invalid' || storageIssue.raw == null) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([JSON.stringify(storageIssue.raw, null, 2)], {
+      type: 'application/json',
+    });
+    downloadBlob(blob, `tessera-recovered-${stamp}.json`);
+  }, [storageIssue]);
+
+  const handleStartFresh = useCallback(async () => {
+    if (
+      !window.confirm(
+        'Discard the unreadable saved library and start saving the current workspace?',
+      )
+    ) {
+      return;
+    }
+    try {
+      await clearPersistedCollection();
+      setStorageIssue(null);
+      pushNotice('Local saving is available again.');
+    } catch {
+      pushNotice('Could not reset local storage.', 'error');
+    }
+  }, [pushNotice]);
 
   const handleSetupBackup = useCallback(async () => {
     try {
       const handle = await pickBackupFile();
       if (!handle) return;
-      await saveBackupHandle(handle);
+      try {
+        await saveBackupHandle(handle);
+      } catch {
+        // The handle is remembered for this session only; the file still works.
+      }
+      backupSuspendedRef.current = false;
       setBackupHandle(handle);
       setBackupState('ready');
-      await writeWorkspaceFile(handle, await buildWorkspaceBundle(collection));
-      setBackupSavedAt(new Date().toISOString());
       pushNotice('Auto-backup is on. Changes write to the chosen file.');
     } catch {
       setBackupState('error');
       pushNotice('Could not set up auto-backup. Check the file permission and try again.', 'error');
     }
-  }, [collection, pushNotice]);
+  }, [pushNotice]);
 
   const handleReconnectBackup = useCallback(async () => {
     if (!backupHandle) return;
@@ -370,6 +498,38 @@ export function App() {
     setImportOpen(true);
   }, []);
 
+  const saveLabel = persistenceOff
+    ? 'Session only'
+    : storageIssue
+      ? storageIssue.kind === 'invalid'
+        ? 'Storage needs attention'
+        : 'Storage unavailable'
+      : saveFailed
+        ? 'Local save failed'
+        : backupWriting
+          ? 'Backing up…'
+          : backupState === 'ready'
+            ? 'Backup on'
+            : backupState === 'needs-permission'
+              ? 'Backup needs permission'
+              : backupState === 'error'
+                ? 'Backup needs attention'
+                : 'Saved locally';
+
+  const saveTone: 'ok' | 'warn' | 'error' | 'busy' | 'local' = persistenceOff
+    ? 'local'
+    : storageIssue || saveFailed
+      ? 'error'
+      : backupWriting
+        ? 'busy'
+        : backupState === 'ready'
+          ? 'ok'
+          : backupState === 'off'
+            ? 'local'
+            : backupState === 'error'
+              ? 'error'
+              : 'warn';
+
   if (!hydrated) {
     return (
       <div className="boot" role="status">
@@ -411,15 +571,6 @@ export function App() {
             >
               <PlusIcon size={16} />
             </button>
-            <button
-              type="button"
-              className="icon-btn icon-btn--sm icon-btn--onDark"
-              aria-label="Workspace and backup"
-              title="Workspace and backup"
-              onClick={openWorkspace}
-            >
-              <FileStackIcon size={16} />
-            </button>
           </div>
 
           <div className="header__spacer" />
@@ -449,6 +600,18 @@ export function App() {
 
           <button
             type="button"
+            className="btn btn--ghost btn--sm header__workspace"
+            aria-label={`Workspace and backup — ${saveLabel}`}
+            title={`Workspace and backup — ${saveLabel}`}
+            onClick={openWorkspace}
+          >
+            <ArchiveIcon size={16} />
+            <span className="btn__label">Workspace</span>
+            <span className={`header__save-dot header__save-dot--${saveTone}`} aria-hidden />
+          </button>
+
+          <button
+            type="button"
             className="btn btn--ghost btn--sm header__import"
             aria-label="Import"
             onClick={openImport}
@@ -473,6 +636,15 @@ export function App() {
         </header>
 
         <main className="workspace" id="library" tabIndex={-1}>
+          {storageIssue ? (
+            <StorageBanner
+              issue={storageIssue}
+              canDownload={storageIssue.kind === 'invalid' && storageIssue.raw != null}
+              onDownload={handleDownloadRecovered}
+              onStartFresh={() => void handleStartFresh()}
+              onOpenWorkspace={openWorkspace}
+            />
+          ) : null}
           <SlidePicker
             repository={repository}
             slides={slides}
@@ -485,6 +657,9 @@ export function App() {
             onClearSelection={() => setSelected(new Set())}
             onClearQuery={() => setQuery('')}
             onImport={openImport}
+            saveLabel={saveLabel}
+            saveTone={saveTone}
+            onOpenWorkspace={openWorkspace}
           />
         </main>
 
@@ -537,7 +712,7 @@ export function App() {
         <Drawer open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} labelledBy="workspace-title">
           <header className="dialog__head">
             <span className="dialog__badge">
-              <FileStackIcon size={18} />
+              <ArchiveIcon size={18} />
             </span>
             <div className="dialog__heading">
               <h2 className="dialog__title" id="workspace-title">
@@ -556,6 +731,12 @@ export function App() {
           </header>
           <div className="drawer__body">
             <WorkspacePanel
+              libraries={collection.libraries.map((library) => ({
+                id: library.id,
+                name: library.name,
+                slideCount: library.slides.length,
+                active: library.id === repository.id,
+              }))}
               libraryCount={collection.libraries.length}
               slideCount={collection.libraries.reduce(
                 (total, library) => total + library.slides.length,
@@ -565,8 +746,12 @@ export function App() {
               busy={workspaceBusy}
               onExport={() => void handleWorkspaceExport()}
               onImport={(file) => void handleWorkspaceImport(file)}
+              onRenameLibrary={handleRenameLibrary}
+              onDeleteLibrary={handleDeleteLibrary}
               backupSupported={!persistenceOff && supportsAutoBackup()}
+              backupBlocked={storageIssue?.kind === 'invalid'}
               backupState={backupState}
+              backupWriting={backupWriting}
               backupName={backupHandle?.name ?? null}
               backupSavedAt={backupSavedAt}
               onSetupBackup={() => void handleSetupBackup()}

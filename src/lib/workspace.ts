@@ -4,9 +4,22 @@ import { createLibraryId } from '../data/repository.ts';
 import type { StoredDeck } from './decks.ts';
 import { getAllDecks, storeDeck } from './decks.ts';
 import { createSlideId } from './import.ts';
-import { stripSnapshots, type LibraryCollection } from './libraries.ts';
+import type { LibraryCollection } from './libraries.ts';
 import { isLibraryCollection } from './schema.ts';
 import type { Slide, SlideRepository } from './types.ts';
+import {
+  WORKSPACE_FORMAT,
+  WORKSPACE_VERSION,
+  buildWorkspaceZip,
+  referencedDeckIds,
+  type WorkspaceContents,
+  type WorkspaceDocument,
+  type WorkspaceManifest,
+} from './workspace-format.ts';
+import WorkspaceWorker from './workspace-worker.ts?worker&inline';
+
+export { WORKSPACE_FORMAT, WORKSPACE_VERSION, buildWorkspaceZip };
+export type { WorkspaceContents };
 
 /**
  * Portable workspace bundle: one `.zip` holding the collection, original deck
@@ -18,33 +31,6 @@ import type { Slide, SlideRepository } from './types.ts';
  * a colleague's bundle never overwrites existing work.
  */
 
-export const WORKSPACE_FORMAT = 'tessera-workspace';
-export const WORKSPACE_VERSION = 1;
-
-interface WorkspaceManifest {
-  format: string;
-  version: number;
-  exportedAt: string;
-  app: string;
-}
-
-interface WorkspaceDeck {
-  id: string;
-  name: string;
-  importedAt: string;
-}
-
-interface WorkspaceDocument {
-  version: number;
-  collection: LibraryCollection;
-  decks: WorkspaceDeck[];
-}
-
-export interface WorkspaceContents {
-  collection: LibraryCollection;
-  decks: { id: string; name: string; importedAt: string; bytes: ArrayBuffer }[];
-}
-
 export interface ImportedWorkspace {
   collection: LibraryCollection;
   decks: StoredDeck[];
@@ -52,32 +38,15 @@ export interface ImportedWorkspace {
   addedSlides: number;
 }
 
-/** Testable core: the zip bytes. The app wraps these in a Blob for download. */
-export async function buildWorkspaceZip(collection: LibraryCollection): Promise<Uint8Array> {
-  const referenced = referencedDeckIds(collection);
-  const decks = getAllDecks().filter((deck) => referenced.has(deck.id));
-  const included = new Set(decks.map((deck) => deck.id));
-  const manifest: WorkspaceManifest = {
-    format: WORKSPACE_FORMAT,
-    version: WORKSPACE_VERSION,
-    exportedAt: new Date().toISOString(),
-    app: BRAND.name,
-  };
-  const document: WorkspaceDocument = {
-    version: WORKSPACE_VERSION,
-    collection: stripMissingSources(stripSnapshots(collection), included),
-    decks: decks.map(({ id, name, importedAt }) => ({ id, name, importedAt })),
-  };
-
-  const zip = new JSZip();
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
-  zip.file('workspace.json', JSON.stringify(document, null, 2));
-  for (const deck of decks) zip.file(`decks/${deck.id}.pptx`, deck.bytes);
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
-}
-
 export async function buildWorkspaceBundle(collection: LibraryCollection): Promise<Blob> {
-  const bytes = await buildWorkspaceZip(collection);
+  const decks = getAllDecks();
+  let bytes: Uint8Array;
+  try {
+    bytes = await buildInWorker(collection, decks);
+  } catch {
+    // A worker can be unavailable (older browser, CSP, etc.); stay functional.
+    bytes = await buildWorkspaceZip(collection, decks);
+  }
   const buffer = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buffer).set(bytes);
   return new Blob([buffer], { type: 'application/zip' });
@@ -118,7 +87,8 @@ export async function readWorkspaceBundle(
 
 /**
  * Adds the bundle's libraries to the collection with fresh library, slide and
- * deck ids. Existing libraries are untouched.
+ * deck ids. Existing libraries are untouched, except that the untouched default
+ * empty library is replaced on a restore into a fresh app.
  */
 export function mergeWorkspace(
   existing: LibraryCollection,
@@ -134,7 +104,14 @@ export function mergeWorkspace(
     decks.push(stored);
   }
 
-  const usedNames = new Set(existing.libraries.map((library) => library.name));
+  const only = existing.libraries.length === 1 ? existing.libraries[0] : undefined;
+  const blank =
+    only !== undefined &&
+    only.name === BRAND.libraryName &&
+    only.slides.length === 0 &&
+    only.snapshots.length === 0;
+  const base = blank ? [] : existing.libraries;
+  const usedNames = new Set(base.map((library) => library.name));
   const imported: SlideRepository[] = [];
   let addedSlides = 0;
 
@@ -155,13 +132,32 @@ export function mergeWorkspace(
 
   return {
     collection: {
-      libraries: [...existing.libraries, ...imported],
+      libraries: [...base, ...imported],
       activeId: imported[0]?.id ?? existing.activeId,
     },
     decks,
     addedLibraries: imported.length,
     addedSlides,
   };
+}
+
+function buildInWorker(
+  collection: LibraryCollection,
+  decks: StoredDeck[],
+): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const worker = new WorkspaceWorker();
+    worker.onmessage = (event: MessageEvent<{ ok: boolean; bytes?: Uint8Array; message?: string }>) => {
+      worker.terminate();
+      if (event.data.ok && event.data.bytes) resolve(event.data.bytes);
+      else reject(new Error(event.data.message ?? 'Workspace zip failed.'));
+    };
+    worker.onerror = (event) => {
+      worker.terminate();
+      reject(new Error(event.message || 'Workspace worker failed.'));
+    };
+    worker.postMessage({ collection, decks });
+  });
 }
 
 function remapSlide(slide: Slide, deckIds: ReadonlyMap<string, string>): Slide {
@@ -178,43 +174,6 @@ function remapSlide(slide: Slide, deckIds: ReadonlyMap<string, string>): Slide {
         ...(source && mapped ? { source: { ...source, deckId: mapped } } : {}),
       };
     }),
-  };
-}
-
-function referencedDeckIds(collection: LibraryCollection): Set<string> {
-  const ids = new Set<string>();
-  for (const library of collection.libraries) {
-    for (const slide of library.slides) {
-      for (const version of slide.versions) {
-        if (version.source) ids.add(version.source.deckId);
-      }
-    }
-  }
-  return ids;
-}
-
-/**
- * Drops source pointers whose deck is not in the bundle. This can happen if a
- * deck failed to persist; the slide still exports via generated OOXML, and the
- * bundle stays valid for import.
- */
-function stripMissingSources(
-  collection: LibraryCollection,
-  included: ReadonlySet<string>,
-): LibraryCollection {
-  return {
-    ...collection,
-    libraries: collection.libraries.map((library) => ({
-      ...library,
-      slides: library.slides.map((slide) => ({
-        ...slide,
-        versions: slide.versions.map((version) => {
-          if (!version.source || included.has(version.source.deckId)) return version;
-          const { source, ...rest } = version;
-          return rest;
-        }),
-      })),
-    })),
   };
 }
 

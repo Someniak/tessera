@@ -29,6 +29,15 @@ export interface PersistedState {
   decks: StoredDeck[];
 }
 
+export type PersistenceStatus = 'loaded' | 'empty' | 'invalid' | 'unavailable';
+
+export interface LoadResult {
+  status: PersistenceStatus;
+  state: PersistedState | null;
+  /** Raw stored record when `status` is `invalid`, for a recovery download. */
+  raw: unknown;
+}
+
 interface StoredCollection {
   version: number;
   collection: LibraryCollection;
@@ -79,9 +88,9 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-export async function loadPersistedState(): Promise<PersistedState | null> {
+export async function loadPersistedState(): Promise<LoadResult> {
   const db = await openDatabase();
-  if (!db) return null;
+  if (!db) return { status: 'unavailable', state: null, raw: null };
   try {
     const transaction = db.transaction([STATE_STORE, DECK_STORE], 'readonly');
     const storedRequest = transaction.objectStore(STATE_STORE).get(COLLECTION_KEY);
@@ -90,13 +99,17 @@ export async function loadPersistedState(): Promise<PersistedState | null> {
       asPromise(storedRequest),
       asPromise(decksRequest),
     ]);
-    if (!isStoredCollection(stored)) return null;
+    if (stored === undefined) return { status: 'empty', state: null, raw: null };
+    if (!isStoredCollection(stored)) return { status: 'invalid', state: null, raw: stored };
     return {
-      collection: stored.collection,
-      decks: decks.filter(isStoredDeck),
+      status: 'loaded',
+      state: { collection: stored.collection, decks: decks.filter(isStoredDeck) },
+      raw: stored,
     };
   } catch {
-    return null;
+    // A failed read is treated as unavailable rather than invalid, so we never
+    // offer to discard data that a retry might still read.
+    return { status: 'unavailable', state: null, raw: null };
   }
 }
 
@@ -117,6 +130,18 @@ export async function saveDeck(deck: StoredDeck): Promise<void> {
   if (!db) throw new Error('IndexedDB is unavailable');
   const transaction = db.transaction(DECK_STORE, 'readwrite');
   transaction.objectStore(DECK_STORE).put(deck);
+  await transactionDone(transaction);
+}
+
+/**
+ * Removes only the stored collection record. Deck rows are left intact so a
+ * recovery session that imported new decks does not lose them.
+ */
+export async function clearPersistedCollection(): Promise<void> {
+  const db = await openDatabase();
+  if (!db) throw new Error('IndexedDB is unavailable');
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  transaction.objectStore(STATE_STORE).delete(COLLECTION_KEY);
   await transactionDone(transaction);
 }
 

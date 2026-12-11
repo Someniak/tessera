@@ -282,6 +282,34 @@ select {
   flex: 1 1 auto;
 }
 
+.header__save-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.header__save-dot--ok {
+  background: #4ade80;
+}
+
+.header__save-dot--warn {
+  background: #fbbf24;
+}
+
+.header__save-dot--error {
+  background: #f87171;
+}
+
+.header__save-dot--busy {
+  background: var(--cobalt-400);
+}
+
+.header__save-dot--local {
+  background: rgba(255, 255, 255, 0.45);
+}
+
 /* ---------- search --------------------------------------------------- */
 
 .search {
@@ -506,7 +534,7 @@ select {
   gap: 6px;
   margin: 0;
   font-size: 11.5px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -518,6 +546,65 @@ select {
 
 .library-meta__sep {
   opacity: 0.6;
+}
+
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: 5px;
+  padding: 2px 9px 2px 8px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.save-state:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.save-state:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.save-state__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.save-state--ok .save-state__dot {
+  background: var(--green-600);
+}
+
+.save-state--warn .save-state__dot {
+  background: var(--amber-500);
+}
+
+.save-state--error .save-state__dot {
+  background: var(--danger);
+}
+
+.save-state--busy .save-state__dot {
+  background: var(--cobalt-500);
+}
+
+.save-state--local .save-state__dot {
+  background: var(--text-faint);
 }
 
 /* ---------- toolbar -------------------------------------------------- */
@@ -1244,6 +1331,25 @@ select {
 
 /* ---------- drawer --------------------------------------------------- */
 
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(20, 22, 27, 0.42);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: backdrop-in var(--dur) var(--ease);
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .drawer {
   grid-column: 2;
   grid-row: 1 / -1;
@@ -1861,7 +1967,7 @@ select {
 }
 
 .workspace-panel__meta {
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
   white-space: nowrap;
@@ -1903,10 +2009,152 @@ select {
   background: var(--danger);
 }
 
+.workspace-panel__dot--saving {
+  background: var(--cobalt-500);
+}
+
+.workspace-panel__libraries {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-panel__library {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  background: var(--surface-soft);
+  border-radius: var(--radius-sm);
+}
+
+.workspace-panel__library-main {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.workspace-panel__name {
+  width: 100%;
+  margin: -1px -3px;
+  padding: 1px 3px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+
+.workspace-panel__name:hover {
+  border-color: var(--border);
+}
+
+.workspace-panel__name:focus {
+  background: var(--surface);
+  border-color: var(--accent-border);
+  outline: 2px solid var(--accent-soft);
+}
+
+.workspace-panel__confirm {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.workspace-panel__danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.workspace-panel__danger:hover {
+  background: #8f1d17;
+  border-color: #8f1d17;
+}
+
 .workspace-panel__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* ---------- storage banner ------------------------------------------ */
+
+.storage-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius);
+}
+
+.storage-banner--unavailable {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.storage-banner__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--danger);
+  background: var(--surface);
+  border-radius: 50%;
+}
+
+.storage-banner--unavailable .storage-banner__icon {
+  color: var(--accent-strong);
+}
+
+.storage-banner__body {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.storage-banner__title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.storage-banner__text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.storage-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .storage-banner {
+    flex-direction: column;
+  }
+
+  .storage-banner__actions {
+    width: 100%;
+  }
 }
 
 @media (max-width: 1100px) {
@@ -1974,13 +2222,18 @@ select {
     order: 2;
   }
 
-  .header__import {
+  .header__workspace {
     order: 3;
     margin-left: auto;
   }
 
-  .header__export {
+  .header__import {
     order: 4;
+    margin-left: 0;
+  }
+
+  .header__export {
+    order: 5;
   }
 
   .search {
@@ -2034,6 +2287,7 @@ select {
     display: none;
   }
 
+  .header__workspace,
   .header__import,
   .header__export {
     width: 42px;
@@ -2050,6 +2304,7 @@ select {
     display: none;
   }
 
+  .header__workspace,
   .header__import,
   .header__export {
     padding: 9px 10px;

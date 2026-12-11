@@ -46,6 +46,27 @@ top when cutting a release — do not edit a released section.
   so every run is isolated.
 - Add `todo.md` with the remaining import and snapshot performance work.
 
+### Fixes
+
+- Never overwrite unreadable saved data. Show a recovery banner with download,
+  start-fresh and backup actions, and pause local saving until resolved.
+- Keep a persistent save and backup status in the header and library bar,
+  including “Saving…”, local save failures and permission problems.
+- Guard workspace imports against concurrent edits, and flush pending local
+  changes when the tab is hidden or closed.
+- Recover auto-backup when the file moved or permission was lost; warn before
+  overwriting an existing file and offer a new-file action.
+- Replace an untouched empty default library when restoring a workspace.
+
+### Refactoring
+
+- Make the Workspace panel a modal sheet with a backdrop, focus trap and focus
+  restore on narrow screens; add visible focus handling to docked drawers.
+- Build workspace zips in an inline worker (`worker-src blob:`) with a
+  main-thread fallback.
+- Move library rename and delete into the Workspace panel, and improve panel
+  contrast and live status announcements.
+
 ### Tests
 
 - Move unit tests, fixtures and setup into `src/test/`, mirroring `src/lib`.

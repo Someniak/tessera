@@ -218,11 +218,49 @@ check('no horizontal overflow at 420px', overflow2 <= 1, String(overflow2));
 
 // ---------- workspace bundle ----------
 await fresh();
-await page.getByRole('button', { name: 'Workspace and backup' }).click();
+check(
+  'save status chip is visible',
+  (await page.locator('.save-state').innerText()).length > 0,
+  await page.locator('.save-state').innerText(),
+);
+await page.getByRole('button', { name: /Workspace and backup/ }).click();
 await page.waitForSelector('#workspace-title');
+check(
+  'narrow drawer uses a modal backdrop',
+  (await page.locator('.drawer-backdrop').count()) === 1,
+  String(await page.locator('.drawer-backdrop').count()),
+);
+check(
+  'narrow drawer is aria-modal',
+  (await page.locator('.drawer').getAttribute('aria-modal')) === 'true',
+  String(await page.locator('.drawer').getAttribute('aria-modal')),
+);
+await page.waitForTimeout(100);
+await page.keyboard.press('Tab');
+const tabInside = await page.evaluate(
+  () => document.activeElement?.closest('.drawer') !== null,
+);
+await page.keyboard.press('Shift+Tab');
+const shiftTabInside = await page.evaluate(
+  () => document.activeElement?.closest('.drawer') !== null,
+);
+check(
+  'modal drawer traps keyboard focus',
+  tabInside && shiftTabInside,
+  `${tabInside}/${shiftTabInside}`,
+);
 const workspaceDownload = page.waitForEvent('download');
+const workers = [];
+const onWorker = (worker) => workers.push(worker.url());
+page.on('worker', onWorker);
 await page.getByRole('button', { name: /Download workspace/ }).click();
 const workspaceFile = await workspaceDownload;
+page.off('worker', onWorker);
+check(
+  'workspace export runs in a worker',
+  workers.some((url) => url.startsWith('blob:')),
+  workers.join(','),
+);
 const workspacePath = path.join(OUT, 'workspace.zip');
 await workspaceFile.saveAs(workspacePath);
 await page.locator('#workspace-file').setInputFiles(workspacePath);
@@ -235,6 +273,14 @@ check(
 );
 await page.keyboard.press('Escape');
 await page.waitForSelector('.drawer', { state: 'detached' });
+const restoredFocus = await page.evaluate(
+  () => document.activeElement?.getAttribute('aria-label') ?? '',
+);
+check(
+  'drawer restores focus to its trigger',
+  /Workspace and backup/.test(restoredFocus),
+  restoredFocus,
+);
 await page.getByRole('button', { name: /Switch library/ }).click();
 await page.waitForSelector('.library-switcher__menu');
 check(
@@ -244,6 +290,39 @@ check(
 );
 await page.keyboard.press('Escape');
 check('workspace import keeps every slide', (await cards()) === 9, String(await cards()));
+
+// Rename the imported library, then delete it.
+await page.getByRole('button', { name: /Workspace and backup/ }).click();
+await page.waitForSelector('#workspace-title');
+const importedName = page.getByRole('textbox', { name: /Rename Main library 2/ });
+await importedName.fill('Shared deck');
+await importedName.press('Enter');
+await page.waitForTimeout(200);
+const switcherLabel = await page
+  .getByRole('button', { name: /Switch library/ })
+  .getAttribute('aria-label');
+check(
+  'library rename updates the switcher',
+  /Shared deck/.test(switcherLabel ?? ''),
+  switcherLabel ?? '',
+);
+const importedRow = page.locator('.workspace-panel__library', {
+  has: page.getByRole('textbox', { name: 'Rename Shared deck' }),
+});
+await importedRow.getByRole('button', { name: 'Delete' }).click();
+await page.locator('.workspace-panel__confirm').getByRole('button', { name: 'Delete' }).click();
+await page.waitForTimeout(200);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.drawer', { state: 'detached' });
+await page.getByRole('button', { name: /Switch library/ }).click();
+await page.waitForSelector('.library-switcher__menu');
+check(
+  'library delete removes it',
+  (await page.locator('.library-switcher__item').count()) === 1,
+  String(await page.locator('.library-switcher__item').count()),
+);
+await page.keyboard.press('Escape');
+check('library delete keeps the remaining slides', (await cards()) === 9, String(await cards()));
 
 // ---------- persistence ----------
 // The other checks opt out with ?fresh=1. This one uses the real page, imports
@@ -304,6 +383,54 @@ check(
   persistedTitles.join('|') === 'New Topic|Second Topic',
   persistedTitles.join('|'),
 );
+
+// ---------- unreadable stored data ----------
+await page.goto(URL, { waitUntil: 'load' });
+await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2000);
+      const open = indexedDB.open('tessera', 1);
+      open.onupgradeneeded = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains('state')) db.createObjectStore('state');
+        if (!db.objectStoreNames.contains('decks')) {
+          db.createObjectStore('decks', { keyPath: 'id' });
+        }
+      };
+      open.onsuccess = () => {
+        const transaction = open.result.transaction('state', 'readwrite');
+        transaction
+          .objectStore('state')
+          .put({ version: 1, collection: { broken: true } }, 'collection');
+        transaction.oncomplete = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        transaction.onerror = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      };
+      open.onerror = open.onblocked = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    }),
+);
+await page.goto(BASE, { waitUntil: 'load' });
+await page.waitForSelector('.storage-banner');
+check(
+  'unreadable saved data shows a recovery banner',
+  /could not be read/.test(await page.locator('.storage-banner').innerText()),
+  await page.locator('.storage-banner').innerText(),
+);
+page.once('dialog', async (dialog) => {
+  await dialog.accept();
+});
+await page.getByRole('button', { name: 'Start fresh' }).click();
+await page.waitForSelector('.storage-banner', { state: 'detached' });
+check('start fresh clears the storage warning', (await page.locator('.storage-banner').count()) === 0);
 
 check('no page errors', errors.length === 0, errors.join(' ; '));
 

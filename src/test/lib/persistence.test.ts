@@ -41,7 +41,9 @@ describe('persistence id adoption', () => {
 });
 
 describe('loadPersistedState', () => {
-  it('returns null when nothing is stored or storage is unavailable', async () => {
-    await expect(loadPersistedState()).resolves.toBeNull();
+  it('reports empty or unavailable when nothing can be read', async () => {
+    const result = await loadPersistedState();
+    expect(['empty', 'unavailable']).toContain(result.status);
+    expect(result.state).toBeNull();
   });
 });
