@@ -20,7 +20,7 @@ export interface ImportRequest {
 
 let counter = 0;
 
-function nextSlideId(): string {
+export function createSlideId(): string {
   counter += 1;
   return `imported-${counter}`;
 }
@@ -100,7 +100,7 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
     }
 
     created.push({
-      id: nextSlideId(),
+      id: createSlideId(),
       number: 0,
       tagIds: [...tagIds],
       visual: 'text',

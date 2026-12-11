@@ -33,6 +33,11 @@ export function getDeck(id: string): StoredDeck | undefined {
   return decks.get(id);
 }
 
+/** Every package currently held in memory, for workspace export. */
+export function getAllDecks(): StoredDeck[] {
+  return [...decks.values()];
+}
+
 /** Restores persisted decks and keeps new deck ids clear of stored ones. */
 export function adoptDecks(entries: readonly StoredDeck[]): void {
   decks.clear();

@@ -17,6 +17,18 @@ export function createCollection(now: Date = new Date()): LibraryCollection {
   return { libraries: [first], activeId: first.id };
 }
 
+/**
+ * Copies a collection without in-memory snapshot history. Snapshots duplicate
+ * preview data and no UI reads them, so persistence and workspace bundles drop
+ * them rather than carrying the cost.
+ */
+export function stripSnapshots(collection: LibraryCollection): LibraryCollection {
+  return {
+    ...collection,
+    libraries: collection.libraries.map((library) => ({ ...library, snapshots: [] })),
+  };
+}
+
 export function activeLibrary(collection: LibraryCollection): SlideRepository {
   return (
     collection.libraries.find((library) => library.id === collection.activeId) ??

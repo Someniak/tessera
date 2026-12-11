@@ -1,5 +1,6 @@
 import type { StoredDeck } from './decks.ts';
-import type { LibraryCollection } from './libraries.ts';
+import { stripSnapshots, type LibraryCollection } from './libraries.ts';
+import { isLibraryCollection, isStoredDeck } from './schema.ts';
 
 /**
  * Local persistence in IndexedDB. The app has no backend and no network, so
@@ -10,8 +11,9 @@ import type { LibraryCollection } from './libraries.ts';
  *   state/collection — the whole LibraryCollection
  *   decks            — StoredDeck rows, keyed by id
  *
- * Library snapshots are deliberately not persisted: nothing in the UI reads
- * them yet and they duplicate preview image data. See todo.md.
+ * The same `state` store holds the optional auto-backup file handle under
+ * `backupHandle`. Library snapshots are deliberately not persisted: nothing in
+ * the UI reads them yet and they duplicate preview image data. See todo.md.
  */
 
 const DB_NAME = 'tessera';
@@ -19,6 +21,7 @@ const DB_VERSION = 1;
 const STATE_STORE = 'state';
 const DECK_STORE = 'decks';
 const COLLECTION_KEY = 'collection';
+const BACKUP_KEY = 'backupHandle';
 const SCHEMA_VERSION = 1;
 
 export interface PersistedState {
@@ -103,7 +106,7 @@ export async function saveCollection(collection: LibraryCollection): Promise<voi
   const transaction = db.transaction(STATE_STORE, 'readwrite');
   const record: StoredCollection = {
     version: SCHEMA_VERSION,
-    collection: forStorage(collection),
+    collection: stripSnapshots(collection),
   };
   transaction.objectStore(STATE_STORE).put(record, COLLECTION_KEY);
   await transactionDone(transaction);
@@ -117,70 +120,46 @@ export async function saveDeck(deck: StoredDeck): Promise<void> {
   await transactionDone(transaction);
 }
 
-/** Snapshots are dropped on write; see the module comment. */
-function forStorage(collection: LibraryCollection): LibraryCollection {
-  return {
-    ...collection,
-    libraries: collection.libraries.map((library) => ({ ...library, snapshots: [] })),
-  };
+export async function loadBackupHandle(): Promise<FileSystemFileHandle | null> {
+  const db = await openDatabase();
+  if (!db) return null;
+  try {
+    const transaction = db.transaction(STATE_STORE, 'readonly');
+    const value = await asPromise(transaction.objectStore(STATE_STORE).get(BACKUP_KEY));
+    return isFileHandle(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveBackupHandle(handle: FileSystemFileHandle): Promise<void> {
+  const db = await openDatabase();
+  if (!db) throw new Error('IndexedDB is unavailable');
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  transaction.objectStore(STATE_STORE).put(handle, BACKUP_KEY);
+  await transactionDone(transaction);
+}
+
+export async function clearBackupHandle(): Promise<void> {
+  const db = await openDatabase();
+  if (!db) return;
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  transaction.objectStore(STATE_STORE).delete(BACKUP_KEY);
+  await transactionDone(transaction);
 }
 
 function isStoredCollection(value: unknown): value is StoredCollection {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<StoredCollection>;
-  return candidate.version === SCHEMA_VERSION && isCollection(candidate.collection);
+  return candidate.version === SCHEMA_VERSION && isLibraryCollection(candidate.collection);
 }
 
-function isCollection(value: unknown): value is LibraryCollection {
+function isFileHandle(value: unknown): value is FileSystemFileHandle {
   if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<LibraryCollection>;
+  const candidate = value as Partial<FileSystemFileHandle>;
   return (
-    typeof candidate.activeId === 'string' &&
-    Array.isArray(candidate.libraries) &&
-    candidate.libraries.length > 0 &&
-    candidate.libraries.every(isLibrary)
-  );
-}
-
-function isLibrary(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
+    candidate.kind === 'file' &&
     typeof candidate.name === 'string' &&
-    Array.isArray(candidate.tags) &&
-    candidate.tags.every(isTag) &&
-    Array.isArray(candidate.slides) &&
-    candidate.slides.every(isSlide) &&
-    Array.isArray(candidate.snapshots)
-  );
-}
-
-function isTag(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return typeof candidate.id === 'string' && typeof candidate.title === 'string';
-}
-
-function isSlide(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.number === 'number' &&
-    Array.isArray(candidate.tagIds) &&
-    Array.isArray(candidate.versions) &&
-    candidate.versions.length > 0
-  );
-}
-
-function isStoredDeck(value: unknown): value is StoredDeck {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<StoredDeck>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.name === 'string' &&
-    candidate.bytes instanceof ArrayBuffer &&
-    typeof candidate.importedAt === 'string'
+    typeof candidate.createWritable === 'function'
   );
 }

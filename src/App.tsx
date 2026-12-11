@@ -4,6 +4,7 @@ import { buildDeck, downloadBlob } from './lib/download.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
 import { ImportDialog } from './components/ImportDialog.tsx';
+import { WorkspacePanel } from './components/WorkspacePanel.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
 import {
@@ -11,6 +12,7 @@ import {
   CheckIcon,
   CloseIcon,
   ExportIcon,
+  FileStackIcon,
   ImportIcon,
   PlusIcon,
   SearchIcon,
@@ -18,9 +20,25 @@ import {
 import { fileImportedSlides, adoptSlideIds, type ImportRequest } from './lib/import.ts';
 import { recordSnapshot } from './lib/history.ts';
 import { activeLibrary, addLibrary, createCollection, selectLibrary, updateActive } from './lib/libraries.ts';
-import { adoptDecks, storeDeck } from './lib/decks.ts';
+import { adoptDecks, getAllDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
-import { loadPersistedState, saveCollection, saveDeck } from './lib/persistence.ts';
+import {
+  clearBackupHandle,
+  loadBackupHandle,
+  loadPersistedState,
+  saveBackupHandle,
+  saveCollection,
+  saveDeck,
+} from './lib/persistence.ts';
+import {
+  pickBackupFile,
+  queryBackupPermission,
+  requestBackupPermission,
+  supportsAutoBackup,
+  writeWorkspaceFile,
+  type BackupState,
+} from './lib/file-system.ts';
+import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
 import { LibrarySwitcher } from './components/LibrarySwitcher.tsx';
 import { Drawer } from './components/Drawer.tsx';
 
@@ -38,6 +56,11 @@ export function App() {
   const [mode, setMode] = useState<VersionMode>('latest');
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [workspaceBusy, setWorkspaceBusy] = useState<'export' | 'import' | null>(null);
+  const [backupHandle, setBackupHandle] = useState<FileSystemFileHandle | null>(null);
+  const [backupState, setBackupState] = useState<BackupState>('off');
+  const [backupSavedAt, setBackupSavedAt] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState('');
@@ -45,7 +68,7 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const repository = activeLibrary(collection);
-  const drawerOpen = importOpen || exportOpen;
+  const drawerOpen = importOpen || exportOpen || workspaceOpen;
 
   const plan = useMemo(
     () => planExport(repository.slides, selected, mode, 'Presentation'),
@@ -115,6 +138,46 @@ export function App() {
     }, 300);
     return () => clearTimeout(timer);
   }, [collection, hydrated, persistenceOff, pushNotice]);
+
+  useEffect(() => {
+    if (persistenceOff) return;
+    let cancelled = false;
+    void loadBackupHandle()
+      .then(async (handle) => {
+        if (cancelled || !handle) return;
+        setBackupHandle(handle);
+        const permission = await queryBackupPermission(handle);
+        if (cancelled) return;
+        setBackupState(
+          permission === 'granted'
+            ? 'ready'
+            : permission === 'prompt'
+              ? 'needs-permission'
+              : 'error',
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [persistenceOff]);
+
+  useEffect(() => {
+    if (!hydrated || persistenceOff || backupState !== 'ready' || !backupHandle) return;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const blob = await buildWorkspaceBundle(collection);
+          await writeWorkspaceFile(backupHandle, blob);
+          setBackupSavedAt(new Date().toISOString());
+        } catch {
+          setBackupState('error');
+          pushNotice('Auto-backup could not write the workspace file.', 'error');
+        }
+      })();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [collection, hydrated, persistenceOff, backupState, backupHandle, pushNotice]);
 
   // "/" focuses search, the way most library and editor tools behave.
   useEffect(() => {
@@ -204,8 +267,106 @@ export function App() {
     setSelected(new Set());
   }, []);
 
+  const handleWorkspaceExport = useCallback(async () => {
+    setWorkspaceBusy('export');
+    try {
+      const blob = await buildWorkspaceBundle(collection);
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadBlob(blob, `tessera-workspace-${stamp}.zip`);
+      pushNotice('Workspace bundle downloaded.');
+    } catch {
+      pushNotice('Could not create the workspace bundle.', 'error');
+    } finally {
+      setWorkspaceBusy(null);
+    }
+  }, [collection, pushNotice]);
+
+  const handleWorkspaceImport = useCallback(
+    async (file: File) => {
+      setWorkspaceBusy('import');
+      try {
+        const contents = await readWorkspaceBundle(file);
+        const merged = mergeWorkspace(collection, contents);
+        if (!persistenceOff) {
+          for (const deck of merged.decks) {
+            void saveDeck(deck).catch(() => {
+              if (persistenceErrorShown.current) return;
+              persistenceErrorShown.current = true;
+              pushNotice('An imported deck could not be saved for reloads.', 'error');
+            });
+          }
+        }
+        setCollection(merged.collection);
+        setSelected(new Set());
+        pushNotice(
+          `Imported ${merged.addedLibraries} librar${merged.addedLibraries === 1 ? 'y' : 'ies'} with ${merged.addedSlides} slide${merged.addedSlides === 1 ? '' : 's'}.`,
+        );
+      } catch (error) {
+        pushNotice(
+          error instanceof Error ? error.message : 'Could not import the workspace.',
+          'error',
+        );
+      } finally {
+        setWorkspaceBusy(null);
+      }
+    },
+    [collection, persistenceOff, pushNotice],
+  );
+
+  const handleSetupBackup = useCallback(async () => {
+    try {
+      const handle = await pickBackupFile();
+      if (!handle) return;
+      await saveBackupHandle(handle);
+      setBackupHandle(handle);
+      setBackupState('ready');
+      await writeWorkspaceFile(handle, await buildWorkspaceBundle(collection));
+      setBackupSavedAt(new Date().toISOString());
+      pushNotice('Auto-backup is on. Changes write to the chosen file.');
+    } catch {
+      setBackupState('error');
+      pushNotice('Could not set up auto-backup. Check the file permission and try again.', 'error');
+    }
+  }, [collection, pushNotice]);
+
+  const handleReconnectBackup = useCallback(async () => {
+    if (!backupHandle) return;
+    try {
+      const permission = await requestBackupPermission(backupHandle);
+      if (permission === 'granted') {
+        setBackupState('ready');
+        pushNotice('Auto-backup reconnected.');
+      } else {
+        setBackupState('needs-permission');
+        pushNotice('Auto-backup still needs write permission.', 'error');
+      }
+    } catch {
+      setBackupState('error');
+      pushNotice('Could not reconnect auto-backup.', 'error');
+    }
+  }, [backupHandle, pushNotice]);
+
+  const handleDisableBackup = useCallback(async () => {
+    try {
+      await clearBackupHandle();
+    } catch {
+      // Turning it off for this session is still useful if the handle cannot be cleared.
+    }
+    setBackupHandle(null);
+    setBackupState('off');
+    setBackupSavedAt(null);
+    pushNotice('Auto-backup is off.');
+  }, [pushNotice]);
+
+  const openWorkspace = useCallback(() => {
+    setImportOpen(false);
+    setExportOpen(false);
+    setWorkspaceOpen(true);
+  }, []);
+
   const openImport = useCallback(() => {
     setExportOpen(false);
+    setWorkspaceOpen(false);
     setImportOpen(true);
   }, []);
 
@@ -250,6 +411,15 @@ export function App() {
             >
               <PlusIcon size={16} />
             </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--sm icon-btn--onDark"
+              aria-label="Workspace and backup"
+              title="Workspace and backup"
+              onClick={openWorkspace}
+            >
+              <FileStackIcon size={16} />
+            </button>
           </div>
 
           <div className="header__spacer" />
@@ -293,6 +463,7 @@ export function App() {
             aria-label="Export"
             onClick={() => {
               setImportOpen(false);
+              setWorkspaceOpen(false);
               setExportOpen(true);
             }}
           >
@@ -359,6 +530,48 @@ export function App() {
               onFileNameChange={setFileName}
               onExport={() => void handleExport()}
               exporting={exporting}
+            />
+          </div>
+        </Drawer>
+
+        <Drawer open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} labelledBy="workspace-title">
+          <header className="dialog__head">
+            <span className="dialog__badge">
+              <FileStackIcon size={18} />
+            </span>
+            <div className="dialog__heading">
+              <h2 className="dialog__title" id="workspace-title">
+                Workspace
+              </h2>
+              <p className="dialog__subtitle">Back up, restore or share every library.</p>
+            </div>
+            <button
+              type="button"
+              className="icon-btn dialog__close"
+              aria-label="Close"
+              onClick={() => setWorkspaceOpen(false)}
+            >
+              <CloseIcon size={18} />
+            </button>
+          </header>
+          <div className="drawer__body">
+            <WorkspacePanel
+              libraryCount={collection.libraries.length}
+              slideCount={collection.libraries.reduce(
+                (total, library) => total + library.slides.length,
+                0,
+              )}
+              deckCount={getAllDecks().length}
+              busy={workspaceBusy}
+              onExport={() => void handleWorkspaceExport()}
+              onImport={(file) => void handleWorkspaceImport(file)}
+              backupSupported={!persistenceOff && supportsAutoBackup()}
+              backupState={backupState}
+              backupName={backupHandle?.name ?? null}
+              backupSavedAt={backupSavedAt}
+              onSetupBackup={() => void handleSetupBackup()}
+              onReconnectBackup={() => void handleReconnectBackup()}
+              onDisableBackup={() => void handleDisableBackup()}
             />
           </div>
         </Drawer>

@@ -30,7 +30,8 @@ images ≈ 111 KB.
 - [ ] Unmount off-screen thumbnails or virtualise the grid. `RenderedSlide`
   flips `visible` once and stays mounted after first intersection.
 - [ ] Move `.pptx` parsing and export zipping (`readPptx`, `buildDeck`) to a
-  Web Worker so large decks do not block the UI thread.
+  Web Worker so large decks do not block the UI thread. The workspace export and
+  auto-backup zip build runs on the main thread too.
 - [ ] Downscale preview images to thumbnail size instead of storing
   full-resolution base64.
 - [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then

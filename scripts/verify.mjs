@@ -216,6 +216,35 @@ await page.waitForTimeout(200);
 const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 check('no horizontal overflow at 420px', overflow2 <= 1, String(overflow2));
 
+// ---------- workspace bundle ----------
+await fresh();
+await page.getByRole('button', { name: 'Workspace and backup' }).click();
+await page.waitForSelector('#workspace-title');
+const workspaceDownload = page.waitForEvent('download');
+await page.getByRole('button', { name: /Download workspace/ }).click();
+const workspaceFile = await workspaceDownload;
+const workspacePath = path.join(OUT, 'workspace.zip');
+await workspaceFile.saveAs(workspacePath);
+await page.locator('#workspace-file').setInputFiles(workspacePath);
+const workspaceToast = page.locator('.toast__text').filter({ hasText: 'Imported' });
+await workspaceToast.waitFor();
+check(
+  'workspace import reports an imported library',
+  /Imported 1 library/.test(await workspaceToast.innerText()),
+  await workspaceToast.innerText(),
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.drawer', { state: 'detached' });
+await page.getByRole('button', { name: /Switch library/ }).click();
+await page.waitForSelector('.library-switcher__menu');
+check(
+  'workspace import adds a library',
+  (await page.locator('.library-switcher__item').count()) === 2,
+  String(await page.locator('.library-switcher__item').count()),
+);
+await page.keyboard.press('Escape');
+check('workspace import keeps every slide', (await cards()) === 9, String(await cards()));
+
 // ---------- persistence ----------
 // The other checks opt out with ?fresh=1. This one uses the real page, imports
 // a deck, reloads, and expects the library and original package to come back.

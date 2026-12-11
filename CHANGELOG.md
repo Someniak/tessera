@@ -38,6 +38,10 @@ top when cutting a release — do not edit a released section.
 
 - Persist the library collection and original imported `.pptx` bytes in
   IndexedDB, so libraries, thumbnails and lossless export survive a reload.
+- Add portable workspace bundles (`.zip`) with export/import, preserving the
+  original `.pptx` bytes for lossless export and previews.
+- Add optional auto-backup to a local file through the File System Access API,
+  suitable for a OneDrive/SharePoint-synced folder; the app stays offline.
 - Add `?fresh=1` to start empty and disable persistence; browser tests use it
   so every run is isolated.
 - Add `todo.md` with the remaining import and snapshot performance work.

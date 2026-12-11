@@ -90,6 +90,9 @@ its own channel. If the requirement is that the *process* cannot reach the
 internet, run it on a host or VM with no route out — `verify:offline` shows the
 app is fully functional in exactly that environment.
 
+Workspace export/import and auto-backup only touch local files; any OneDrive or
+SharePoint sync runs outside the app, so the offline guarantee is unchanged.
+
 ## Features
 
 **Browse & select** — the pool grouped by topic tag (or flattened with
@@ -147,12 +150,15 @@ bullets (Wingdings/Symbol) are mapped to Unicode glyphs in the preview only.
 src/
   App.tsx                    shell: library collection, header, wiring
   components/                SlidePicker, SlideCard, SlideThumb, RenderedSlide,
-                             ExportPanel, ImportDialog, icons
+                             ExportPanel, ImportDialog, WorkspacePanel, icons
   data/repository.ts         empty library factory + default topic tags
   lib/
     types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
     libraries.ts             independent library collection (switch, add, update)
     persistence.ts           IndexedDB store for the collection and deck bytes
+    schema.ts                shape checks for stored state and bundles
+    workspace.ts             portable .zip bundle export/import
+    file-system.ts           optional auto-backup file helpers
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
     history.ts               hash-based snapshots and library restore
@@ -201,6 +207,26 @@ origin, or open the page with `?fresh=1`, which disables both loading and
 saving. Browser tests use that flag so each run starts empty. On `file://`,
 IndexedDB may be unavailable or per-file; the app still works, but only for the
 session.
+
+### Backup and sharing
+
+IndexedDB survives reloads, but not a cleared browser profile, a different
+browser, or a new machine. Two local-file options cover that; neither adds a
+network call:
+
+- **Workspace bundle** — the Workspace panel downloads one `.zip` containing
+  `manifest.json`, `workspace.json` and the original `decks/*.pptx`. Importing
+  it adds the bundle’s libraries as new libraries (nothing is replaced), with
+  fresh ids and remapped deck pointers. Keep the file in SharePoint/OneDrive,
+  email it, or archive it.
+- **Auto-backup** — on Chrome/Edge, choose a file and the app rewrites the same
+  workspace bundle after changes (debounced). Point it at a folder synced by
+  OneDrive and SharePoint keeps the copy: the page writes locally, the sync
+  client does the upload. Firefox and Safari fall back to manual downloads.
+
+SharePoint is file storage here, not a live database. Concurrent editors can
+overwrite each other (OneDrive usually leaves a conflict copy) and there is no
+merge, so treat the bundle as a snapshot: export after a working session.
 
 ### Library history is content-addressed
 
