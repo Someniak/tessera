@@ -10,6 +10,8 @@ top when cutting a release — do not edit a released section.
 
 ## Unreleased
 
+## v0.1.4 — 2026-12-11
+
 ### Features
 
 - Lossless export: imported slides keep their original OOXML part, and export
@@ -22,36 +24,28 @@ top when cutting a release — do not edit a released section.
 - Flag exports that mix decks with different page sizes.
 - Condense the library title, counts, filters and view controls into one sticky
   bar, reclaiming roughly 200px of vertical space above the first card row.
-
-### Fixes
-
-- Importing a deck no longer discards everything except title and body text.
-
-### Tests
-
-- Add lossless-export unit tests and end-to-end checks that exported slide XML
-  is byte-identical to the imported slide.
-
-## v0.1.4 — 2026-12-11
-
-### Features
-
 - Persist the library collection and original imported `.pptx` bytes in
   IndexedDB, so libraries, thumbnails and lossless export survive a reload.
 - Add portable workspace bundles (`.zip`) with export/import, preserving the
-  original `.pptx` bytes for lossless export and previews.
+  original `.pptx` bytes for lossless export and previews. Import adds the
+  bundle’s libraries without replacing existing work.
 - Add optional auto-backup to a local file through the File System Access API,
   suitable for a OneDrive/SharePoint-synced folder; the app stays offline.
+- Add library rename and delete in the Workspace panel, with confirmation and a
+  guard that keeps at least one library.
 - Add `?fresh=1` to start empty and disable persistence; browser tests use it
   so every run is isolated.
 - Add `todo.md` with the remaining import and snapshot performance work.
 
 ### Fixes
 
+- Importing a deck no longer discards everything except title and body text.
 - Never overwrite unreadable saved data. Show a recovery banner with download,
   start-fresh and backup actions, and pause local saving until resolved.
+  Browser storage that is unavailable gets the same backup path.
 - Keep a persistent save and backup status in the header and library bar,
-  including “Saving…”, local save failures and permission problems.
+  including “Saving…”, local save failures, storage problems and permission
+  issues.
 - Guard workspace imports against concurrent edits, and flush pending local
   changes when the tab is hidden or closed.
 - Recover auto-backup when the file moved or permission was lost; warn before
@@ -64,11 +58,12 @@ top when cutting a release — do not edit a released section.
   restore on narrow screens; add visible focus handling to docked drawers.
 - Build workspace zips in an inline worker (`worker-src blob:`) with a
   main-thread fallback.
-- Move library rename and delete into the Workspace panel, and improve panel
-  contrast and live status announcements.
+- Improve panel contrast and live status announcements.
 
 ### Tests
 
+- Add lossless-export unit tests and end-to-end checks that exported slide XML
+  is byte-identical to the imported slide.
 - Move unit tests, fixtures and setup into `src/test/`, mirroring `src/lib`.
 
 ### Notes
