@@ -41,15 +41,27 @@ if [[ "${TESSERA_OFFLINE_INNER:-}" != "1" ]]; then
     exit 1
   }
 
+  # Playwright looks under $HOME by default. sudo drops HOME (and -E is not
+  # permitted on GitHub runners), so resolve the cache here and pass it in.
+  browsers="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+
   # Prefer a rootless user+net namespace: same uid mapping, no sudo prompt,
   # and Playwright's browser cache stays reachable.
   if unshare -Urn true 2>/dev/null; then
-    exec env TESSERA_OFFLINE_INNER=1 unshare -Urn --fork -- bash "$ROOT/scripts/verify-offline.sh" "$@"
+    exec env \
+      TESSERA_OFFLINE_INNER=1 \
+      PLAYWRIGHT_BROWSERS_PATH="$browsers" \
+      unshare -Urn --fork -- bash "$ROOT/scripts/verify-offline.sh" "$@"
   fi
 
   # Fall back to real root when unprivileged user namespaces are restricted.
   if sudo -n true 2>/dev/null; then
-    exec sudo -n -E env TESSERA_OFFLINE_INNER=1 unshare -n --fork -- bash "$ROOT/scripts/verify-offline.sh" "$@"
+    exec sudo -n env \
+      TESSERA_OFFLINE_INNER=1 \
+      HOME="$HOME" \
+      PATH="$PATH" \
+      PLAYWRIGHT_BROWSERS_PATH="$browsers" \
+      unshare -n --fork -- bash "$ROOT/scripts/verify-offline.sh" "$@"
   fi
 
   echo "cannot create a network namespace: enable unprivileged user namespaces or run with sudo" >&2
