@@ -204,14 +204,17 @@ saved in an IndexedDB database named `tessera`:
   export and previews survive a reload.
 
 Writes are debounced, with a best-effort flush when the tab is hidden or
-closed. The library bar shows the current state — **Saved locally**,
-**Backing up…**, **Backup needs attention**, or **Local save failed** — and
-clicking it opens the Workspace panel. The chip pairs its color with a check,
-alert or spinner icon and text, so status is readable without distinguishing
-red from green; the header repeats the icon as a glance indicator. Selection,
-filters and the export file name are session-only. Library snapshots are not
-persisted yet: no UI reads them and they duplicate preview data (see
-[todo.md](todo.md)).
+closed. Browser saving is the baseline and stays quiet while it works. The
+Workspace button in the header is the single status location: it shows a pill
+only when something needs attention — **Save failed**, **Storage needs
+attention**, **Storage unavailable**, **Backup needs permission** or **Backup
+needs attention** — or when the optional auto-backup is active: **Backup on** or
+**Saving…**. At wide widths the pill includes text; below 1100px it collapses to
+an icon badge, with the full status in its tooltip and accessible name. Clicking
+it opens the Workspace panel. The icon is a check, alert or spinner, so status
+is readable without distinguishing red from green. Selection, filters and the
+export file name are session-only. Library snapshots are not persisted yet: no
+UI reads them and they duplicate preview data (see [todo.md](todo.md)).
 
 If the stored record cannot be read, the app does **not** overwrite it. It
 shows a banner with **Download stored data** and **Start fresh**, and local

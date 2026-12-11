@@ -218,10 +218,13 @@ check('no horizontal overflow at 420px', overflow2 <= 1, String(overflow2));
 
 // ---------- workspace bundle ----------
 await fresh();
+const sessionAria = await page
+  .getByRole('button', { name: /Workspace and backup/ })
+  .getAttribute('aria-label');
 check(
-  'save status chip is visible',
-  (await page.locator('.save-state').innerText()).length > 0,
-  await page.locator('.save-state').innerText(),
+  'session-only status is shown on the Workspace button',
+  /Session only/.test(sessionAria ?? ''),
+  sessionAria ?? '',
 );
 await page.getByRole('button', { name: /Workspace and backup/ }).click();
 await page.waitForSelector('#workspace-title');
@@ -377,6 +380,12 @@ check('original deck bytes are persisted', storedDecks === 1, String(storedDecks
 await page.reload({ waitUntil: 'load' });
 await page.waitForSelector('.card');
 check('library survives a reload', (await cards()) === 2, String(await cards()));
+check(
+  'quiet status when browser saving works',
+  (await page.locator('.save-state').count()) === 0 &&
+    (await page.locator('.header__save-badge').count()) === 0,
+  `${await page.locator('.save-state').count()}/${await page.locator('.header__save-badge').count()}`,
+);
 const persistedTitles = await page.locator('.card__name').allInnerTexts();
 check(
   'persisted slides keep their titles',

@@ -499,37 +499,28 @@ export function App() {
     setImportOpen(true);
   }, []);
 
-  const saveLabel = persistenceOff
-    ? 'Session only'
+  const saveStatus: { label: string; short: string; tone: SaveTone } | null = persistenceOff
+    ? { label: 'Session only', short: 'Session', tone: 'local' }
     : storageIssue
-      ? storageIssue.kind === 'invalid'
-        ? 'Storage needs attention'
-        : 'Storage unavailable'
+      ? {
+          label:
+            storageIssue.kind === 'invalid'
+              ? 'Storage needs attention'
+              : 'Storage unavailable',
+          short: 'Storage',
+          tone: 'error',
+        }
       : saveFailed
-        ? 'Local save failed'
+        ? { label: 'Local save failed', short: 'Save failed', tone: 'error' }
         : backupWriting
-          ? 'Backing up…'
+          ? { label: 'Backing up…', short: 'Saving', tone: 'busy' }
           : backupState === 'ready'
-            ? 'Backup on'
+            ? { label: 'Backup on', short: 'Backup on', tone: 'ok' }
             : backupState === 'needs-permission'
-              ? 'Backup needs permission'
+              ? { label: 'Backup needs permission', short: 'Permission', tone: 'warn' }
               : backupState === 'error'
-                ? 'Backup needs attention'
-                : 'Saved locally';
-
-  const saveTone: SaveTone = persistenceOff
-    ? 'local'
-    : storageIssue || saveFailed
-      ? 'error'
-      : backupWriting
-        ? 'busy'
-        : backupState === 'ready'
-          ? 'ok'
-          : backupState === 'off'
-            ? 'local'
-            : backupState === 'error'
-              ? 'error'
-              : 'warn';
+                ? { label: 'Backup needs attention', short: 'Attention', tone: 'error' }
+                : null;
 
   if (!hydrated) {
     return (
@@ -602,16 +593,25 @@ export function App() {
           <button
             type="button"
             className="btn btn--ghost btn--sm header__workspace"
-            aria-label={`Workspace and backup — ${saveLabel}`}
-            title={`Workspace and backup — ${saveLabel}`}
+            aria-label={`Workspace and backup${saveStatus ? ` — ${saveStatus.label}` : ''}`}
+            title={`Workspace and backup${saveStatus ? ` — ${saveStatus.label}` : ''}`}
             onClick={openWorkspace}
           >
             <ArchiveIcon size={16} />
             <span className="btn__label">Workspace</span>
-            <span className={`header__save-badge header__save-badge--${saveTone}`} aria-hidden>
-              <SaveStatusIcon tone={saveTone} size={12} />
-            </span>
+            {saveStatus ? (
+              <span
+                className={`header__save-badge header__save-badge--${saveStatus.tone}`}
+                aria-hidden
+              >
+                <SaveStatusIcon tone={saveStatus.tone} size={12} />
+                <span className="header__save-text">{saveStatus.short}</span>
+              </span>
+            ) : null}
           </button>
+          <span className="sr-only" role="status" aria-live="polite">
+            {saveStatus?.label ?? ''}
+          </span>
 
           <button
             type="button"
@@ -660,9 +660,6 @@ export function App() {
             onClearSelection={() => setSelected(new Set())}
             onClearQuery={() => setQuery('')}
             onImport={openImport}
-            saveLabel={saveLabel}
-            saveTone={saveTone}
-            onOpenWorkspace={openWorkspace}
           />
         </main>
 

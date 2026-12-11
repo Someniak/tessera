@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { Slide, SlideRepository, SlideVisual } from '../lib/types.ts';
 import { groupByTag } from '../lib/grouping.ts';
 import { SlideCard } from './SlideCard.tsx';
-import { SaveStatusIcon, type SaveTone } from './SaveStatus.tsx';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -27,9 +26,6 @@ interface SlidePickerProps {
   onClearSelection: () => void;
   onClearQuery: () => void;
   onImport: () => void;
-  saveLabel: string;
-  saveTone: SaveTone;
-  onOpenWorkspace: () => void;
 }
 
 export function SlidePicker({
@@ -44,9 +40,6 @@ export function SlidePicker({
   onClearSelection,
   onClearQuery,
   onImport,
-  saveLabel,
-  saveTone,
-  onOpenWorkspace,
 }: SlidePickerProps) {
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -116,20 +109,6 @@ export function SlidePicker({
             </span>
             <span className="library-meta__extra">{versionCount} versions</span>
           </p>
-          <button
-            type="button"
-            className={`save-state save-state--${saveTone}`}
-            onClick={onOpenWorkspace}
-            title="Open workspace and backup"
-          >
-            <span className="save-state__badge" aria-hidden>
-              <SaveStatusIcon tone={saveTone} size={12} />
-            </span>
-            <span>{saveLabel}</span>
-          </button>
-          <span className="sr-only" role="status" aria-live="polite">
-            {saveLabel}
-          </span>
         </div>
 
         {repository.slides.length > 0 ? (

@@ -43,9 +43,9 @@ top when cutting a release — do not edit a released section.
 - Never overwrite unreadable saved data. Show a recovery banner with download,
   start-fresh and backup actions, and pause local saving until resolved.
   Browser storage that is unavailable gets the same backup path.
-- Keep a persistent save and backup status in the header and library bar,
-  including “Saving…”, local save failures, storage problems and permission
-  issues.
+- Keep save and backup status in one place — the header Workspace button.
+  Browser saving stays quiet; auto-backup shows Backup on/Saving plus permission
+  and error states. Status is icon-led and does not rely on color.
 - Guard workspace imports against concurrent edits, and flush pending local
   changes when the tab is hidden or closed.
 - Recover auto-backup when the file moved or permission was lost; warn before

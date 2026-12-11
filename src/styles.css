@@ -283,12 +283,15 @@ select {
 }
 
 .header__save-badge {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  border-radius: var(--radius-pill);
 }
 
 .header__save-badge--ok {
@@ -553,94 +556,6 @@ select {
 
 .library-meta__sep {
   opacity: 0.6;
-}
-
-.save-state {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 7px;
-  max-width: 100%;
-  margin-top: 6px;
-  padding: 3px 10px 3px 4px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.5;
-  white-space: nowrap;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
-}
-
-.save-state:hover {
-  border-color: currentColor;
-}
-
-.save-state:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.save-state__badge {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  color: #fff;
-  border-radius: 50%;
-}
-
-.save-state--ok {
-  color: #166534;
-  background: #dcfce7;
-  border-color: #bbf7d0;
-}
-
-.save-state--ok .save-state__badge {
-  background: #15803d;
-}
-
-.save-state--warn {
-  color: #92400e;
-  background: #fef3c7;
-  border-color: #fde68a;
-}
-
-.save-state--warn .save-state__badge {
-  background: #b45309;
-}
-
-.save-state--error {
-  color: #991b1b;
-  background: #fee2e2;
-  border-color: #fecaca;
-}
-
-.save-state--error .save-state__badge {
-  background: #b91c1c;
-}
-
-.save-state--busy {
-  color: #1e40af;
-  background: #dbeafe;
-  border-color: #bfdbfe;
-}
-
-.save-state--busy .save-state__badge {
-  background: #1d4ed8;
-}
-
-.save-state--local {
-  color: #475569;
-  background: #f1f5f9;
-  border-color: #e2e8f0;
-}
-
-.save-state--local .save-state__badge {
-  background: #64748b;
 }
 
 .status-spinner {
@@ -2220,6 +2135,17 @@ select {
 
   .search {
     width: clamp(200px, 30vw, 320px);
+  }
+
+  .header__save-text {
+    display: none;
+  }
+
+  .header__save-badge {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    justify-content: center;
   }
 }
 
