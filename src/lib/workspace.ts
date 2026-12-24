@@ -36,11 +36,11 @@ export type { WorkspaceContents };
 
 /**
  * Portable workspace bundle: one `.zip` holding the collection, original deck
- * bytes, and a manifest. It is the backup/share format — save it to
- * SharePoint/OneDrive, or point auto-backup at a synced folder.
+ * bytes, and a manifest. It is the manual archive, transfer and fallback
+ * format; live shared editing uses the sync folder instead.
  *
  * Import is additive: every library in the bundle becomes a new library with
- * fresh ids, so importing a backup into an empty app restores it and importing
+ * fresh ids, so importing a bundle into an empty app restores it and importing
  * a colleague's bundle never overwrites existing work.
  */
 

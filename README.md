@@ -127,8 +127,9 @@ its own channel. If the requirement is that the *process* cannot reach the
 internet, run it on a host or VM with no route out — `verify:offline` shows the
 app is fully functional in exactly that environment.
 
-Workspace export/import and auto-backup only touch local files; any OneDrive or
-SharePoint sync runs outside the app, so the offline guarantee is unchanged.
+Workspace bundle export/import and the sync folder only touch local files; any
+OneDrive, SharePoint, Google Drive or Dropbox sync runs outside the app, so the
+offline guarantee is unchanged.
 
 ## Features
 
@@ -484,7 +485,6 @@ src/
     workspace.ts             portable .zip bundle export/import
     workspace-format.ts      zip/manifest format shared with the worker
     workspace-worker.ts      off-main-thread workspace zip worker
-    file-system.ts           optional auto-backup file helpers
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
     history.ts               hash-based snapshots and library restore
@@ -557,12 +557,12 @@ Writes are debounced, with a best-effort flush when the tab is hidden or
 closed. Browser saving is the baseline and stays quiet while it works. The
 Workspace button in the header is the single status location: it shows a pill
 only when something needs attention — **Save failed**, **Storage needs
-attention**, **Storage unavailable**, **Backup needs permission** or **Backup
-needs attention** — or when the optional auto-backup is active: **Backup on** or
-**Saving…**. At wide widths the pill includes text; below 1100px it collapses to
-an icon badge, with the full status in its tooltip and accessible name. Clicking
-it opens the Workspace panel. The icon is a check, alert or spinner, so status
-is readable without distinguishing red from green. Selection, its order,
+attention** or **Storage unavailable**. At wide widths the pill includes text;
+below 1100px it collapses to an icon badge, with the full status in its tooltip
+and accessible name. Clicking it opens the Workspace panel, where sync folder
+status is shown alongside its connect/reconnect/disconnect controls. The icon
+is a check or alert, so status is readable without distinguishing red from
+green. Selection, its order,
 filters and the export file name are session-only. Library snapshots are not
 persisted yet: no UI reads them and they duplicate preview data (see
 [todo.md](todo.md)).
@@ -582,43 +582,36 @@ Tip: a reload restores your library. To start clean, clear site data for the
 origin, or open the page with `?fresh=1`, which disables both loading and
 saving. Browser tests use that flag so each run starts empty.
 
-### Backup and sharing
+### Sync and backup
 
 IndexedDB survives reloads, but not a cleared browser profile, a different
-browser, or a new machine. Three local-file options cover that; none adds a
+browser, or a new machine. Two local-file options cover that; none adds a
 network call:
 
-- **Workspace bundle** — the Workspace panel downloads one `.zip` containing
-  `manifest.json`, `workspace.json` and the original `decks/*.pptx`. Importing
-  it adds the bundle’s libraries as new libraries (nothing is replaced), with
-  fresh ids and remapped deck pointers and keep-separate slide references. Keep
-  the file in SharePoint/OneDrive, email it, or archive it.
-- **Auto-backup** — on a desktop Chromium browser (Chrome, Edge or Brave),
-  choose a new or dedicated file; it is overwritten after every change. Point
-  it at a folder synced by OneDrive and SharePoint keeps the copy: the page
-  writes locally, the sync client does the upload. The panel shows **On**,
-  **Saving…**, **Needs permission** or **Write failed**, with **Reconnect** and
-  **Choose new file…** recovery. Firefox and Safari fall back to manual
-  downloads.
-- **Sync folder** — on a desktop Chromium browser, choose a folder inside
-  OneDrive, Google Drive or Dropbox. Tessera writes small immutable layer files
-  and content-addressed deck blobs under `tessera-sync/workspaces/<id>/` and
-  polls only unseen files while the page is visible and on focus/visibility,
-  merging changes into open windows without a reload. Concurrent offline edits
+- **Sync folder (primary live sharing)** — on a desktop Chromium browser (Chrome,
+  Edge or Brave), choose a folder inside OneDrive, SharePoint, Google Drive or
+  Dropbox. Tessera writes small immutable layer files and content-addressed deck
+  blobs under `tessera-sync/workspaces/<id>/` and polls only unseen files while
+  the page is visible and on focus/visibility, merging changes into open windows
+  and other people’s open windows without a reload. Concurrent offline edits
   converge by CRDT fold instead of conflict copies; the Workspace panel shows
   **Syncing…**, **Connected** with the last sync time, **Needs permission**
   after reload or browser restart, and **Sync error** with Reconnect/Disconnect.
-  Automatic backup remains a whole-file snapshot; use the sync folder for live
-  sharing.
+- **Workspace bundle** — the Workspace panel downloads one `.zip` containing
+  `manifest.json`, `workspace.json` and the original `decks/*.pptx`. It is the
+  manual archive, email, transfer or fallback option when live sync is
+  unavailable (including Firefox and Safari). Importing it adds the bundle’s
+  libraries as new libraries (nothing is replaced), with fresh ids and remapped
+  deck pointers and keep-separate slide references.
 
-The workspace zip is built in an inline worker, so exporting or backing up a
-large library does not block the UI thread.
+The workspace zip is built in an inline worker, so exporting a large library
+does not block the UI thread.
 
-Auto-backup and workspace bundles are whole-file snapshots: concurrent editors
-can overwrite each other (OneDrive usually leaves a conflict copy), so export or
-back up after a working session. The **Sync folder** option is the live,
-mergeable option; it still relies on the external cloud client for transport
-and never calls a provider API.
+Workspace bundles are whole-file snapshots: concurrent editors can overwrite
+each other (OneDrive usually leaves a conflict copy), so download or import
+after a working session. The **Sync folder** is the live, mergeable option; it
+relies on the external cloud client for transport and never calls a provider
+API.
 
 ### Library history is content-addressed
 

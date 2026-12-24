@@ -12,6 +12,15 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Consolidate workspace storage UX around the **Sync folder** as the primary
+  live/shared multi-person OneDrive/SharePoint/Google Drive/Dropbox option,
+  alongside the manual **Workspace bundle** .zip download/import for archive,
+  email, manual transfer and Safari/Firefox fallback. Remove the confusing
+  single-file **Auto-backup** UI/feature (a whole-file overwrite snapshot that
+  suggested live sharing), its state, file-handle persistence helpers,
+  header save-status states and storage-banner wording; the header button is
+  labelled **Workspace** and the storage banner points to **Workspace options**.
+  No network or CSP changes.
 - Wire the layered **sync folder** protocol end to end in the browser: a File
   System Access adapter over the strict
   `tessera-sync/workspaces/<id>/ops|snapshots|blobs` layout with create-only
@@ -222,8 +231,10 @@ top when cutting a release — do not edit a released section.
 - Expand Playwright verification across lightbox compare/split/return, ordered
   export, file/folder import and Undo, tag manager and suggestions, filters,
   duplicate merge/keep-separate, trash/changelog/revert/forward, assistant
-  warnings/coverage, workspace bundle round-trips, responsive overflow,
-  virtualized large library offloading/focus pinning and IndexedDB persistence.
+  warnings/coverage, workspace bundle round-trips, the Workspace panel’s sync
+  folder + workspace bundle presentation without auto-backup controls,
+  responsive overflow, virtualized large library offloading/focus pinning and
+  IndexedDB persistence.
 
 ## v0.1.4 — 2026-12-11
 

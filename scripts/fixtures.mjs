@@ -460,7 +460,7 @@ export async function openToolPanel(page, tool) {
 /** Imports the standard tagged library via the Workspace restore path. */
 export async function seedLibrary(page, options = {}) {
   const workspaceZip = await writeWorkspaceSeed(options);
-  await page.getByRole('button', { name: /Workspace and backup/ }).click();
+  await page.getByRole('button', { name: /^Workspace/ }).click();
   await page.waitForSelector('#workspace-title');
   await page.locator('#workspace-file').setInputFiles(workspaceZip);
   await page.locator('.toast__text').filter({ hasText: 'Imported' }).waitFor();

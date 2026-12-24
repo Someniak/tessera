@@ -32,8 +32,8 @@ export function StorageBanner({
         </p>
         <p className="storage-banner__text">
           {issue.kind === 'invalid'
-            ? 'The saved data is still in this browser, but its format was not recognised. Download it before starting fresh. Auto-backup is paused until this is resolved.'
-            : 'Work is kept in memory for this session only. Download a workspace to keep a copy, or use a normal browser profile instead of private mode.'}
+            ? 'The saved data is still in this browser, but its format was not recognised. Download it before starting fresh.'
+            : 'Work is kept in memory for this session only. Download a workspace bundle to keep a copy, or use a normal browser profile instead of private mode.'}
         </p>
       </div>
       <div className="storage-banner__actions">
@@ -48,7 +48,7 @@ export function StorageBanner({
           </button>
         ) : null}
         <button type="button" className="btn btn--ghost btn--sm" onClick={onOpenWorkspace}>
-          Backup options
+          Workspace options
         </button>
       </div>
     </div>

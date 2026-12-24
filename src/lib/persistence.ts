@@ -17,9 +17,9 @@ import {
  *   state/collection — the whole LibraryCollection
  *   decks            — StoredDeck rows, keyed by id
  *
- * The same `state` store holds the optional auto-backup file handle under
- * `backupHandle`. Library snapshots are deliberately not persisted: nothing in
- * the UI reads them yet and they duplicate preview image data. See todo.md.
+ * The same `state` store holds the optional sync folder handle and folded
+ * sync state cache. Library snapshots are deliberately not persisted: nothing
+ * in the UI reads them yet and they duplicate preview image data. See todo.md.
  */
 
 const DB_NAME = 'tessera';
@@ -27,7 +27,6 @@ const DB_VERSION = 1;
 const STATE_STORE = 'state';
 const DECK_STORE = 'decks';
 const COLLECTION_KEY = 'collection';
-const BACKUP_KEY = 'backupHandle';
 const SYNC_HANDLE_KEY = 'syncHandle';
 const SYNC_STATE_PREFIX = 'syncState:';
 const SYNC_STATE_VERSION = 1;
@@ -168,34 +167,6 @@ export async function clearPersistedCollection(): Promise<void> {
   await transactionDone(transaction);
 }
 
-export async function loadBackupHandle(): Promise<FileSystemFileHandle | null> {
-  const db = await openDatabase();
-  if (!db) return null;
-  try {
-    const transaction = db.transaction(STATE_STORE, 'readonly');
-    const value = await asPromise(transaction.objectStore(STATE_STORE).get(BACKUP_KEY));
-    return isFileHandle(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function saveBackupHandle(handle: FileSystemFileHandle): Promise<void> {
-  const db = await openDatabase();
-  if (!db) throw new Error('IndexedDB is unavailable');
-  const transaction = db.transaction(STATE_STORE, 'readwrite');
-  transaction.objectStore(STATE_STORE).put(handle, BACKUP_KEY);
-  await transactionDone(transaction);
-}
-
-export async function clearBackupHandle(): Promise<void> {
-  const db = await openDatabase();
-  if (!db) return;
-  const transaction = db.transaction(STATE_STORE, 'readwrite');
-  transaction.objectStore(STATE_STORE).delete(BACKUP_KEY);
-  await transactionDone(transaction);
-}
-
 export async function loadSyncHandle(): Promise<FileSystemDirectoryHandle | null> {
   const db = await openDatabase();
   if (!db) return null;
@@ -291,12 +262,3 @@ function isStoredCollection(value: unknown): value is StoredCollection {
   return candidate.version === SCHEMA_VERSION && isLibraryCollection(candidate.collection);
 }
 
-function isFileHandle(value: unknown): value is FileSystemFileHandle {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<FileSystemFileHandle>;
-  return (
-    candidate.kind === 'file' &&
-    typeof candidate.name === 'string' &&
-    typeof candidate.createWritable === 'function'
-  );
-}
