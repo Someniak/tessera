@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
-import { buildPptxBlob } from '../../lib/download.ts';
+import { buildDeck, buildPptxBlob } from '../../lib/download.ts';
 import { readPptx } from '../../lib/pptx/read.ts';
 import { buildPptxParts } from '../../lib/pptx/write.ts';
 import type { ExportSlide } from '../../lib/selection.ts';
@@ -97,7 +97,29 @@ describe('pptx round-trip', () => {
     const blob = await buildPptxBlob([]);
     await expect(readPptx(blob)).rejects.toThrow(/No slides found/);
   });
+
+  it('preserves BuiltDeck fields when falling back from a failed worker', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('Worker blocked');
+        }
+      },
+    );
+    const built = await buildDeck(SLIDES);
+
+    expect(built.lossless).toBe(false);
+    expect(built.mixedSizes).toBe(false);
+    expect(built.blob.type).toBe(
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    );
+    const zip = await JSZip.loadAsync(built.blob);
+    expect(Object.keys(zip.files)).toContain('ppt/slides/slide2.xml');
+  });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('readPptx ordering', () => {
   it('follows presentation.xml order rather than file names', async () => {

@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildPptxParts } from '../../lib/pptx/write.ts';
 import {
   NON_PRESENTATION_MESSAGE,
@@ -82,7 +82,35 @@ describe('parsePresentationFiles', () => {
     expect(result.failures[1]?.fileName).toBe('broken.pptx');
     expect(result.failures[2]?.message).toMatch(/No slides found/);
   });
+
+  it('falls back to main-thread parsing when workers fail', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('Worker blocked');
+        }
+      },
+    );
+    const first = await deck([{ title: 'First', body: ['one'] }]);
+    const second = await deck([{ title: 'Second', body: ['two'] }]);
+    const result = await parsePresentationFiles([
+      file('first.pptx', first),
+      file('broken.pptx', new ArrayBuffer(4)),
+      file('second.pptm', second),
+    ]);
+
+    expect(result.requests.map((r) => r.fileName)).toEqual(['first.pptx', 'second.pptm']);
+    expect(result.requests[0]?.slides.map((s) => s.title)).toEqual(['First']);
+    expect(result.requests[1]?.slides.map((s) => s.title)).toEqual(['Second']);
+    expect(result.requests[0]?.bytes).toBe(first);
+    expect(result.requests[1]?.bytes).toBe(second);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]?.fileName).toBe('broken.pptx');
+  });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('import summaries', () => {
   it('reports added slides, appended versions, files and skipped files', () => {

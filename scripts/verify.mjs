@@ -620,9 +620,18 @@ await page.locator('.card__meta').nth(0).click();
 await page.locator('.card__meta').nth(1).click();
 check('two selected', (await pressed()) === 2);
 await openExport();
+const exportWorkers = [];
+const onExportWorker = (worker) => exportWorkers.push(worker.url());
+page.on('worker', onExportWorker);
 const dl1P = page.waitForEvent('download');
 await page.locator('.btn--primary.btn--block').click();
 const dl1 = await dl1P;
+page.off('worker', onExportWorker);
+check(
+  'deck export runs in a worker',
+  exportWorkers.some((url) => url.startsWith('blob:')),
+  exportWorkers.join(','),
+);
 const twoPathOut = path.join(OUT, 'two.pptx');
 await dl1.saveAs(twoPathOut);
 const twoZip = await JSZip.loadAsync(fs.readFileSync(twoPathOut));
@@ -736,8 +745,17 @@ check(
 
 // ---------- import: multi-file batch summary and Undo ----------
 await fresh();
+const importWorkers = [];
+const onImportWorker = (worker) => importWorkers.push(worker.url());
+page.on('worker', onImportWorker);
 await page.locator('#import-file').setInputFiles([twoPath, allRevisedPath]);
 await page.waitForTimeout(900);
+page.off('worker', onImportWorker);
+check(
+  'import parsing runs in a worker',
+  importWorkers.some((url) => url.startsWith('blob:')),
+  importWorkers.join(','),
+);
 const batchSummary = await page.locator('.toast__text').innerText();
 check(
   'multi-file summary counts added slides and appended versions',

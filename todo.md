@@ -31,9 +31,11 @@ images ≈ 111 KB.
 - [x] Unmount off-screen thumbnails or virtualise the grid. `SlideThumb`
   unmounts preview/renderer layers outside the near window, and large libraries
   virtualise card rows.
-- [ ] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
+- [x] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
   a Web Worker so large decks do not block the UI thread. Workspace export
-  zips already run in an inline worker.
+  zips already run in an inline worker. Import batches parse in one inline
+  worker and export zipping (including lossless splicing) runs in another,
+  both with main-thread fallbacks and copied (not transferred) input bytes.
 - [ ] Downscale preview images to thumbnail size instead of storing
   full-resolution base64.
 - [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then

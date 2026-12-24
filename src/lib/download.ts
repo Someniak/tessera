@@ -1,40 +1,42 @@
-import JSZip from 'jszip';
-import { buildPptxParts } from './pptx/write.ts';
-import { buildLosslessDeck } from './pptx/splice.ts';
+import { getDeck } from './decks.ts';
+import {
+  assembleDeck,
+  type BuiltDeck,
+  type DeckBytes,
+} from './pptx/assemble.ts';
 import type { ExportSlide } from './selection.ts';
+import ExportWorker from './export-worker.ts?worker&inline';
+import { withWorkerFallback } from './worker-task.ts';
+import type { ExportWorkerRequest } from './export-worker.ts';
 
-const MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+export type { BuiltDeck };
 
-export interface BuiltDeck {
-  blob: Blob;
-  /** True when the selection mixed decks with different page sizes. */
-  mixedSizes: boolean;
-  /** True when the deck was spliced from original slide parts. */
-  lossless: boolean;
+/** Copies original package bytes referenced by the selection for the worker. */
+function deckBytesFor(slides: readonly ExportSlide[]): DeckBytes[] {
+  const ids = new Set<string>();
+  for (const slide of slides) {
+    const deckId = slide.source?.deckId;
+    if (deckId) ids.add(deckId);
+  }
+  const decks: DeckBytes[] = [];
+  for (const id of ids) {
+    const deck = getDeck(id);
+    if (deck) decks.push({ id, bytes: deck.bytes });
+  }
+  return decks;
 }
 
 /**
- * Serialises the OOXML parts into a real .pptx blob. Imported slides are
- * spliced from their original parts, so the exported deck keeps the source
- * slide exactly. Slides without a retained source fall back to generated OOXML.
+ * Serialises the OOXML parts into a real .pptx blob in an inline worker so
+ * large decks do not block the UI thread, with a main-thread fallback.
  */
 export async function buildDeck(slides: readonly ExportSlide[]): Promise<BuiltDeck> {
-  const zip = new JSZip();
-  const lossless = await buildLosslessDeck(slides);
-  const parts: Record<string, string | Uint8Array> = lossless?.parts ?? buildPptxParts(slides);
-  for (const [path, data] of Object.entries(parts)) {
-    zip.file(path, data);
-  }
-  const blob = await zip.generateAsync({
-    type: 'blob',
-    mimeType: MIME,
-    compression: 'DEFLATE',
-  });
-  return {
-    blob,
-    mixedSizes: lossless?.mixedSizes ?? false,
-    lossless: lossless !== null,
-  };
+  const decks = deckBytesFor(slides);
+  return withWorkerFallback<ExportWorkerRequest, BuiltDeck>(
+    ExportWorker,
+    { slides: [...slides], decks },
+    () => assembleDeck(slides, (deckId) => getDeck(deckId)?.bytes),
+  );
 }
 
 export async function buildPptxBlob(slides: readonly ExportSlide[]): Promise<Blob> {

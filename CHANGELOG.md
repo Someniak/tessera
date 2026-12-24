@@ -199,6 +199,13 @@ top when cutting a release — do not edit a released section.
 - Structurally share library and trash/changelog history snapshots, bound
   parsed presentation caching with an LRU, and prune unreferenced deck bytes,
   stored deck rows and parsed presentations.
+- Move `.pptx` import parsing (`readPptx`) and deck export zipping
+  (`buildDeck`, including lossless splicing) into inline Web Workers through a
+  shared request/fallback helper: multi-file imports parse in one worker while
+  preserving input order, file names, per-file failures and untouched original
+  bytes for persistence/export, and export workers keep `BuiltDeck` fields and
+  mixed-size lossless behaviour identical. Workers unavailable or failing fall
+  back to the same main-thread code path.
 
 ### Infrastructure
 
