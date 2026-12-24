@@ -21,6 +21,24 @@ top when cutting a release — do not edit a released section.
   shared import matching/equivalence pipeline without mutating the library or
   consuming slide IDs, and cancellation leaves no deck bytes or changelog entry.
 
+- Add per-slide include/exclude checkboxes to **Import review** and click-to-
+  enlarge comparison previews; the confirm action reflects only included
+  slides while preserving original deck indexing/context for the imported
+  subset.
+- Add bulk selection actions beside bulk tagging: **Classify** edits role and
+  content-type overrides for all selected slides (Keep / Auto / explicit
+  values), and **Trash** moves the whole selection to Trash as one undoable
+  changelog action. Both persist and sync through the shared override/delete
+  ops.
+- Parse PowerPoint speaker notes (`notesSlide`) onto each imported version,
+  include them in full-text search with weighted indexing, and display them
+  read-only in the card **Details** popover and the slide lightbox.
+- Add version pins and short annotations in the lightbox version strip and
+  toolbar: pinned versions show a star on version chips and cards, notes appear
+  in tooltips/details, and edits are recorded in the Changelog. Pin/note
+  metadata syncs via a `slide.version.annotate` CRDT op without creating or
+  mutating version content.
+
 ### Fixes
 
 - Render **Import review** previews from the real slide package (stored deck

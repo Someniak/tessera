@@ -175,7 +175,10 @@ style query.
 
 **Version compare** — the slide lightbox (opened by clicking a slide picture)
 shows the all-versions strip, a **Decks** history row with per-deck version
-counts (active deck highlighted, clickable to jump), and a **Compare versions** mode
+counts (active deck highlighted, clickable to jump), and a **Compare versions** mode.
+Each version can be starred/pinned and given a short annotation note in the
+lightbox; pinned versions carry a star in the strip and cards, notes show in
+tooltips and card details, and both sync through the shared annotate op.
 with before/after panes, base/compare selectors and a toggleable change
 highlight. When both versions carry captured preview geometry, matched shapes
 are diffed into normalized highlight boxes (added, changed, moved, removed);
@@ -355,7 +358,9 @@ real slide package, matching the library thumbnails), lists tags that will be
 added, and reports skipped files. Confirm to import or cancel to leave the
 library untouched; **Skip unchanged slides** is on by default so unchanged
 matches stay completely untouched (including explicit version pointers), and
-can be unchecked to include them. Each batch is parsed in an inline Web Worker
+can be unchecked to include them. Every slide has an include checkbox for
+per-slide selection, and clicking any preview opens a larger comparison
+lightbox. Each batch is parsed in an inline Web Worker
 (one worker for all valid files, preserving input order and isolating per-file
 failures), with a main-thread fallback when Workers are unavailable or fail;
 original bytes are copied for the worker and kept intact for persistence/export.
@@ -401,6 +406,10 @@ sections reuse one tag, re-importing does not duplicate tags or links, and
 rejected auto tags stay dismissed across re-imports. Manual tags always win and
 are never replaced; auto-tagged chips are visibly distinguished on cards. Old
 libraries without provenance treat their existing tags as manual.
+
+Speaker notes from PowerPoint `notesSlide` parts are stored on each imported
+version, indexed by the full-text search alongside titles, bodies and tags, and
+shown read-only in the card **Details** popover and the slide lightbox.
 
 **Slide structure** — every imported version gets deterministic offline
 classification with a confidence and the evidence signals that fired. Roles are
@@ -454,8 +463,11 @@ slides needing review** action runs vocabulary/similarity plus the topic pass
 on slides with no applied tags, records a changelog action and offers Undo; it only
 applies existing matching tags and stores everything else as suggestions. Bulk
 tag actions work on the current selection and on any group header (including
-**Needs review**). All tag vocabulary and slide provenance changes persist
-locally and round-trip through workspace bundles.
+**Needs review**); the same selection toolbar also offers **Classify** (bulk
+role/content-type overrides with Keep/Auto options) and **Trash** (move all
+selected slides to Trash in one undoable changelog action). All tag vocabulary,
+classification and slide provenance changes persist locally and round-trip
+through workspace bundles.
 
 One toast summarizes the batch (files, slides added, versions appended, skipped
 files) and offers **Undo**, which restores the exact pre-import collection

@@ -55,6 +55,9 @@ export interface VersionValue {
   sourceContext?: SlideSourceContext | undefined;
   contentHash?: string | undefined;
   sourceBlobHash?: string | undefined;
+  notes?: string[] | undefined;
+  pinned?: boolean | undefined;
+  note?: string | undefined;
 }
 
 export interface TagLinkValue {

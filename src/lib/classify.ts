@@ -960,3 +960,24 @@ export function setClassificationOverrideInLibrary(
     updatedAt: now.toISOString(),
   };
 }
+
+/** Applies one manual override update to several slides in a single action. */
+export function setClassificationOverridesInLibrary(
+  repository: SlideRepository,
+  slideIds: readonly string[],
+  update: ClassificationOverrideUpdate,
+  now: Date = new Date(),
+): SlideRepository {
+  const ids = new Set(slideIds.map((id) => id.trim()).filter((id) => id !== ''));
+  if (ids.size === 0) return repository;
+  let changed = false;
+  const slides = repository.slides.map((slide) => {
+    if (!ids.has(slide.id)) return slide;
+    const next = applyClassificationOverride(slide, update);
+    if (next === slide) return slide;
+    changed = true;
+    return next;
+  });
+  if (!changed) return repository;
+  return { ...repository, slides, updatedAt: now.toISOString() };
+}

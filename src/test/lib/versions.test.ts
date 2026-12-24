@@ -8,6 +8,7 @@ import {
   nextVersionNumber,
   restoreVersion,
   returnSplitVersion,
+  setVersionAnnotation,
   splitReturnInfo,
   splitVersionToNewSlide,
 } from '../../lib/versions.ts';
@@ -128,6 +129,49 @@ describe('restoreVersion', () => {
     expect(restored.sourceContext).toEqual({ deckName: 'deck.pptx', index: 2, total: 3 });
     expect(restored.classification?.role.value).toBe('content');
     expect(after.versions).toHaveLength(3);
+  });
+});
+
+describe('setVersionAnnotation', () => {
+  it('pins and annotates a version without changing content or version count', () => {
+    const repo = sampleRepository();
+    const pinned = setVersionAnnotation(
+      repo,
+      'slide-3',
+      2,
+      { pinned: true, note: '  Client   feedback  ' },
+      NOW,
+    );
+    const slide = pinned.slides.find((entry) => entry.id === 'slide-3')!;
+    expect(slide.versions).toHaveLength(3);
+    expect(slide.versions[1]).toMatchObject({
+      version: 2,
+      pinned: true,
+      note: 'Client feedback',
+    });
+    expect(slide.versions[0]?.pinned).toBeUndefined();
+    expect(slide.versions[2]?.note).toBeUndefined();
+    expect(pinned.updatedAt).toBe(NOW.toISOString());
+    expect(JSON.stringify(repo)).not.toContain('Client feedback');
+
+    const cleared = setVersionAnnotation(
+      pinned,
+      'slide-3',
+      2,
+      { pinned: false, note: null },
+      NOW,
+    );
+    const clearedSlide = cleared.slides.find((entry) => entry.id === 'slide-3')!;
+    expect(clearedSlide.versions[1]?.pinned).toBeUndefined();
+    expect(clearedSlide.versions[1]?.note).toBeUndefined();
+    expect(clearedSlide.versions[1]?.body).toEqual(slide.versions[1]?.body);
+  });
+
+  it('is a no-op for unchanged or unknown annotations', () => {
+    const repo = sampleRepository();
+    expect(setVersionAnnotation(repo, 'slide-3', 2, { pinned: false })).toBe(repo);
+    expect(setVersionAnnotation(repo, 'missing', 2, { pinned: true })).toBe(repo);
+    expect(setVersionAnnotation(repo, 'slide-3', 99, { note: 'x' })).toBe(repo);
   });
 });
 

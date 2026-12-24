@@ -498,6 +498,90 @@ describe('fileImportedBatch', () => {
     });
     expect(result.repository).toBe(repo);
   });
+
+  it('imports only included slide indexes while preserving original deck context', () => {
+    const repo = sampleRepository();
+    const result = fileImportedBatch(repo, [
+      {
+        fileName: 'subset.pptx',
+        slides: [
+          { title: 'Skipped one', body: ['Skip'] },
+          { title: 'Kept two', body: ['Keep'] },
+          { title: 'Kept three', body: ['Keep too'] },
+        ],
+        includedSlideIndexes: [1, 2],
+      },
+    ]);
+    expect(result.summary).toEqual({
+      filesImported: 1,
+      slidesAdded: 2,
+      versionsAppended: 0,
+    });
+    const added = result.repository.slides.slice(-2);
+    expect(added.map((slide) => slide.versions[0]?.title)).toEqual([
+      'Kept two',
+      'Kept three',
+    ]);
+    expect(added[0]?.versions[0]?.sourceContext?.index).toBe(1);
+    expect(added[0]?.versions[0]?.sourceContext?.total).toBe(3);
+    expect(result.repository.slides.some((slide) => slide.versions[0]?.title === 'Skipped one')).toBe(false);
+  });
+
+  it('keeps speaker notes on versions and treats changed notes as changed content', () => {
+    const preview = {
+      width: 1000,
+      height: 500,
+      background: '#ffffff',
+      shapes: [],
+    };
+    const first = fileImportedSlides(sampleRepository(), {
+      fileName: 'notes-a.pptx',
+      slides: [
+        {
+          title: 'Notes deck',
+          body: ['Point'],
+          preview,
+          contentHash: 'notes-hash-a',
+          notes: ['Talk about the roadmap'],
+        },
+      ],
+    });
+    const created = first.slides.at(-1)!;
+    expect(created.versions[0]?.notes).toEqual(['Talk about the roadmap']);
+
+    const equivalent = fileImportedSlides(first, {
+      fileName: 'notes-b.pptx',
+      slides: [
+        {
+          title: 'Notes deck',
+          body: ['Point'],
+          preview,
+          contentHash: 'notes-hash-b',
+          notes: ['Talk about the roadmap'],
+        },
+      ],
+    });
+    expect(equivalent.slides.find((slide) => slide.id === created.id)!.versions).toHaveLength(1);
+
+    const changed = fileImportedSlides(first, {
+      fileName: 'notes-c.pptx',
+      slides: [
+        {
+          title: 'Notes deck',
+          body: ['Point'],
+          preview,
+          contentHash: 'notes-hash-c',
+          notes: ['Talk about the roadmap', 'New closing cue'],
+        },
+      ],
+    });
+    const versions = changed.slides.find((slide) => slide.id === created.id)!.versions;
+    expect(versions).toHaveLength(2);
+    expect(versions[1]?.notes).toEqual([
+      'Talk about the roadmap',
+      'New closing cue',
+    ]);
+  });
 });
 
 describe('applyImportBatch', () => {

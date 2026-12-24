@@ -4,6 +4,7 @@ import { parseColorMap, parseSlidePreview, parseThemeColors } from './preview.ts
 import { encodePreviewImage } from './preview-image.ts';
 import { chartTypesFromXml, collectSlideCues } from './cues.ts';
 import { hashContentBytes } from '../hash.ts';
+import { normalizeSpeakerNotes } from '../versionMeta.ts';
 
 const SLIDE_PATH = /^ppt\/slides\/slide(\d+)\.xml$/;
 const DEFAULT_SLIDE_SIZE = { cx: 12192000, cy: 6858000 };
@@ -412,6 +413,42 @@ async function slideZipFingerprint(
   return hashContentBytes(digests.sort().join('|'));
 }
 
+/** Extracts speaker-notes lines from a PowerPoint notesSlide part. */
+export function parseNotesXml(xml: string): string[] {
+  const shapes = xml.match(/<p:sp\b[\s\S]*?<\/p:sp>/g) ?? [];
+  const lines: string[] = [];
+  for (const shape of shapes) {
+    const ph = /<(?:[A-Za-z_][\w.-]*:)?ph\b([^>]*?)\/?>/.exec(shape)?.[1] ?? '';
+    const type = (parseAttributes(ph).get('type') ?? '').trim().toLowerCase();
+    if (
+      type === 'sldimg' ||
+      type === 'sldnum' ||
+      type === 'hdr' ||
+      type === 'ftr' ||
+      type === 'dt'
+    ) {
+      continue;
+    }
+    lines.push(...paragraphsOf(shape));
+  }
+  return normalizeSpeakerNotes(lines) ?? [];
+}
+
+async function slideNotes(
+  zip: JSZip,
+  relationships: readonly SlideRelationship[],
+): Promise<string[] | undefined> {
+  const rel = relationships.find(
+    (entry) =>
+      /\/notesSlide$/i.test(entry.type) || /(?:^|\/)notesSlides\//i.test(entry.path),
+  );
+  if (!rel) return undefined;
+  const part = zip.file(rel.path);
+  if (!part) return undefined;
+  const notes = parseNotesXml(await part.async('string'));
+  return notes.length > 0 ? notes : undefined;
+}
+
 export async function readPptx(file: Blob | ArrayBuffer): Promise<ImportedSlide[]> {
   const zip = await JSZip.loadAsync(file);
 
@@ -443,6 +480,7 @@ export async function readPptx(file: Blob | ArrayBuffer): Promise<ImportedSlide[
     });
     const layout = await slideLayoutInfo(zip, relationships);
     const chartTypes = await slideChartTypes(zip, relationships);
+    const notes = await slideNotes(zip, relationships);
     const contentHash = await slideZipFingerprint(zip, path, partCache);
     const cues = collectSlideCues(xml, preview, {
       ...layout,
@@ -458,6 +496,7 @@ export async function readPptx(file: Blob | ArrayBuffer): Promise<ImportedSlide[
       preview,
       cues,
       contentHash,
+      ...(notes ? { notes } : {}),
       ...(section ? { section } : {}),
     });
   }

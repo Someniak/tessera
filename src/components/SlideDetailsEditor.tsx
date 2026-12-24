@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Slide, SlideContentType, SlideRole } from '../lib/types.ts';
+import { resolveCurrentVersion } from '../lib/selection.ts';
+import { normalizeVersionNote } from '../lib/versionMeta.ts';
 import {
   CONTENT_TYPE_LABELS,
   ROLE_LABELS,
@@ -84,6 +86,9 @@ export function SlideDetailsEditor({
   const overrides = normalizeClassificationOverrides(slide.classificationOverrides);
   const roleValue = overrides?.role ?? 'auto';
   const contentTypeValue = overrides?.contentType ?? 'auto';
+  const version = resolveCurrentVersion(slide);
+  const notes = version?.notes ?? [];
+  const versionNote = normalizeVersionNote(version?.note);
 
   const setRole = (value: string) => {
     onSetClassification(slide.id, {
@@ -177,6 +182,31 @@ export function SlideDetailsEditor({
               {summaryText('Content', contentTypeInfo, CONTENT_TYPE_LABELS)}
             </p>
           </div>
+
+          {versionNote || version?.pinned ? (
+            <div className="details-editor__notes" data-section="version-annotation">
+              <span className="details-editor__label">
+                Version {version?.version}
+                {version?.pinned ? ' · pinned' : ''}
+              </span>
+              {versionNote ? (
+                <p className="details-editor__note-text">{versionNote}</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {notes.length > 0 ? (
+            <div className="details-editor__notes" data-section="speaker-notes">
+              <span className="details-editor__label">Speaker notes</span>
+              <div className="details-editor__note-lines">
+                {notes.map((line, index) => (
+                  <p className="details-editor__note-text" key={index}>
+                    {line}
+                  </p>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <p className="details-editor__hint">
             Auto uses the latest version's offline classification. Manual overrides stay

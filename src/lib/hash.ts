@@ -18,6 +18,7 @@ import {
 } from './classify.ts';
 import { normalizeSourceContext } from './source.ts';
 import { normalizeDuplicateExclusions } from './duplicates.ts';
+import { normalizeSpeakerNotes } from './versionMeta.ts';
 
 /**
  * Content-addressed fingerprinting for library states, in the spirit of a git
@@ -69,6 +70,9 @@ function serialise(
             version: version.version,
             title: version.title,
             body: [...version.body],
+            ...(version.notes ? { notes: [...version.notes] } : {}),
+            ...(version.pinned ? { pinned: true } : {}),
+            ...(version.note ? { note: version.note } : {}),
             ...(classification ? { classification } : {}),
             ...(sourceContext ? { sourceContext } : {}),
           };
@@ -138,13 +142,14 @@ function stableSerialize(value: unknown): string {
 }
 
 function parsedContentSignature(
-  version: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification'>,
+  version: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification' | 'notes'>,
 ): string {
   return stableSerialize({
     title: version.title,
     body: [...version.body],
     preview: version.preview ?? null,
     classification: version.classification ?? null,
+    notes: version.notes ?? null,
   });
 }
 
@@ -273,7 +278,7 @@ function parsedContentHash(
  * versions fall back to parsed title/body/preview/classification.
  */
 export function versionContentHash(
-  version: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification'> & {
+  version: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification' | 'notes'> & {
     contentHash?: string | undefined;
   },
 ): string {
@@ -285,17 +290,21 @@ export function versionContentHash(
  * when both exist; otherwise compares parsed content for legacy versions.
  */
 export function versionsHaveEquivalentContent(
-  a: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification'> & {
+  a: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification' | 'notes'> & {
     contentHash?: string | undefined;
   },
-  b: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification'> & {
+  b: Pick<SlideVersion, 'title' | 'body' | 'preview' | 'classification' | 'notes'> & {
     contentHash?: string | undefined;
   },
 ): boolean {
+  const notesA = normalizeSpeakerNotes(a.notes);
+  const notesB = normalizeSpeakerNotes(b.notes);
   if (
     a.title !== b.title ||
     a.body.length !== b.body.length ||
-    a.body.some((line, index) => line !== b.body[index])
+    a.body.some((line, index) => line !== b.body[index]) ||
+    (notesA?.length ?? 0) !== (notesB?.length ?? 0) ||
+    (notesA ?? []).some((line, index) => line !== (notesB ?? [])[index])
   ) {
     return false;
   }

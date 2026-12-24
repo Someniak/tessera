@@ -38,6 +38,12 @@ export interface VersionInput {
   contentHash?: string | undefined;
   /** SHA-256 of the source deck's content-addressed blob, when available. */
   sourceBlobHash?: string | undefined;
+  /** Speaker notes captured from the source slide notes. */
+  notes?: string[] | undefined;
+  /** Star/pin this version as important. */
+  pinned?: boolean | undefined;
+  /** Short annotation note for this version. */
+  note?: string | undefined;
 }
 
 export interface SlideImportInput {
@@ -76,6 +82,15 @@ export interface OpPayloadMap {
     slideId: string;
     /** Canonical version content key, or null for the default latest version. */
     versionKey: string | null;
+  };
+  /** Sets/clears pin and annotation metadata on an existing version. */
+  'slide.version.annotate': {
+    libraryId: string;
+    slideId: string;
+    /** Canonical content key (annotations excluded) locating the version. */
+    versionKey: string;
+    pinned?: boolean | null | undefined;
+    note?: string | null | undefined;
   };
   'slide.splitMarkers.set': {
     libraryId: string;

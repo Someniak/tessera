@@ -21,6 +21,7 @@ import type {
   TagSuggestion,
   TagSignal,
 } from '../types.ts';
+import { normalizeSpeakerNotes, normalizeVersionNote } from '../versionMeta.ts';
 import { canonicalJson, cloneJson } from './canonical.ts';
 import { activityValueOf, sameActivityValue } from './activity.ts';
 import { mergeSyncedActivity } from '../trash.ts';
@@ -89,19 +90,35 @@ export function canonicalVersion(
   }
   if (version.contentHash !== undefined) out.contentHash = version.contentHash;
   if (sourceBlobHash !== undefined) out.sourceBlobHash = sourceBlobHash;
+  const notes = normalizeSpeakerNotes(version.notes);
+  if (notes) out.notes = notes;
+  if (version.pinned === true) out.pinned = true;
+  const note = normalizeVersionNote(version.note);
+  if (note) out.note = note;
   return out;
+}
+
+/** Canonical content identity excluding display-only version annotations. */
+export function canonicalVersionContent(
+  version: VersionLike,
+  deckHashes?: DeckHashMap,
+): VersionInput {
+  const { pinned: _pinned, note: _note, ...content } = canonicalVersion(
+    version,
+    deckHashes,
+  );
+  return content;
 }
 
 export function versionContentKey(
   version: VersionLike,
   deckHashes?: DeckHashMap,
 ): string {
-  return canonicalJson(canonicalVersion(version, deckHashes));
+  return canonicalJson(canonicalVersionContent(version, deckHashes));
 }
 
 function looseVersionKey(version: VersionLike): string {
-  const canonical = canonicalVersion(version);
-  const { source, sourceBlobHash: _blob, ...rest } = canonical;
+  const { source, sourceBlobHash: _blob, ...rest } = canonicalVersionContent(version);
   return canonicalJson({
     ...rest,
     ...(source ? { sourceIndex: source.index } : {}),
@@ -436,8 +453,25 @@ export function diffCollectionToOps(
         const key = localVersionKeys[index]!;
         const available = remainingStateVersions.get(key);
         if (available && available.length > 0) {
-          available.shift();
+          const matched = available.shift()!;
           if (available.length === 0) remainingStateVersions.delete(key);
+          const local = slide.versions[index]!;
+          const localPinned = local.pinned === true;
+          const statePinned = matched.version.pinned === true;
+          const localNote = normalizeVersionNote(local.note) ?? '';
+          const stateNote = normalizeVersionNote(matched.version.note) ?? '';
+          if (localPinned !== statePinned || localNote !== stateNote) {
+            ops.push({
+              kind: 'slide.version.annotate',
+              payload: {
+                libraryId: library.id,
+                slideId: slide.id,
+                versionKey: key,
+                pinned: localPinned,
+                note: localNote === '' ? null : localNote,
+              },
+            });
+          }
         } else {
           versionsToAppend.push(slide.versions[index]!);
         }

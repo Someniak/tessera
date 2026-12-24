@@ -33,8 +33,10 @@ import { resolveCurrentVersion } from './selection.ts';
 
 const CURRENT_TITLE_WEIGHT = 5;
 const CURRENT_BODY_WEIGHT = 1;
+const CURRENT_NOTES_WEIGHT = 0.8;
 const OLDER_TITLE_WEIGHT = 1;
 const OLDER_BODY_WEIGHT = 0.5;
+const OLDER_NOTES_WEIGHT = 0.4;
 const TAG_TITLE_WEIGHT = 3;
 const TAG_ALIAS_WEIGHT = 2;
 
@@ -101,6 +103,7 @@ interface IndexedTag {
 interface CachedVersionTokens {
   readonly title: readonly string[];
   readonly body: readonly (readonly string[])[];
+  readonly notes: readonly (readonly string[])[];
 }
 
 const versionTokenCache = new WeakMap<SlideVersion, CachedVersionTokens>();
@@ -111,6 +114,7 @@ function tokensOfVersion(version: SlideVersion): CachedVersionTokens {
     cached = {
       title: analyzeTokens(version.title),
       body: version.body.map((line) => analyzeTokens(line)),
+      notes: (version.notes ?? []).map((line) => analyzeTokens(line)),
     };
     versionTokenCache.set(version, cached);
   }
@@ -172,6 +176,16 @@ function buildFields(slide: Slide, tags: ReadonlyMap<string, IndexedTag>): Index
         isCurrent ? CURRENT_BODY_WEIGHT : OLDER_BODY_WEIGHT,
         isCurrent ? 3 : 1.5,
         tokens.body[lineIndex],
+      );
+    }
+    for (let lineIndex = 0; lineIndex < tokens.notes.length; lineIndex += 1) {
+      const line = version.notes?.[lineIndex] ?? '';
+      addField(
+        fields,
+        line,
+        isCurrent ? CURRENT_NOTES_WEIGHT : OLDER_NOTES_WEIGHT,
+        isCurrent ? 2 : 1.2,
+        tokens.notes[lineIndex],
       );
     }
   }

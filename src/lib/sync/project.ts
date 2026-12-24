@@ -19,6 +19,7 @@ import { normalizeAutoTagSettings } from '../autotag.ts';
 import { normalizeDuplicateExclusions } from '../duplicates.ts';
 import { normalizeSourceContext } from '../source.ts';
 import { normalizeTag, signalPriority } from '../tags.ts';
+import { normalizeSpeakerNotes, normalizeVersionNote } from '../versionMeta.ts';
 import { canonicalJson, cloneJson } from './canonical.ts';
 import { compareHlc, hlcWallIso, type Hlc } from './hlc.ts';
 import { sha256Text } from './sha256.ts';
@@ -100,6 +101,11 @@ function versionFromValue(
   if (sourceContext) result.sourceContext = sourceContext;
   if (value.contentHash !== undefined) result.contentHash = value.contentHash;
   if (value.sourceBlobHash !== undefined) result.sourceBlobHash = value.sourceBlobHash;
+  const notes = normalizeSpeakerNotes(value.notes);
+  if (notes) result.notes = notes;
+  if (value.pinned === true) result.pinned = true;
+  const note = normalizeVersionNote(value.note);
+  if (note) result.note = note;
   return result;
 }
 
