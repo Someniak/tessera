@@ -162,11 +162,20 @@ Multiple snapshots are merged with `joinSyncState` (CRDT join).
 | `library.create` | `libraryId`, `name` |
 | `library.rename` | `libraryId`, `name` (LWW) |
 | `library.delete` | `libraryId` (permanent tombstone) |
+| `library.historyCursor.set` | `libraryId`, `cursor` (number or null tip; LWW) |
 | `slides.import` | `libraryId`, `slides[]` with id, visual, imageLabel, classificationOverrides, tagIds/tagLinks, tagSuggestions, dismissedTagIds and initial version (title/body/updatedAt/preview/source/classification/sourceContext) |
 | `slide.delete` | `libraryId`, `slideId` (tombstone via LWW exists=false) |
 | `slide.restore` | `libraryId`, `slideId` (explicit Undo/Trash restore via LWW exists=true) |
 | `slide.version.append` | `libraryId`, `slideId`, version metadata (optional `contentHash`, `sourceBlobHash`) |
 | `slide.version.remove` | `libraryId`, `slideId`, `observedAddIds[]` (observed-remove version delete) |
+| `slide.currentVersion.set` | `libraryId`, `slideId`, `versionKey` (canonical version content key or null; LWW) |
+| `slide.splitMarkers.set` | `libraryId`, `slideId`, `splitFrom`, `movedOffTo` (version-keyed; LWW) |
+| `settings.classifier.set` | `settings` classifier boilerplate roles (LWW) |
+| `settings.autoTag.set` | `settings` section auto-tagging toggle + ignored names (LWW) |
+| `activity.append` | `libraryId`, `entry` lightweight Changelog metadata (LWW by entry id) |
+| `activity.remove` | `libraryId`, `entryId` (LWW null; used when local Undo removes an entry) |
+| `trash.upsert` | `libraryId`, full TrashEntry payload (LWW by entry id) |
+| `trash.remove` | `libraryId`, `entryId` (LWW null; restore/empty-trash) |
 | `slide.visual.set` | `libraryId`, `slideId`, `visual` (LWW) |
 | `slide.imageLabel.set` | `libraryId`, `slideId`, `imageLabel` (string or null, LWW) |
 | `slide.classification.override` | `libraryId`, `slideId`, optional `role`/`contentType` (value or null clear, per-field LWW) |
@@ -398,11 +407,14 @@ existing layer files.
   against the last folded state and emits the minimal set of version-1 ops:
   library create/rename/delete, tag create/rename/aliases/delete, slide imports
   (initial version plus appended versions), visual/image-label/classification
-  override sets, version append/remove with observed add ids, observed-remove
-  tag link/suggestion/dismissal operations, duplicate exclusions,
-  `slide.restore` for local Undo/Trash/split/merge restores, and `slides.merge`
-  tombstones for local merges (target metadata/version/tag ops carry the merged
-  payload additions). One mutation batch writes one small
+  override sets, version append/remove with observed add ids, explicit current
+  version and split-marker LWW sets, classification/auto-tag settings,
+  observed-remove tag link/suggestion/dismissal operations, duplicate
+  exclusions, lightweight activity append/remove ops for every Changelog
+  action, Trash upsert/remove ops and history-cursor updates, `slide.restore`
+  for local Undo/Trash/split/merge restores, and `slides.merge` tombstones for
+  local merges (target metadata/version/tag ops carry the merged payload
+  additions). One mutation batch writes one small
   immutable layer file via `SyncEmitter`/writeLayer. Applying remote state is
   guarded so it never feeds back into local ops.
 - **Blobs and deck bytes.** Local deck bytes are hashed with SHA-256, written
@@ -418,24 +430,27 @@ existing layer files.
   observes remote HLCs into the local clock, folds deterministically and merges
   projection into the live UI without reload. Local active-library selection is
   preserved when still valid.
-- **Local-only scope.** The sync model covers libraries, tags, slides, slide
-  versions and their full metadata/preview/classification/source context,
-  tag provenance/suggestions/dismissals, duplicate exclusions and library/tag
-  names/aliases. The following app data stays local-only and is preserved
-  during remote merges rather than lost: per-library Trash payloads, changelog
-  activity and history snapshots, the per-slide current-version pointer,
-  split/return `splitFrom`/`movedOffTo` markers, active library choice and
-  classifier settings, selection/UI state, and local workspace snapshots.
-  Local Undo/Trash restore of a synced slide delete, merge or split return
-  propagates via `slide.restore` (and target reversals for merge undo); version
+- **Local-only scope and shared changelog.** The sync model covers libraries,
+  tags, slides, slide versions and their full metadata/preview/classification/
+  source context, tag provenance/suggestions/dismissals, duplicate exclusions,
+  library/tag names/aliases, classifier and auto-tag settings, per-slide
+  default-version pointers, split/return markers, and Changelog activity
+  metadata (id, timestamp, kind, message and references), per-library Trash
+  payloads and the Revert/Forward cursor. Every local library action appends an
+  activity entry and diffs into `activity.append`; local Undo restoring a
+  previous collection emits `activity.remove`. Trash entries sync as LWW
+  upserts/removals and the history cursor as an LWW register, so other windows
+  see the same Trash, undo/redo badges and reverted content. History snapshots
+  (`activity[].history`, `historyBase`), active library choice, selection/UI
+  state and workspace snapshots stay local-only and are preserved during
+  remote merges; receiving clients attach their own local history snapshots to
+  newly arrived activity entries so revert/forward keeps working. Local
+  Undo/Trash restore of a synced slide delete, merge or split return propagates
+  via `slide.restore` (and target reversals for merge undo); version
   deletions/restores propagate through `slide.version.remove` and append ops.
-  Library deletion remains a permanent tombstone (the UI has no library Undo),
-  and current-version pointers/trash/changelog themselves stay local-only.
-  Remote content changes append local-only `sync` Changelog entries in the
-  receiving window (summarizing added/removed/updated slides and tags) without
-  emitting new sync ops; initial adoption of a remote library records an
-  informational entry. No automatic compaction/GC currently writes snapshots;
-  old layers are retained.
+  Library deletion remains a permanent tombstone (the UI has no library Undo).
+  No automatic compaction/GC currently writes snapshots; old layers are
+  retained.
 
 ## Architectural constraint
 

@@ -164,8 +164,8 @@ function collectBlobHashes(inputs: readonly SyncOpInput[]): string[] {
  * One profile's sync session over a directory. It reads/writes the layered
  * append-only protocol through SyncDirectory, tracks parsed layers with a
  * local seen index/cached CRDT state, emits diffs for local collection edits,
- * folds unseen remote layers and merges projection back into app collections
- * while preserving local-only fields (trash, changelog, snapshots, etc.).
+ * folds unseen remote layers and merges projection back into app collections,
+ * preserving local-only history snapshots, active library choice and UI state.
  */
 export class SyncClient {
   readonly directory: SyncDirectory;

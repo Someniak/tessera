@@ -639,16 +639,18 @@ choice stays local.
 The browser app wires this end to end through a File System Access adapter and
 sync client: local mutations emit minimal op layers, imports write deck blobs
 once, polling reads only unseen files tracked locally, and folded remote state
-merges into the live UI while preserving trash, changelog, history snapshots,
-the current-version pointer, split markers and classifier settings as local-only
-data. Undo/Trash restore of deleted slides, merge undo and split-return undo
-propagate through explicit `slide.restore` ops plus target reversals (including
-reconciling edits made before a delete); library deletion remains a permanent
-tombstone. Changes arriving from another window/device append a concise
-“Synced from another window or device” entry to the receiving library's local
-Changelog, which remains revertible/forwardable. Per-profile device identity, sequence
-and HLC state persist locally and are never synced. Safari/Firefox fall back
-clearly to workspace bundles. See
+merges into the live UI. Synced state covers libraries, tags, slides, versions,
+default-version pointers, split/return markers, settings, Trash payloads,
+Changelog action entries and the Revert/Forward cursor; every library action
+appends a changelog entry locally and syncs its metadata through the same
+op/fold pipeline, while each client keeps its own history snapshots for
+revert/forward. History snapshots, active library choice and transient UI state
+remain local-only. Undo/Trash restore of
+deleted slides, merge undo and split-return undo propagate through explicit
+`slide.restore` ops plus target reversals (including reconciling edits made
+before a delete); library deletion remains a permanent tombstone. Per-profile
+device identity, sequence and HLC state persist locally and are never synced.
+Safari/Firefox fall back clearly to workspace bundles. See
 [docs/sync-format.md](docs/sync-format.md) for the format, op mapping and sync
 scope.
 

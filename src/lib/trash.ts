@@ -1,5 +1,6 @@
 import type {
   ActivityEntry,
+  ActivityKind,
   DuplicatePair,
   HistoryState,
   Slide,
@@ -11,7 +12,9 @@ import type {
   TrashVersionEntry,
 } from './types.ts';
 import { createSlideId } from './import.ts';
+import { currentIdNamespace } from './ids.ts';
 import { normalizeDuplicateExclusions } from './duplicates.ts';
+import { compareActivityOrder } from './sync/activity.ts';
 import { resolveCurrentVersion } from './selection.ts';
 import { nextVersionNumber } from './versions.ts';
 import { normalizeSourceContext, sourceContextOf } from './source.ts';
@@ -25,9 +28,13 @@ function clone<T>(value: T): T {
 
 function nextId(prefix: string, now: Date, used: Set<string>): string {
   let candidate = '';
+  const namespace = currentIdNamespace();
   do {
     idCounter += 1;
-    candidate = `${prefix}-${now.getTime().toString(36)}-${idCounter}`;
+    const stamp = now.getTime().toString(36);
+    candidate = namespace
+      ? `${prefix}-${stamp}-${namespace}-${idCounter}`
+      : `${prefix}-${stamp}-${idCounter}`;
   } while (used.has(candidate));
   used.add(candidate);
   return candidate;
@@ -277,27 +284,17 @@ export function historyStatusOf(repository: SlideRepository): HistoryStatus {
 }
 
 /**
- * Records a remote sync batch in the local changelog. Existing local history is
- * preserved; a revertible entry is appended with a snapshot of the merged
- * content, while a newly adopted remote library gets an informational entry.
+ * Records one local user action in the changelog with a revertible history
+ * snapshot. `previous` keeps the pre-action base/cursor; `next` is the mutated
+ * repository.
  */
-export function recordSyncedChange(
-  previous: SlideRepository | undefined,
+export function recordLibraryAction(
+  previous: SlideRepository,
   next: SlideRepository,
   message: string,
+  kind: ActivityKind = 'change',
   now: Date = new Date(),
 ): SlideRepository {
-  const at = now.toISOString();
-  if (!previous) {
-    const usedActivity = idsOf(next).activity;
-    const entry: ActivityEntry = {
-      id: nextId('activity', now, usedActivity),
-      at,
-      kind: 'sync',
-      message,
-    };
-    return replaceActivity(next, appendActivity(next, entry));
-  }
   const prepared = prepareHistoryForAction(previous);
   const {
     activity: _oldActivity,
@@ -320,12 +317,95 @@ export function recordSyncedChange(
   const usedActivity = idsOf(working).activity;
   const entry: ActivityEntry = {
     id: nextId('activity', now, usedActivity),
-    at,
-    kind: 'sync',
+    at: now.toISOString(),
+    kind,
     message,
   };
   const result = replaceActivity(working, [...activityOf(working), entry]);
   return finishActionHistory(result, prepared);
+}
+
+/**
+ * Merges shared CRDT activity metadata into the local changelog while keeping
+ * local history snapshots and pending local-only entries. New remote entries
+ * receive local history snapshots so revert/forward keep working.
+ */
+export function mergeSyncedActivity(
+  previous: SlideRepository,
+  merged: SlideRepository,
+  remoteActivity: readonly ActivityEntry[],
+  syncedIds: ReadonlySet<string>,
+): SlideRepository {
+  const previousEntries = activityOf(previous);
+  const previousById = new Map(previousEntries.map((entry) => [entry.id, entry]));
+  const remoteEntries = [...remoteActivity]
+    .sort(compareActivityOrder)
+    .map((entry) => ({ ...entry }));
+  const remoteIds = new Set(remoteEntries.map((entry) => entry.id));
+  const localPending = previousEntries.filter(
+    (entry) => !remoteIds.has(entry.id) && !syncedIds.has(entry.id),
+  );
+  const entries: ActivityEntry[] = remoteEntries.map(
+    (entry) => previousById.get(entry.id) ?? entry,
+  );
+  entries.push(...localPending);
+
+  const newRemoteIndexes = entries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => !previousById.has(entry.id) && remoteIds.has(entry.id))
+    .map(({ index }) => index);
+
+  let historyBase = previous.historyBase;
+  let historyCursor = merged.historyCursor;
+  if (newRemoteIndexes.length > 0) {
+    const beforeSnapshot = contentSnapshot(previous);
+    const afterSnapshot = contentSnapshot(merged);
+    const firstIndex = newRemoteIndexes[0]!;
+    if (firstIndex === 0) {
+      if (historyBase === undefined) historyBase = beforeSnapshot;
+    } else {
+      const prior = entries[firstIndex - 1]!;
+      if (prior.history === undefined) {
+        entries[firstIndex - 1] = { ...prior, history: beforeSnapshot };
+      }
+    }
+    newRemoteIndexes.forEach((index, order) => {
+      const last = order === newRemoteIndexes.length - 1;
+      entries[index] = {
+        ...entries[index]!,
+        history: last ? afterSnapshot : beforeSnapshot,
+      };
+    });
+    historyCursor = undefined;
+  } else {
+    const idsChanged =
+      entries.length !== previousEntries.length ||
+      entries.some((entry, index) => entry.id !== previousEntries[index]?.id);
+    if (idsChanged) {
+      if (historyCursor !== undefined) {
+        const keptBeforeCursor = previousEntries
+          .slice(0, historyCursor)
+          .filter((entry) => remoteIds.has(entry.id) || !syncedIds.has(entry.id)).length;
+        historyCursor = keptBeforeCursor < entries.length ? keptBeforeCursor : undefined;
+      }
+      if (entries.length === 0) historyBase = undefined;
+    }
+  }
+
+  const {
+    activity: _oldActivity,
+    historyBase: _oldBase,
+    historyCursor: _oldCursor,
+    ...rest
+  } = merged;
+  return {
+    ...rest,
+    ...(entries.length > 0 ? { activity: entries } : {}),
+    ...(historyBase !== undefined ? { historyBase } : {}),
+    ...(historyCursor !== undefined && historyCursor < entries.length
+      ? { historyCursor }
+      : {}),
+  };
 }
 
 export interface HistoryNavigationOutcome {
