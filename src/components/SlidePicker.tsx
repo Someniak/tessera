@@ -53,6 +53,7 @@ import {
   coverageHints,
   moreLikeThis,
   selectionWarnings,
+  type SlideReviewSuggestions,
 } from '../lib/assistant.ts';
 import type { ToolId } from '../lib/toolbar.ts';
 import { SlideCard } from './SlideCard.tsx';
@@ -156,6 +157,8 @@ interface SlidePickerProps {
     label: string | undefined,
   ) => void;
   onDismissSuggestions: (slideIds: readonly string[], tagId: string) => void;
+  /** Library-wide pending tag suggestions for the Assistant review section. */
+  suggestionSlides: readonly SlideReviewSuggestions[];
   onSetClassification: (
     slideId: string,
     update: ClassificationOverrideUpdate,
@@ -199,6 +202,7 @@ export function SlidePicker({
   onCreateAndAddTag,
   onAcceptSuggestions,
   onDismissSuggestions,
+  suggestionSlides,
   onSetClassification,
   onDeleteSlide,
   onDeleteVersion,
@@ -1363,8 +1367,11 @@ export function SlidePicker({
                 candidates={likeCandidates}
                 warnings={warnings}
                 hints={hints}
+                suggestionSlides={suggestionSlides}
                 onAddToSelection={onAddToSelection}
                 onDeselectSlides={onDeselectSlides}
+                onAcceptSuggestions={onAcceptSuggestions}
+                onDismissSuggestions={onDismissSuggestions}
                 duplicateClusters={selectedDuplicateClusters}
                 totalDuplicateClusters={duplicateClusters.length}
                 slidesById={slidesById}
