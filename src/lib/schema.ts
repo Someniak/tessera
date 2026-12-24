@@ -4,7 +4,6 @@ import type {
   ActivityEntry,
   ActivityKind,
   HistoryState,
-  LibrarySnapshot,
   Slide,
   SlideRepository,
   SlideVersion,
@@ -300,6 +299,9 @@ function normalizeActivityEntry(value: unknown): ActivityEntry | undefined {
     ...(typeof raw.originDeviceId === 'string' && raw.originDeviceId.trim() !== ''
       ? { originDeviceId: raw.originDeviceId }
       : {}),
+    ...(typeof raw.originDeviceLabel === 'string' && raw.originDeviceLabel.trim() !== ''
+      ? { originDeviceLabel: raw.originDeviceLabel.trim() }
+      : {}),
     ...(typeof raw.slideId === 'string' ? { slideId: raw.slideId } : {}),
     ...(typeof raw.versionNumber === 'number' ? { versionNumber: raw.versionNumber } : {}),
     ...(typeof raw.trashEntryId === 'string' ? { trashEntryId: raw.trashEntryId } : {}),
@@ -340,18 +342,6 @@ export function normalizeSlideForStorage(slide: Slide): Slide {
     versions: normalizedVersions,
     ...(currentVersionNumber !== undefined ? { currentVersionNumber } : {}),
     ...(classificationOverrides ? { classificationOverrides } : {}),
-  };
-}
-
-function normalizeSnapshot(snapshot: LibrarySnapshot): LibrarySnapshot {
-  const slides = snapshot.slides.map((slide) => normalizeSlideForStorage(slide));
-  const validIds = new Set(slides.map((slide) => slide.id));
-  const exclusions = normalizeDuplicateExclusions(snapshot.duplicateExclusions, validIds);
-  const { duplicateExclusions: _raw, ...rest } = snapshot;
-  return {
-    ...rest,
-    slides,
-    ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
   };
 }
 
@@ -396,7 +386,9 @@ function normalizeLibrary(library: SlideRepository): SlideRepository {
     ...(historyCursor !== undefined && historyCursor < activity.length
       ? { historyCursor }
       : {}),
-    snapshots: library.snapshots.map(normalizeSnapshot),
+    // Library snapshots are legacy and never recorded or persisted now;
+    // activity history plus historyBase/cursor cover revert/forward.
+    snapshots: [],
   };
 }
 

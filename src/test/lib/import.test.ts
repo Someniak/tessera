@@ -11,6 +11,11 @@ import {
   normalizeTitle,
   type ImportRequest,
 } from '../../lib/import.ts';
+import {
+  forwardLibraryHistory,
+  recordLibraryAction,
+  revertLibraryHistory,
+} from '../../lib/trash.ts';
 
 const slides = [
   { title: 'New Topic', body: ['First point'] },
@@ -394,7 +399,7 @@ describe('fileImportedBatch', () => {
 });
 
 describe('applyImportBatch', () => {
-  it('records a snapshot and restores the exact previous collection for Undo', () => {
+  it('applies without appending snapshots and restores the exact previous collection for Undo', () => {
     const library = sampleRepository();
     const collection = { libraries: [library], activeId: library.id };
     const before = JSON.stringify(collection);
@@ -407,11 +412,46 @@ describe('applyImportBatch', () => {
       versionsAppended: 0,
     });
     const after = applied.collection.libraries[0]!;
-    expect(after.snapshots).toHaveLength(library.snapshots.length + 1);
-    expect(after.snapshots.at(-1)?.message).toContain('Import: extra.pptx');
+    expect(after.snapshots).toEqual([]);
     expect(after.slides).toHaveLength(library.slides.length + 2);
 
     // Undo restores the captured value exactly, including before snapshots.
     expect(JSON.stringify(applied.previous)).toBe(before);
+  });
+
+  it('keeps changelog activity history revertible while snapshots stay empty', () => {
+    const library = sampleRepository();
+    const collection = { libraries: [library], activeId: library.id };
+    const applied = applyImportBatch(collection, [request()]);
+    const after = applied.collection.libraries[0]!;
+    const withActivity = recordLibraryAction(
+      library,
+      after,
+      'Import: extra.pptx',
+      'import',
+      new Date('2026-06-01T10:00:00Z'),
+    );
+
+    expect(withActivity.snapshots).toEqual([]);
+    expect(withActivity.activity?.at(-1)).toMatchObject({
+      kind: 'import',
+      message: 'Import: extra.pptx',
+    });
+    expect(withActivity.historyBase?.slides).toHaveLength(library.slides.length);
+
+    const reverted = revertLibraryHistory(
+      withActivity,
+      new Date('2026-06-01T10:01:00Z'),
+    );
+    expect(reverted.changed).toBe(true);
+    expect(reverted.repository.slides).toHaveLength(library.slides.length);
+    expect(reverted.repository.snapshots).toEqual([]);
+    const forwarded = forwardLibraryHistory(
+      reverted.repository,
+      new Date('2026-06-01T10:02:00Z'),
+    );
+    expect(forwarded.changed).toBe(true);
+    expect(forwarded.repository.slides).toHaveLength(library.slides.length + 2);
+    expect(forwarded.repository.snapshots).toEqual([]);
   });
 });

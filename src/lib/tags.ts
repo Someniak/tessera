@@ -865,7 +865,7 @@ function sameTagList(a: readonly Tag[], b: readonly Tag[]): boolean {
 
 /**
  * Deletes a tag and purges every reference to it from all slides (links,
- * suggestions and dismissals) plus snapshot copies of the slides.
+ * suggestions and dismissals).
  */
 export function deleteTagFromLibrary(
   repository: SlideRepository,
@@ -883,24 +883,10 @@ export function deleteTagFromLibrary(
     return next;
   });
 
-  let snapshotsChanged = false;
-  const snapshots = repository.snapshots.map((snapshot) => {
-    let changed = false;
-    const nextSlides = snapshot.slides.map((slide) => {
-      const next = purgeTagFromSlide(slide, id);
-      if (next !== slide) changed = true;
-      return next;
-    });
-    if (!changed) return snapshot;
-    snapshotsChanged = true;
-    return { ...snapshot, slides: nextSlides };
-  });
-
   return {
     ...repository,
     tags,
     slides: slidesChanged ? slides : repository.slides,
-    snapshots: snapshotsChanged ? snapshots : repository.snapshots,
     updatedAt: now.toISOString(),
   };
 }

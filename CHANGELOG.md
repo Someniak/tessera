@@ -12,6 +12,25 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Add a compact **Sync now** action to the Workspace panel's Sync folder section
+  in connected, syncing and error states. It runs through the existing
+  serialized sync queue, flushes pending local edits (`syncLocal`) before
+  polling remote layers with a forced collection merge, updates the last-sync
+  time and error state, and preserves no-feedback-loop behavior without racing
+  polling.
+- Show a friendly per-profile device label (for example `Blue Fox 42`)
+  generated and stored in localStorage only, never used as identity, in the
+  Changelog **Upstream** badge tooltip. Activity entries now sync the label
+  alongside the stable `originDeviceId` so other windows see
+  `Created in another window or device (Blue Fox 42)`; legacy entries with
+  only an id fall back gracefully to a short id, and schema normalization,
+  workspace bundle round-trips, sync metadata validation and unit tests cover
+  the new field.
+- Extend the two-profile browser sync verification to assert that an explicit
+  default-version restore (import revised deck, restore an older version as
+  current) propagates to the other open profile, classifier and auto-tag
+  settings changes propagate live, **Sync now** updates the last-synced state,
+  and the **Upstream** badge tooltip shows the friendly device label.
 - Consolidate workspace storage UX around the **Sync folder** as the primary
   live/shared multi-person OneDrive/SharePoint/Google Drive/Dropbox option,
   alongside the manual **Workspace bundle** .zip download/import for archive,
@@ -199,15 +218,29 @@ top when cutting a release — do not edit a released section.
 - Structurally share library and trash/changelog history snapshots, bound
   parsed presentation caching with an LRU, and prune unreferenced deck bytes,
   stored deck rows and parsed presentations.
-- Move `.pptx` import parsing (`readPptx`) and deck export zipping
+ Move `.pptx` import parsing (`readPptx`) and deck export zipping
   (`buildDeck`, including lossless splicing) into inline Web Workers through a
   shared request/fallback helper: multi-file imports parse in one worker while
   preserving input order, file names, per-file failures and untouched original
   bytes for persistence/export, and export workers keep `BuiltDeck` fields and
   mixed-size lossless behaviour identical. Workers unavailable or failing fall
   back to the same main-thread code path.
-
-### Infrastructure
+- Downscale captured preview media before storing it as base64: preview image
+  shapes use a browser-safe `createImageBitmap`/`OffscreenCanvas` path with a
+  DOM canvas fallback to bound raster images to a 640px long edge (WebP with
+  JPEG/PNG fallback, aspect ratio preserved), skip already-small/vector/
+  unsupported images, and fall back verbatim when raster APIs are unavailable.
+  Pure header parsing handles PNG/JPEG/GIF/WebP/BMP dimensions without real
+  canvas in tests; original `.pptx` bytes stay untouched for lossless export
+  and thumbnails, while preview JSON, sync blobs/layers and stored collections
+  shrink.
+- Stop recording unused in-memory `library.snapshots` on app mutations and
+  imports; changelog `activity[].history` plus `historyBase`/`historyCursor`
+  already drive persisted/synced revert/forward. Legacy snapshot arrays stay
+  `[]` across load, workspace and sync normalization, dead snapshot copying is
+  removed, and `snapshot`/`recordSnapshot`/`restoreSnapshot` remain exported
+  only for compatibility/tests.
+## Infrastructure
 
 - Add the pure sync folder protocol core in `src/lib/sync/`: strict
   append-only `tessera-sync/workspaces/<id>/` layout with immutable op layers,

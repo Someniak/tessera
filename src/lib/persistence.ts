@@ -18,8 +18,8 @@ import {
  *   decks            — StoredDeck rows, keyed by id
  *
  * The same `state` store holds the optional sync folder handle and folded
- * sync state cache. Library snapshots are deliberately not persisted: nothing
- * in the UI reads them yet and they duplicate preview image data. See todo.md.
+ * sync state cache. Legacy library snapshots are never recorded and are
+ * stripped on save and load; changelog activity history covers revert/forward.
  */
 
 const DB_NAME = 'tessera';

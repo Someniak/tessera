@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
+import jpeg from 'jpeg-js';
 import { buildPptxParts } from '../src/lib/pptx/write.ts';
 import { buildWorkspaceZip } from '../src/lib/workspace-format.ts';
 
@@ -78,6 +79,45 @@ export async function writeDeck(name, titles, revised = false) {
   const file = path.join(TMP, `${name}.pptx`);
   fs.writeFileSync(file, await deckBuffer(titles, revised));
   return file;
+}
+
+/**
+ * Writes a one-slide deck with a large embedded JPEG. Used to check preview
+ * media downscaling and bounded persisted preview payloads in the browser.
+ */
+export async function writeImageDeck(name, { width = 1600, height = 900 } = {}) {
+  fs.mkdirSync(TMP, { recursive: true });
+  const pixels = Buffer.alloc(width * height * 4);
+  let seed = 0x12345678;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const offset = (y * width + x) * 4;
+      pixels[offset] = (Math.floor((x * 255) / width) + (seed & 15)) & 255;
+      pixels[offset + 1] = (Math.floor((y * 255) / height) + ((seed >>> 8) & 15)) & 255;
+      pixels[offset + 2] = (Math.floor(((x + y) * 255) / (width + height)) + ((seed >>> 16) & 15)) & 255;
+      pixels[offset + 3] = 255;
+    }
+  }
+  const encoded = jpeg.encode({ data: pixels, width, height }, 90).data;
+  const parts = buildPptxParts([{ title: 'Photo slide', body: ['Embedded photo'] }]);
+  parts['ppt/slides/_rels/slide1.xml.rels'] = (parts['ppt/slides/_rels/slide1.xml.rels'] ?? '').replace(
+    '</Relationships>',
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.jpg"/></Relationships>',
+  );
+  parts['ppt/slides/slide1.xml'] = (parts['ppt/slides/slide1.xml'] ?? '').replace(
+    '</p:spTree>',
+    `<p:pic><p:nvPicPr><p:cNvPr id="5" name="Photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
+      <p:blipFill><a:blip r:embed="rId2"/></p:blipFill>
+      <p:spPr><a:xfrm><a:off x="838200" y="914400"/><a:ext cx="10000000" cy="5625000"/></a:xfrm></p:spPr>
+    </p:pic></p:spTree>`,
+  );
+  const zip = new JSZip();
+  for (const [part, xml] of Object.entries(parts)) zip.file(part, xml);
+  zip.file('ppt/media/image1.jpg', encoded);
+  const file = path.join(TMP, `${name}.pptx`);
+  fs.writeFileSync(file, await zip.generateAsync({ type: 'nodebuffer' }));
+  return { file, imageBytes: encoded.length };
 }
 
 function escapeXml(value) {

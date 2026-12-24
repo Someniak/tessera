@@ -6,7 +6,6 @@ import type {
   Tag,
 } from './types.ts';
 import { generatedId, numericSuffix } from './ids.ts';
-import { recordSnapshot } from './history.ts';
 import { activeLibrary, updateActive, type LibraryCollection } from './libraries.ts';
 import {
   computeAutoTags,
@@ -409,23 +408,19 @@ export function fileImportedBatch(
 }
 
 /**
- * Applies an import batch to the active library, records the import snapshot,
- * and returns the exact previous collection for Undo.
+ * Applies an import batch to the active library and returns the exact previous
+ * collection for Undo. Callers record the revertible changelog action around
+ * the batch; unused in-memory library snapshots are no longer appended.
  */
 export function applyImportBatch(
   collection: LibraryCollection,
   requests: readonly ImportRequest[],
-  message?: string,
 ): ImportBatchApplication {
   const previous = collection;
   const result = fileImportedBatch(activeLibrary(collection), requests);
-  const label =
-    message ??
-    `Import: ${requests.map((request) => request.fileName).join(', ') || 'presentation'}`;
-  const repository = recordSnapshot(result.repository, label);
   return {
     previous,
-    collection: updateActive(collection, () => repository),
+    collection: updateActive(collection, () => result.repository),
     summary: result.summary,
   };
 }

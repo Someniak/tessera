@@ -240,7 +240,7 @@ deterministic id. Manual tags and dismissals always win, re-runs are idempotent,
 and suggestions from section, divider, vocabulary and similarity signals are
 preserved when topic suggestions merge in. The import auto-tag pass stays
 synchronous so `applyImportBatch` can return the exact previous collection for
-atomic Undo and one deterministic snapshot; to keep that path fast it reuses
+atomic Undo and one deterministic changelog action; to keep that path fast it reuses
 per-version weighted text counts, prepared vocabulary-name tokens and a
 precomputed TF-IDF similarity corpus, and only re-runs topic extraction when the
 slide versions actually change.
@@ -443,7 +443,7 @@ for create, rename, aliases and delete (purging slides, suggestions and
 dismissals), and **Suggestions** for the aggregated review inbox with slide
 counts, signal/score tooltips, Accept/Create and Dismiss. A **Suggest tags for
 slides needing review** action runs vocabulary/similarity plus the topic pass
-on slides with no applied tags, records a snapshot and offers Undo; it only
+on slides with no applied tags, records a changelog action and offers Undo; it only
 applies existing matching tags and stores everything else as suggestions. Bulk
 tag actions work on the current selection and on any group header (including
 **Needs review**). All tag vocabulary and slide provenance changes persist
@@ -464,7 +464,9 @@ Two different guarantees, stated plainly:
   package with [`@aiden0z/pptx-renderer`](https://github.com/aiden0z/pptx-renderer),
   a pure-JavaScript HTML/SVG renderer. It handles themes, masters, grouped
   shapes, images, tables, charts and SmartArt fallbacks, but text shaping and
-  exotic effects can differ from PowerPoint by a few pixels. The preview is an
+  exotic effects can differ from PowerPoint by a few pixels. Embedded preview
+media is downscaled (max 640px long edge) before storage while original deck
+bytes stay untouched for lossless export and thumbnails. The preview is an
   honest approximation; the export is the source of truth.
 
 No WebAssembly, no cloud service and no native helper are required. Symbol-font
@@ -497,7 +499,7 @@ src/
     export-worker.ts         off-main-thread deck zip worker
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
-    history.ts               hash-based snapshots and library restore
+    history.ts               content hashing and legacy snapshot helpers
     trash.ts                 soft delete, trash restore, empty trash, changelog
     hash.ts                  content fingerprint for a library state
     selection.ts             selection, tag toggling, deck composition
@@ -552,8 +554,8 @@ saved in an IndexedDB database named `tessera`:
 When a sync folder is connected, the chosen directory handle is stored in
 IndexedDB under `state/syncHandle` and the folded CRDT cache plus seen-file
 index are kept under `state/syncState:<workspaceId>`. The per-profile device id,
-sequence/HLC watermark and seen filenames live in localStorage only and are
-never written to the shared folder.
+friendly display label, sequence/HLC watermark and seen filenames live in
+localStorage only and are never written to the shared folder as identity.
 
 Derived thumbnail rasters live in a separate IndexedDB database,
 `tessera-thumbnails` (`thumbnails` store, keyed by cache key including raster
@@ -574,9 +576,10 @@ and accessible name. Clicking it opens the Workspace panel, where sync folder
 status is shown alongside its connect/reconnect/disconnect controls. The icon
 is a check or alert, so status is readable without distinguishing red from
 green. Selection, its order,
-filters and the export file name are session-only. Library snapshots are not
-persisted yet: no UI reads them and they duplicate preview data (see
-[todo.md](todo.md)).
+filters and the export file name are session-only. Library snapshots are no
+longer recorded or persisted: changelog activity history plus the history base/
+cursor drive revert/forward, and captured preview images are downscaled to a
+bounded size before storage (see [todo.md](todo.md)).
 
 If the stored record cannot be read, the app does **not** overwrite it. It
 shows a banner with **Download stored data** and **Start fresh**, and local
@@ -606,8 +609,10 @@ network call:
   the page is visible and on focus/visibility, merging changes into open windows
   and other people’s open windows without a reload. Concurrent offline edits
   converge by CRDT fold instead of conflict copies; the Workspace panel shows
-  **Syncing…**, **Connected** with the last sync time, **Needs permission**
-  after reload or browser restart, and **Sync error** with Reconnect/Disconnect.
+  **Syncing…**, **Connected** with the last sync time and a **Sync now** action
+  that flushes pending local edits and polls remote layers through the same
+  serialized queue, **Needs permission** after reload or browser restart, and
+  **Sync error** with Reconnect/Sync now/Disconnect.
 - **Workspace bundle** — the Workspace panel downloads one `.zip` containing
   `manifest.json`, `workspace.json` and the original `decks/*.pptx`. It is the
   manual archive, email, transfer or fallback option when live sync is
@@ -627,14 +632,22 @@ API.
 
 ### Library history is content-addressed
 
-There is no visible version counter on a library. Instead, every state is
-captured as a **snapshot** carrying a short content hash (like a git commit),
-computed from the slides, their ids, order, tags, tag provenance/suggestions
-and version bodies. Importing a
-deck, restoring a slide version, or restoring a snapshot records a new snapshot.
-Restoring a whole library rewinds the pool to an earlier snapshot and appends
-that restore as another snapshot, so history is append-only and undoable. Slide
-version numbers still drive the per-slide diff in the Versions view.
+There is no visible version counter on a library. Content hashes computed from
+the slides, their ids, order, tags, tag provenance/suggestions and version
+bodies identify states. Every mutating action (import, delete/restore, version
+restore, split/return, merge, tag or settings change) records a changelog entry
+whose `history` captures the resulting state, with `historyBase` and
+`historyCursor` covering the start of the log and reverted/forward positions;
+revert and forward step through those states and the cursor/activity metadata
+persist and sync. Slide version numbers still drive the per-slide diff in the
+Versions view.
+
+Captured preview media is downscaled before storage to at most 640px on its
+long edge (WebP preferred, JPEG/PNG fallback, aspect ratio preserved; small,
+vector, unsupported or no-canvas cases stay verbatim). The original `.pptx`
+bytes remain untouched for lossless export and thumbnails. Legacy in-memory
+`library.snapshots` are no longer recorded, stay `[]` for compatibility, and
+the snapshot helpers remain exported only for older callers and tests.
 
 
 ### Sync folder protocol
@@ -656,14 +669,18 @@ default-version pointers, split/return markers, settings, Trash payloads,
 Changelog action entries and the Revert/Forward cursor; every library action
 appends a changelog entry locally and syncs its metadata through the same
 op/fold pipeline, while each client keeps its own history snapshots for
-revert/forward. Entries carry their origin device id, and the Changelog marks
-entries received from another window/device with an **Upstream** badge.
+revert/forward. Entries carry their origin device id for matching plus a
+friendly per-profile label (for example `Blue Fox 42`) stored locally and
+copied into activity metadata; the Changelog marks entries received from
+another window/device with an **Upstream** badge whose tooltip shows the
+friendly label, falling back to the short device id for legacy entries.
 History snapshots, active library choice and transient UI state
 remain local-only. Undo/Trash restore of
 deleted slides, merge undo and split-return undo propagate through explicit
 `slide.restore` ops plus target reversals (including reconciling edits made
 before a delete); library deletion remains a permanent tombstone. Per-profile
-device identity, sequence and HLC state persist locally and are never synced.
+device identity, friendly display label, sequence and HLC state persist locally
+and are never synced as identity.
 Safari/Firefox fall back clearly to workspace bundles. See
 [docs/sync-format.md](docs/sync-format.md) for the format, op mapping and sync
 scope.

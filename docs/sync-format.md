@@ -398,9 +398,10 @@ existing layer files.
   handle is stored in IndexedDB; permission is queried on reload and re-requested
   through the Workspace panel (**Needs permission**). Browsers without the File
   System Access API show an **unsupported** fallback while manual workspace
-  bundles remain available. Device ids are per-profile localStorage values,
-  never synced; sequence, HLC watermark and seen filenames persist in
-  localStorage, and the folded CRDT cache persists in IndexedDB. Generated
+  bundles remain available. Device ids and friendly display labels are
+  per-profile localStorage values, never synced as identity; sequence, HLC
+  watermark and seen filenames persist in localStorage, and the folded CRDT
+  cache persists in IndexedDB. Generated
   library/slide/deck ids include the local device namespace so offline clients
   cannot mint colliding ids.
 - **Local mutation mapping.** `collection-sync.ts` diffs the live collection
@@ -430,12 +431,22 @@ existing layer files.
   observes remote HLCs into the local clock, folds deterministically and merges
   projection into the live UI without reload. Local active-library selection is
   preserved when still valid.
+- **Sync now and friendly labels.** The Workspace panel exposes **Sync now**
+  for connected/error/syncing states; it runs on the same serialized client
+  queue as polling, flushes pending local edits with `syncLocal` when needed,
+  polls with forced collection merge, and updates the last-sync/error state
+  without creating feedback loops. Each profile also stores a friendly display
+  label such as `Blue Fox 42` in localStorage (never used for identity);
+  Changelog activity entries carry it beside the stable `originDeviceId` so
+  remote window tooltips show a readable origin, while legacy entries without
+  a label fall back to a short id.
 - **Local-only scope and shared changelog.** The sync model covers libraries,
   tags, slides, slide versions and their full metadata/preview/classification/
   source context, tag provenance/suggestions/dismissals, duplicate exclusions,
   library/tag names/aliases, classifier and auto-tag settings, per-slide
   default-version pointers, split/return markers, and Changelog activity
-  metadata (id, timestamp, kind, message, origin device id and references),
+  metadata (id, timestamp, kind, message, origin device id, optional display
+  label and references),
   per-library Trash payloads and the Revert/Forward cursor. Every local library action appends an
   activity entry and diffs into `activity.append`; local Undo restoring a
   previous collection emits `activity.remove`. Trash entries sync as LWW

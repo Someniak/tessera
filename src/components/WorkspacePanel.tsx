@@ -37,6 +37,7 @@ interface WorkspacePanelProps {
   sync: SyncFolderInfo;
   onConnectSync: () => void;
   onReconnectSync: () => void;
+  onSyncNow: () => void;
   onDisconnectSync: () => void;
 }
 
@@ -53,6 +54,7 @@ export function WorkspacePanel({
   sync,
   onConnectSync,
   onReconnectSync,
+  onSyncNow,
   onDisconnectSync,
 }: WorkspacePanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -226,6 +228,16 @@ export function WorkspacePanel({
               {sync.state === 'needs-permission' || sync.state === 'error' ? (
                 <button type="button" className="btn btn--ghost btn--sm" onClick={onReconnectSync}>
                   Reconnect
+                </button>
+              ) : null}
+              {sync.state === 'syncing' || sync.state === 'ready' || sync.state === 'error' ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm workspace-panel__sync-now"
+                  disabled={sync.state === 'syncing' || disabled}
+                  onClick={onSyncNow}
+                >
+                  Sync now
                 </button>
               ) : null}
               <button type="button" className="btn btn--ghost btn--sm" onClick={onDisconnectSync}>

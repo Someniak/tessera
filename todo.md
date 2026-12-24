@@ -5,11 +5,11 @@
 - [x] Persist libraries and imported decks across reloads.
   - IndexedDB database `tessera`: `state/collection` holds the active
     `LibraryCollection`, `decks` holds the original `.pptx` bytes.
-  - Library snapshots are not persisted yet: no UI reads them and they
-    duplicate preview image data.
+  - Library snapshots are no longer recorded and stay `[]` for compatibility;
+    changelog activity history plus base/cursor cover revert/forward.
   - `?fresh=1` disables persistence so browser tests start empty.
-  - Follow-ups: multi-tab last-writer handling, and persist snapshots if a
-    library history UI returns.
+  - Follow-ups: multi-tab last-writer handling, and revisit library snapshots
+    only if a separate history UI returns.
 
 ## Potential performance work
 
@@ -22,8 +22,12 @@ images ≈ 111 KB.
   preview and base64 image, and no UI reads the snapshots. Snapshots now share
   immutable slide arrays structurally, and changelog/trash history snapshots do
   too.
-- [ ] Stop recording unused library snapshots, or gate them behind a history
-  UI. This also keeps the persisted collection small.
+- [x] Stop recording unused library snapshots, or gate them behind a history
+  UI. App mutations and imports no longer append `library.snapshots`;
+  changelog `activity[].history` plus `historyBase`/`historyCursor` drive
+  revert/forward, and loaded/workspace libraries keep `snapshots: []`. Legacy
+  `snapshot`/`recordSnapshot`/`restoreSnapshot` helpers remain exported for
+  compatibility and tests only.
 - [x] Evict parsed presentations from the `presentations` cache in
   `src/lib/render.ts` with an LRU, and drop decks that no slide references.
   Parsed decks use a 6-entry LRU; unreferenced deck bytes, IndexedDB rows and
@@ -33,10 +37,19 @@ images ≈ 111 KB.
   virtualise card rows.
 - [x] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
   a Web Worker so large decks do not block the UI thread. Workspace export
-  zips already run in an inline worker. Import batches parse in one inline
+ zips already run in an inline worker. Import batches parse in one inline
   worker and export zipping (including lossless splicing) runs in another,
   both with main-thread fallbacks and copied (not transferred) input bytes.
 - [ ] Downscale preview images to thumbnail size instead of storing
   full-resolution base64.
-- [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then
+  zips already run in an inline worker.
+- [x] Downscale preview images to thumbnail size instead of storing
+  full-resolution base64. Captured preview media is bounded to a 640px long
+  edge (WebP with JPEG/PNG fallback, preserving aspect ratio), with pure
+  header dimension parsing, browser-safe `createImageBitmap`/`OffscreenCanvas`
+  and DOM canvas fallbacks, and verbatim preservation for small, vector,
+  unrecognised or no-canvas contexts. Original `.pptx` bytes stay untouched
+  for lossless export and thumbnails; preview JSON, sync blobs/layers and
+  persisted collections shrink accordingly.
+[ ] Benchmark import and snapshot cost with a large, image-heavy deck, then
   re-measure after the changes above.

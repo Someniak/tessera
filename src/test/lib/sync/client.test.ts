@@ -23,6 +23,7 @@ import {
   revertLibraryHistory,
 } from '../../../lib/trash.ts';
 import { mergeSlidesInto } from '../../../lib/duplicates.ts';
+import { setIdNamespace, setSyncDeviceLabel } from '../../../lib/ids.ts';
 import {
   restoreVersion,
   returnSplitVersion,
@@ -960,6 +961,8 @@ describe('SyncClient two-client convergence', () => {
   });
 
   it('syncs changelog action entries and activity removal on local undo', async () => {
+    setIdNamespace('device-a');
+    setSyncDeviceLabel('Blue Fox 42');
     const directory = new InMemorySyncDirectory();
     const base = makeBaseCollection();
     const bridgeA = memoryDeckBridge();
@@ -991,6 +994,11 @@ describe('SyncClient two-client convergence', () => {
       bCollection.libraries[0]!.activity?.find((entry) => entry.message === 'Tag added: Planning')
         ?.kind,
     ).toBe('tag');
+    const bActionEntry = bCollection.libraries[0]!.activity?.find(
+      (entry) => entry.message === 'Tag added: Planning',
+    );
+    expect(bActionEntry?.originDeviceId).toBe('device-a');
+    expect(bActionEntry?.originDeviceLabel).toBe('Blue Fox 42');
     expect(bCollection.libraries[0]!.slides.find((slide) => slide.id === slideId)!.tagIds).toContain(
       'planning',
     );
@@ -1009,6 +1017,8 @@ describe('SyncClient two-client convergence', () => {
       bCollection.libraries[0]!.slides.find((slide) => slide.id === slideId)!.tagIds,
     ).not.toContain('planning');
     expect(a.getStateHash()).toBe(b.getStateHash());
+    setIdNamespace(undefined);
+    setSyncDeviceLabel(undefined);
   });
 
   it('syncs revert and forward history cursor with changelog content', async () => {
