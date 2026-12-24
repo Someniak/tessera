@@ -91,6 +91,8 @@ function versionFromValue(
   }
   if (classification) result.classification = classification;
   if (sourceContext) result.sourceContext = sourceContext;
+  if (value.contentHash !== undefined) result.contentHash = value.contentHash;
+  if (value.sourceBlobHash !== undefined) result.sourceBlobHash = value.sourceBlobHash;
   return result;
 }
 

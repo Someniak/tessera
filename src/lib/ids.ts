@@ -5,6 +5,34 @@
  */
 export function numericSuffix(id: string, prefix: string): number {
   if (!id.startsWith(prefix)) return 0;
-  const value = Number(id.slice(prefix.length));
+  const rest = id.slice(prefix.length);
+  if (/^\d+$/.test(rest)) {
+    const direct = Number(rest);
+    return Number.isSafeInteger(direct) && direct > 0 ? direct : 0;
+  }
+  const tail = /^[A-Za-z0-9._-]+-(\d+)$/.exec(rest);
+  if (!tail) return 0;
+  const value = Number(tail[1]);
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+let idNamespace: string | undefined;
+
+/**
+ * Optional per-profile namespace for generated ids. The browser app sets this
+ * from its local-only sync device id so two devices editing the same synced
+ * workspace never mint the same library, slide or deck id offline. Tests and
+ * legacy data keep the original prefix-number shape when no namespace is set.
+ */
+export function setIdNamespace(namespace: string | undefined): void {
+  const trimmed = namespace?.trim();
+  idNamespace = trimmed ? trimmed.replace(/[^A-Za-z0-9._-]/g, '') : undefined;
+}
+
+export function currentIdNamespace(): string | undefined {
+  return idNamespace;
+}
+
+export function generatedId(prefix: string, counter: number): string {
+  return idNamespace ? `${prefix}-${idNamespace}-${counter}` : `${prefix}-${counter}`;
 }

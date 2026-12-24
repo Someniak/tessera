@@ -47,6 +47,8 @@ export interface VersionValue {
   source?: SlideSource | undefined;
   classification?: VersionClassification | undefined;
   sourceContext?: SlideSourceContext | undefined;
+  contentHash?: string | undefined;
+  sourceBlobHash?: string | undefined;
 }
 
 export interface TagLinkValue {

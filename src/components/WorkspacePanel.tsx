@@ -2,6 +2,22 @@ import { useRef, useState } from 'react';
 import type { BackupState } from '../lib/file-system.ts';
 import { FileStackIcon, ImportIcon } from './icons.tsx';
 
+export type SyncFolderState =
+  | 'unsupported'
+  | 'off'
+  | 'needs-permission'
+  | 'syncing'
+  | 'ready'
+  | 'error';
+
+export interface SyncFolderInfo {
+  state: SyncFolderState;
+  folderName: string | null;
+  workspaceId: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
 export interface WorkspaceLibrary {
   id: string;
   name: string;
@@ -28,6 +44,10 @@ interface WorkspacePanelProps {
   onSetupBackup: () => void;
   onReconnectBackup: () => void;
   onDisableBackup: () => void;
+  sync: SyncFolderInfo;
+  onConnectSync: () => void;
+  onReconnectSync: () => void;
+  onDisconnectSync: () => void;
 }
 
 export function WorkspacePanel({
@@ -49,6 +69,10 @@ export function WorkspacePanel({
   onSetupBackup,
   onReconnectBackup,
   onDisableBackup,
+  sync,
+  onConnectSync,
+  onReconnectSync,
+  onDisconnectSync,
 }: WorkspacePanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -153,6 +177,90 @@ export function WorkspacePanel({
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="workspace-panel__section" aria-labelledby="sync-folder-title">
+        <header className="workspace-panel__head">
+          <h3 className="workspace-panel__title" id="sync-folder-title">
+            Sync folder
+          </h3>
+          {sync.state === 'unsupported' ? null : (
+            <span className="workspace-panel__meta">local files only</span>
+          )}
+        </header>
+        {sync.state === 'unsupported' ? (
+          <p className="workspace-panel__text">
+            Live sync folders need a desktop Chromium browser (Chrome, Edge or Brave). Use
+            “Download workspace” and “Import workspace…” for manual sharing; the app itself stays
+            offline.
+          </p>
+        ) : sync.state === 'off' ? (
+          <>
+            <p className="workspace-panel__text">
+              Choose a folder inside OneDrive, Google Drive or Dropbox. Tessera reads and writes
+              small immutable files there and the cloud client copies them; the app never contacts
+              a server.
+            </p>
+            <button
+              type="button"
+              className="btn btn--ghost btn--block"
+              onClick={onConnectSync}
+              disabled={disabled}
+            >
+              <FileStackIcon size={16} />
+              <span className="btn__label">Choose sync folder…</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="workspace-panel__status" role="status" aria-live="polite" aria-atomic="true">
+              <span
+                className={`workspace-panel__dot workspace-panel__dot--${
+                  sync.state === 'syncing'
+                    ? 'saving'
+                    : sync.state === 'ready'
+                      ? 'ready'
+                      : sync.state === 'needs-permission'
+                        ? 'needs-permission'
+                        : 'error'
+                }`}
+                aria-hidden
+              />
+              <span>
+                {sync.state === 'syncing'
+                  ? 'Syncing…'
+                  : sync.state === 'ready'
+                    ? 'Connected'
+                    : sync.state === 'needs-permission'
+                      ? 'Needs permission'
+                      : 'Sync error'}
+                {sync.folderName ? ` — ${sync.folderName}` : ''}
+              </span>
+            </p>
+            <p className="workspace-panel__text">
+              {sync.state === 'syncing'
+                ? 'Opening the shared workspace and merging changes.'
+                : sync.state === 'needs-permission'
+                  ? 'Reconnect to allow Tessera to read and write the chosen folder.'
+                  : sync.state === 'error'
+                    ? sync.lastError ??
+                      'The folder may have moved, lost permission, or hit a read/write failure.'
+                    : sync.lastSyncAt
+                      ? `Last synced at ${new Date(sync.lastSyncAt).toLocaleTimeString()}.`
+                      : 'Watching the folder for changes.'}
+            </p>
+            <div className="workspace-panel__actions">
+              {sync.state === 'needs-permission' || sync.state === 'error' ? (
+                <button type="button" className="btn btn--ghost btn--sm" onClick={onReconnectSync}>
+                  Reconnect
+                </button>
+              ) : null}
+              <button type="button" className="btn btn--ghost btn--sm" onClick={onDisconnectSync}>
+                Disconnect
+              </button>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="workspace-panel__section">

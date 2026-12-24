@@ -11,3 +11,8 @@ export * from './blobs.ts';
 export * from './directory.ts';
 export * from './fold.ts';
 export * from './writer.ts';
+export * from './fsa-directory.ts';
+export * from './folder-workspace.ts';
+export * from './store.ts';
+export * from './collection-sync.ts';
+export * from './client.ts';

@@ -5,7 +5,7 @@
  * verbatim instead of rebuilding it. The store is in memory at runtime and is
  * hydrated from IndexedDB on load, so a reload keeps the originals.
  */
-import { numericSuffix } from './ids.ts';
+import { generatedId, numericSuffix } from './ids.ts';
 
 export interface StoredDeck {
   id: string;
@@ -20,7 +20,7 @@ let counter = 0;
 export function storeDeck(name: string, bytes: ArrayBuffer): StoredDeck {
   counter += 1;
   const deck: StoredDeck = {
-    id: `deck-${counter}`,
+    id: generatedId('deck', counter),
     name,
     bytes,
     importedAt: new Date().toISOString(),
@@ -57,6 +57,23 @@ export function adoptDecks(entries: readonly StoredDeck[]): void {
     decks.set(entry.id, entry);
     counter = Math.max(counter, numericSuffix(entry.id, 'deck-'));
   }
+}
+
+/**
+ * Stores or reuses a deck under a deterministic id (for sync blobs and other
+ * content-addressed sources). Existing identical entries are kept untouched.
+ */
+export function ensureDeckWithId(
+  id: string,
+  name: string,
+  bytes: ArrayBuffer,
+  importedAt: string = new Date().toISOString(),
+): { deck: StoredDeck; created: boolean } {
+  const existing = decks.get(id);
+  if (existing) return { deck: existing, created: false };
+  const deck: StoredDeck = { id, name, bytes, importedAt };
+  decks.set(id, deck);
+  return { deck, created: true };
 }
 
 /** Test helper: forget every stored package. */

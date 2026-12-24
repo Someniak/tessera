@@ -386,6 +386,17 @@ function applySlideOp(
       orSetAdd(slide.versions, op.id, op.hlc, cloneVersion(version));
       return true;
     }
+    case 'slide.version.remove': {
+      const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
+      if (slideId === '') return false;
+      const slide = ensureSlide(library, slideId);
+      if (Array.isArray(payload.observedAddIds)) {
+        for (const addId of payload.observedAddIds) {
+          if (typeof addId === 'string') orSetRemove(slide.versions, addId);
+        }
+      }
+      return true;
+    }
     case 'slide.visual.set': {
       const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
       if (slideId === '') return false;

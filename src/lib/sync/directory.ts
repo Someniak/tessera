@@ -2,7 +2,7 @@ import { readBlobFrom, writeBlobTo, type BlobWriteResult } from './blobs.ts';
 
 /**
  * File-system abstraction for the layered append-only sync folder. A real
- * adapter (File System Access API in 10b) implements the same methods; tests
+ * adapter (File System Access API) implements the same methods; tests
  * use the in-memory adapter with deterministic fault injection.
  *
  * Paths are relative to the parent of `tessera-sync/`, e.g.

@@ -18,7 +18,7 @@ import type { Hlc } from './hlc.ts';
 /**
  * Operation payloads cover every library-model mutation the app can perform.
  * The low-level builders are deliberately plain JSON so they can be emitted by
- * the app in 10b, by tests, or by an importer.
+ * the browser app, tests or any future importer.
  */
 
 export interface VersionInput {
@@ -29,6 +29,9 @@ export interface VersionInput {
   source?: SlideSource | undefined;
   classification?: VersionClassification | undefined;
   sourceContext?: SlideSourceContext | undefined;
+  contentHash?: string | undefined;
+  /** SHA-256 of the source deck's content-addressed blob, when available. */
+  sourceBlobHash?: string | undefined;
 }
 
 export interface SlideImportInput {
@@ -53,6 +56,11 @@ export interface OpPayloadMap {
     libraryId: string;
     slideId: string;
     version: VersionInput;
+  };
+  'slide.version.remove': {
+    libraryId: string;
+    slideId: string;
+    observedAddIds: string[];
   };
   'slide.visual.set': {
     libraryId: string;

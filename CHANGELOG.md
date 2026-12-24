@@ -12,6 +12,26 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Wire the layered **sync folder** protocol end to end in the browser: a File
+  System Access adapter over the strict
+  `tessera-sync/workspaces/<id>/ops|snapshots|blobs` layout with create-only
+  writes, deterministic workspace manifests, IndexedDB folder-handle
+  persistence with permission re-request, per-profile localStorage device
+  identity and monotonic seq/HLC persistence, and an unsupported-browser
+  fallback for Safari/Firefox. Local imports, tags, renames, versions, version
+  deletes, slide/library/tag deletes, classification edits, merges and
+  workspace imports emit small immutable op layers; deck bytes write once to
+  content-addressed blobs and are restored locally on other clients for
+  preview/export. Polling reads only unseen files while visible and on focus,
+  ignores junk/temp/partial/unsupported files with retry, folds
+  deterministically and merges remote changes into open UIs without reload or
+  feedback loops while preserving local-only
+  trash/changelog/history/split/current-pointer/settings data; the Workspace
+  panel shows connected/needs-permission/syncing/error/unsupported states with
+  reconnect and disconnect. `slide.version.remove` observed-remove version
+  deletion and additive `sourceBlobHash`/`contentHash` version fields were
+  added format-compatibly, with adapter/client/concurrency tests and a
+  two-profile browser convergence check behind the verify harness.
 - Add the **Topics explorer**: a header Tools panel that ranks salient phrases
   from current slide titles/body text immediately after import with no tags;
   ranked chips show slide counts, hover/focus previews of matching slides,
@@ -170,7 +190,8 @@ top when cutting a release — do not edit a released section.
   JSON serialisation and deterministic hashing; HLC clocks, OR-Set/LWW folds,
   partition/reorder/skew/snapshot convergence and format-version compatibility
   diagnostics; documented in `docs/sync-format.md` and tested with CRDT/fold/
-  directory/soak suites, not yet wired into the browser UI.
+  directory/soak suites; wired into the browser app via the sync folder adapter
+  and client above.
 
 ### Refactoring
 
