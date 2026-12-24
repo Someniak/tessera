@@ -1478,7 +1478,7 @@ check(
   `${await restoredReview.locator('.card').count()} in Needs review`,
 );
 
-// ---------- Needs review inbox and inline suggestions ----------
+// ---------- Needs review inbox and Assistant suggestion review ----------
 await fresh({ review: true });
 check(
   'Needs review is the leading group',
@@ -1490,27 +1490,14 @@ const reviewGroup = page.locator('.group').filter({
 });
 const reviewCard = cardWithTitle('Review queue');
 check(
-  'Needs review card shows inline one-click suggestion chips with visible signal reasons',
+  'Needs review card stays clean with applied-tag slot and tag popover only',
   (await reviewGroup.locator('.card').count()) === 1 &&
     (await reviewGroup.locator('.card__tag').count()) === 0 &&
-    (await reviewGroup.locator('.card__suggestions .suggestion').count()) === 2 &&
-    (await reviewGroup
-      .locator('.card__suggestions .suggestion__reason')
-      .allTextContents()).every((text) => /^Suggested from /.test(text)) &&
-    (await reviewGroup
-      .locator('.card__suggestions .suggestion', { hasText: 'Metrics' })
-      .locator('.suggestion__reason')
-      .innerText()) === 'Suggested from vocabulary' &&
-    /Create tag and apply/.test(
-      (await reviewGroup
-        .locator('.card__suggestions .suggestion', { hasText: 'Appendix' })
-        .getByRole('button', { name: 'Accept suggestion Appendix' })
-        .getAttribute('title')) ?? '',
-    ) &&
-    (await reviewGroup
-      .locator('.card__suggestions .suggestion', { hasText: 'Metrics' })
-      .getByRole('button', { name: 'Dismiss suggestion Metrics' })
-      .count()) === 1 &&
+    (await page.locator('.card .card__suggestions').count()) === 0 &&
+    (await page.locator('.card .suggestion').count()) === 0 &&
+    (await page
+      .locator('.card button[aria-label="Accept suggestion Metrics"]')
+      .count()) === 0 &&
     (await reviewGroup.locator('.group__head .tag-picker__trigger-count').innerText()) ===
       '2',
 );
@@ -1554,34 +1541,90 @@ check(
 await page.keyboard.press('Escape');
 await page.waitForSelector('.tag-picker__popover', { state: 'detached' });
 
-const inlineSuggestions = reviewCard.locator('.card__suggestions');
-await inlineSuggestions
-  .locator('.suggestion', { hasText: 'Metrics' })
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+const suggestionSection = page.locator(
+  '#selection-assistant .assistant-section--suggestions',
+);
+const suggestionSlide = suggestionSection.locator('.assistant-suggestion-slide').filter({
+  has: page.locator('.assistant-suggestion-slide__title', { hasText: /^Review queue$/ }),
+});
+check(
+  'Assistant review suggestions show pending chips with visible signal reasons without selection',
+  (await suggestionSection.count()) === 1 &&
+    (await suggestionSection.locator('.assistant-suggestion-slide').count()) === 1 &&
+    (await suggestionSlide.locator('.assistant-suggestion-slide__title').innerText()) ===
+      'Review queue' &&
+    (await suggestionSlide.locator('.assistant-suggestion-slide__badge').innerText())
+      .toLowerCase() === 'needs review' &&
+    (await suggestionSlide.locator('.assistant-suggestion').count()) === 2 &&
+    (await suggestionSlide
+      .locator('.assistant-suggestion__reason')
+      .allTextContents()).every((text) => /^Suggested from /.test(text)) &&
+    (await suggestionSlide
+      .locator('.assistant-suggestion', { hasText: 'Metrics' })
+      .locator('.assistant-suggestion__reason')
+      .innerText()) === 'Suggested from vocabulary' &&
+    /Create tag & apply/.test(
+      await suggestionSlide
+        .locator('.assistant-suggestion', { hasText: 'Appendix' })
+        .locator('.assistant-suggestion__accept')
+        .innerText(),
+    ) &&
+    (await suggestionSlide
+      .locator('.assistant-suggestion', { hasText: 'Metrics' })
+      .getByRole('button', { name: 'Dismiss suggestion Metrics' })
+      .count()) === 1,
+  await suggestionSection.innerText(),
+);
+await suggestionSlide
+  .locator('.assistant-suggestion', { hasText: 'Metrics' })
   .getByRole('button', { name: 'Dismiss suggestion Metrics' })
   .click();
 await page.waitForTimeout(150);
 check(
-  'dismissing an inline suggestion removes its chip and keeps the slide in Needs review',
-  (await reviewGroup.locator('.card').count()) === 1 &&
-    (await inlineSuggestions.locator('.suggestion', { hasText: 'Metrics' }).count()) === 0 &&
-    (await inlineSuggestions
-      .getByRole('button', { name: 'Accept suggestion Appendix' })
+  'dismissing an Assistant suggestion removes its chip immediately and keeps the slide in Needs review',
+  (await suggestionSlide
+    .locator('.assistant-suggestion', { hasText: 'Metrics' })
+    .count()) === 0 &&
+    (await suggestionSlide
+      .locator('.assistant-suggestion', { hasText: 'Appendix' })
+      .count()) === 1 &&
+    (await reviewGroup.locator('.card').count()) === 1 &&
+    (await page.locator('.card .card__suggestions').count()) === 0,
+);
+await toolsButton('assistant').click();
+await page.waitForSelector('#selection-assistant', { state: 'detached' });
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+check(
+  'dismissed suggestion stays dismissed after closing and reopening Assistant',
+  (await suggestionSlide
+    .locator('.assistant-suggestion', { hasText: 'Metrics' })
+    .count()) === 0 &&
+    (await suggestionSlide
+      .locator('.assistant-suggestion', { hasText: 'Appendix' })
       .count()) === 1,
 );
-await inlineSuggestions
+await suggestionSlide
   .getByRole('button', { name: 'Accept suggestion Appendix' })
   .click();
-await page.waitForTimeout(150);
+await page.waitForTimeout(180);
 const appendixGroup = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Appendix$/ }),
 });
 const appendixChip = reviewCard.locator('.card__tag', { hasText: 'Appendix' });
 check(
-  'accepting an inline proposed-label suggestion creates the tag and applies it',
+  'accepting an Assistant proposed-label suggestion creates the tag, applies it and clears the review row',
   (await appendixGroup.count()) === 1 &&
     (await appendixChip.count()) === 1 &&
     (await appendixChip.getAttribute('data-tag-source')) === 'auto' &&
-    (await reviewCard.locator('.card__suggestions').count()) === 0,
+    (await reviewGroup.count()) === 0 &&
+    (await suggestionSection.locator('.assistant-suggestion-slide').count()) === 0 &&
+    (await suggestionSection.locator('.assistant-section__empty').isVisible()) &&
+    (await suggestionSection
+      .locator('.assistant-section__count')
+      .innerText()) === '0',
 );
 const appendixTitle = await appendixChip.getAttribute('title');
 check(
@@ -1596,8 +1639,12 @@ check(
   (await page.locator('.group__title').first().textContent()) === 'Needs review' &&
     (await reviewCard.locator('.tag-picker__trigger-count').count()) === 0 &&
     (await reviewCard.locator('.card__tag').count()) === 0 &&
-    (await reviewCard.locator('.card__suggestions').count()) === 0,
+    (await page.locator('.card .card__suggestions').count()) === 0 &&
+    (await suggestionSection.locator('.assistant-suggestion-slide').count()) === 0 &&
+    (await suggestionSection.locator('.assistant-section__empty').isVisible()),
 );
+await toolsButton('assistant').click();
+await page.waitForSelector('#selection-assistant', { state: 'detached' });
 
 // ---------- selection assistant, warnings and coverage ----------
 await fresh();
