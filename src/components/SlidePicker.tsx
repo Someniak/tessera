@@ -498,6 +498,7 @@ export function SlidePicker({
       : filteredResults;
   }, [results, tag, contentType, deck, section, hideBoilerplate, classifierSettings]);
 
+  const virtualActive = canVirtualize && visible.length > DEFAULT_PAGE_SIZE;
   const visibleSlides = useMemo(() => visible.map((result) => result.slide), [visible]);
   const groups = useMemo(
     () => groupByTag(repository, visibleSlides),
@@ -661,11 +662,11 @@ export function SlidePicker({
     });
   }, []);
   const virtualRows = useMemo<VirtualRow<SlideSearchResult>[]>(() => {
-    if (!canVirtualize) return [];
+    if (!virtualActive) return [];
     return flatMode
       ? buildFlatRows(visible, gridMetrics, layout)
       : buildGroupedRows(resultGroups, collapsed, gridMetrics, layout);
-  }, [canVirtualize, collapsed, flatMode, gridMetrics, layout, resultGroups, visible]);
+  }, [virtualActive, collapsed, flatMode, gridMetrics, layout, resultGroups, visible]);
   const vocabularySignature = useMemo(
     () =>
       hashRowSignature(
@@ -1000,7 +1001,7 @@ export function SlidePicker({
   };
 
   const virtualGroupSegments = useMemo(() => {
-    if (!canVirtualize || flatMode || renderedRowIndices.length === 0) return [];
+    if (!virtualActive || flatMode || renderedRowIndices.length === 0) return [];
     const byGroup = new Map<number, number[]>();
     for (const index of renderedRowIndices) {
       const row = virtualRows[index];
@@ -1019,7 +1020,7 @@ export function SlidePicker({
         (segment): segment is { group: SlideGroup; indices: number[] } =>
           segment.group !== undefined,
       );
-  }, [canVirtualize, flatMode, groups, renderedRowIndices, virtualRows]);
+  }, [virtualActive, flatMode, groups, renderedRowIndices, virtualRows]);
 
   return (
     <section className="library" aria-labelledby="picker-title">
@@ -1223,9 +1224,9 @@ export function SlidePicker({
       >
         <div
           ref={containerRef}
-          className={`groups${canVirtualize ? ' groups--virtual' : ''}`}
-          onFocusCapture={canVirtualize ? handleFocusIn : undefined}
-          onBlurCapture={canVirtualize ? handleFocusOut : undefined}
+          className={`groups${virtualActive ? ' groups--virtual' : ''}`}
+          onFocusCapture={virtualActive ? handleFocusIn : undefined}
+          onBlurCapture={virtualActive ? handleFocusOut : undefined}
         >
         {repository.slides.length === 0 ? (
           <div className="empty">
@@ -1255,7 +1256,7 @@ export function SlidePicker({
               Clear filters
             </button>
           </div>
-        ) : canVirtualize ? (
+        ) : virtualActive ? (
           <>
             <div
               className="virtual-spacer virtual-spacer--top"
@@ -1298,10 +1299,10 @@ export function SlidePicker({
         {visible.length > 0 ? (
           <div
             className="library-paging"
-            data-has-more={canVirtualize ? 'false' : hasMore ? 'true' : 'false'}
-            data-virtualized={canVirtualize ? 'true' : 'false'}
+            data-has-more={virtualActive ? 'false' : hasMore ? 'true' : 'false'}
+            data-virtualized={virtualActive ? 'true' : 'false'}
           >
-            {canVirtualize ? (
+            {virtualActive ? (
               <p
                 className="library-paging__status"
                 role="status"

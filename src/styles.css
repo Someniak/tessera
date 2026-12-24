@@ -6095,6 +6095,11 @@ select {
 
   .header {
     position: static;
+    gap: 8px;
+  }
+
+  .search {
+    width: clamp(160px, 24vw, 280px);
   }
 
   .library-bar {
