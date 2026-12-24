@@ -15,9 +15,35 @@ top when cutting a release — do not edit a released section.
 - Add durable per-library Trash and Changelog with slide/version deletion,
   restore, permanent Empty trash, and Revert/Forward navigation that stops at
   permanent-deletion boundaries.
-- Add duplicate detection and merge, a tag manager with suggestions, selection
-  assistant and ordered composition panels, filters, classifier settings, and
-  offline sync/thumbnail support.
+- Add a slide lightbox with library paging, a version history strip,
+  compare-versions diff highlighting, and restore, split, and return-split
+  version actions.
+- Add duplicate review and merge inside Assistant with persistent keep-separate
+  decisions, plus selection warnings, more-like-this suggestions, coverage
+  ideas, and ordered export composition.
+- Add a unified tag manager with Tags and aggregated Suggestions tabs, a shared
+  tag popover, tag aliases, bulk tagging, and a suggest-tags pass for untagged
+  slides.
+- Add offline role/content classification with evidence, manual Details
+  overrides, Deck/Section filtering, a Hide-boilerplate filter, and configurable
+  boilerplate roles in Settings.
+- Add zero-question folder and multi-file import, strict content-aware version
+  reuse, and deterministic auto-tagging and topic suggestion passes.
+- Add lazy full-text BM25 search, IndexedDB raster thumbnail caching with
+  pre-warming and eviction, and virtualized card rendering with remembered row
+  heights.
+
+### Infrastructure
+
+- Add the pure sync folder protocol core for append-only multi-device layers,
+  CRDT snapshots, and content-addressed blobs; it is documented and tested but
+  not yet wired into the browser UI.
+
+### Refactoring
+
+- Consolidate tool panels into shared responsive side drawers with consistent
+  accessible headers, replacing the old import dialog with the header Import
+  menu.
 
 ## v0.1.4 — 2026-12-11
 
