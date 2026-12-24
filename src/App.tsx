@@ -13,6 +13,7 @@ import {
   coverageHints as selectionCoverageHints,
   moveShortlistId,
   moveShortlistItem,
+  reviewSuggestionSlides,
   selectionWarnings,
 } from './lib/assistant.ts';
 import type { SlideRepository } from './lib/types.ts';
@@ -196,6 +197,13 @@ export function App() {
   const suggestedTagGroups = useMemo(
     () => collectTagSuggestions(repository),
     [repository],
+  );
+  const assistantSuggestionSlides = useMemo(
+    () =>
+      activeTool === 'assistant'
+        ? reviewSuggestionSlides(repository.tags, repository.slides)
+        : [],
+    [activeTool, repository],
   );
   const historyStatus = useMemo(() => historyStatusOf(repository), [repository]);
 
@@ -1754,6 +1762,7 @@ export function App() {
             onCreateAndAddTag={handleCreateAndAddTag}
             onAcceptSuggestions={handleAcceptSuggestions}
             onDismissSuggestions={handleDismissSuggestions}
+            suggestionSlides={assistantSuggestionSlides}
             onSetClassification={handleSetClassification}
             onDeleteSlide={handleDeleteSlide}
             onDeleteVersion={handleDeleteVersion}

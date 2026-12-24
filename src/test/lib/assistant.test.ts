@@ -11,6 +11,7 @@ import {
   pageSizeOfSlide,
   removeFromShortlist,
   reorderShortlist,
+  reviewSuggestionSlides,
   selectionWarnings,
   toggleShortlistId,
 } from '../../lib/assistant.ts';
@@ -340,6 +341,44 @@ describe('coverageHints', () => {
     expect(first).toEqual(second);
     expect(first).toHaveLength(2);
     expect(first.map((hint) => hint.label)).toEqual(['Planning', 'Risk']);
+  });
+});
+
+describe('reviewSuggestionSlides', () => {
+  it('lists only slides with pending suggestions, Needs review first in pool order', () => {
+    const pending = [
+      { tagId: 'metrics', signal: 'vocabulary' as const, score: 0.45 },
+      { tagId: 'appendix', signal: 'divider' as const, score: 0.4, label: 'Appendix' },
+    ];
+    const slides = [
+      slide('tagged', 1, 'Tagged slide', ['Body'], ['planning'], {
+        tagSuggestions: [{ tagId: 'metrics', signal: 'vocabulary', score: 0.3 }],
+      }),
+      slide('plain', 2, 'Plain slide', ['Body'], ['metrics']),
+      slide('review-b', 4, 'Review B', ['Body'], [], { tagSuggestions: pending }),
+      slide('review-a', 3, 'Review A', ['Body'], [], {
+        tagSuggestions: [{ tagId: 'appendix', signal: 'divider', score: 0.4, label: 'Appendix' }],
+      }),
+    ];
+    const entries = reviewSuggestionSlides(TAGS, slides);
+    expect(entries.map((entry) => entry.slide.id)).toEqual([
+      'review-a',
+      'review-b',
+      'tagged',
+    ]);
+    expect(entries.map((entry) => entry.needsReview)).toEqual([true, true, false]);
+    expect(entries[1]?.title).toBe('Review B');
+    expect(entries[1]?.suggestions.map((group) => group.tagId)).toEqual([
+      'metrics',
+      'appendix',
+    ]);
+    expect(entries[1]?.suggestions[1]?.createsTag).toBe(true);
+    expect(entries[1]?.suggestions[1]?.slideIds).toEqual(['review-b']);
+  });
+
+  it('returns an empty list when no slide has pending suggestions', () => {
+    const slides = [slide('plain', 1, 'Plain slide', ['Body'], ['metrics'])];
+    expect(reviewSuggestionSlides(TAGS, slides)).toEqual([]);
   });
 });
 

@@ -29,6 +29,17 @@ top when cutting a release — do not edit a released section.
   a visible signal reason, keyboard accessible and no longer hidden behind the
   tag popover; accepting still creates a proposed tag when needed and both
   actions record snapshots and keep dismissals across re-imports.
+- Add a **Needs review** review inbox and a **Review suggestions** section in
+  Assistant: slides with no applied tag (including slides carrying only
+  low-confidence suggestions) lead under **Needs review** and in the tag filter
+  instead of "Untagged", while tagged slides still list once under their primary
+  tag. Pending tag suggestions live in Assistant (library-wide, Needs review
+  slides first) with slide thumbnails/titles, visible signal reasons and
+  one-click Accept/Create and Dismiss actions, keyboard accessible; cards stay
+  clean with no inline suggestion chips. Accepting still creates a proposed tag
+  when needed, both actions update Assistant and slide groups immediately, and
+  snapshots/dismissals persist across re-imports. The tag popover and Tags
+  drawer suggestion inbox continue to work as before.
 - Start new libraries with an **empty tag vocabulary** instead of four
   hardcoded default tags; vocabulary grows from user actions, accepted
   suggestions and section evolution. Existing libraries keep their stored tags

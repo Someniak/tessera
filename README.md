@@ -275,8 +275,13 @@ the shared tools drawer; its header badge flags non-blocking warnings even while
 (warnings stay live, while more-like-this and coverage/topic work is skipped
 until the panel is open, and the duplicate badge computation is deferred one
 render after repository edits so cards stay immediate). Opening Assistant with
-nothing selected shows compact guidance plus library-wide duplicate suggestions
-rather than empty sections. **More like this** ranks unselected candidates
+nothing selected shows compact guidance plus library-wide **Review suggestions**
+(pending tag suggestions per slide, Needs review slides first, with one-click
+Accept/Create and Dismiss actions and visible signal reasons) and **Duplicates**
+rather than empty sections. Review suggestions stay available with a selection
+too, so accepting or dismissing immediately updates both the Assistant and the
+slide groups (accepting a tag moves a Needs review slide out of that group).
+**More like this** ranks unselected candidates
 by the best title/body similarity to any selected slide (the same deterministic
 Dice comparison used for duplicates, weighted 0.75) combined with Jaccard tag
 overlap (0.25), skipping boilerplate-role candidates by default; each candidate
@@ -397,12 +402,14 @@ stays searchable while the toggle is off.
 **Tagging** — tags are library-owned and editable, and there is one tag editor
 everywhere. A new library starts with an empty tag vocabulary; tags grow from
 user actions (tag manager, card and bulk editors, accepting suggestions) and
-section evolution, while existing libraries keep their stored tags. Cards show
-applied tags as chips (click a chip to filter, `×` to remove; auto tags are
-dashed and explain their signal), pending suggestions directly as inline
-one-click Accept/Create and Dismiss chips with a visible signal reason (up to
-the first three; more are available in Tags), plus a single **+ Tag** button
-that carries a badge when suggestions exist. The shared tag popover on cards,
+section evolution, while existing libraries keep their stored tags. Cards stay
+clean: they show applied tags as chips (click a chip to filter, `×` to remove;
+auto tags are dashed and explain their signal) plus a single **+ Tag** button
+that carries a badge when suggestions exist, with no always-visible suggestion
+chips on the card itself. Pending suggestions are reviewed in **Assistant**
+under **Review suggestions** (per slide, with visible signal reasons and
+one-click Accept/Create and Dismiss actions) and remain available in the tag
+popover and Tags drawer. The shared tag popover on cards,
 bulk selection and group headers combines applied tags (with partial states and
 search), quick create-and-add, and up to four suggested tags with
 Accept/Create or Dismiss actions; more suggestions link to the Tags drawer. The
