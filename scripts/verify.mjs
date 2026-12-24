@@ -830,17 +830,31 @@ await page.waitForSelector('.drawer', { state: 'detached' });
 const reviewSectionGroup = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
-const placeholderNotesCard = cardWithTitle('Placeholder notes');
 check(
-  'generic placeholder section names leave slides needing review without section chips',
+  'generic placeholder section names leave slides needing review with clean cards',
   (await reviewSectionGroup.locator('.card__name').allInnerTexts()).includes(
     'Placeholder notes',
   ) &&
-    (await placeholderNotesCard
-      .locator('.card__suggestions .suggestion', { hasText: /Section 1/ })
-      .count()) === 0,
+    (await page.locator('.card .card__suggestions').count()) === 0,
   (await reviewSectionGroup.locator('.card__name').allInnerTexts()).join('|'),
 );
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+const placeholderSuggestionSection = page.locator(
+  '#selection-assistant .assistant-section--suggestions',
+);
+check(
+  'generic placeholder section names produce no Assistant suggestions',
+  (await placeholderSuggestionSection
+    .locator('.assistant-suggestion[data-tag-id="section-1"]')
+    .count()) === 0 &&
+    (await placeholderSuggestionSection
+      .locator('.assistant-suggestion[data-tag-id="default-section"]')
+      .count()) === 0,
+  await placeholderSuggestionSection.innerText(),
+);
+await toolsButton('assistant').click();
+await page.waitForSelector('#selection-assistant', { state: 'detached' });
 await importFiles(sectionedPath);
 check(
   're-importing a sectioned deck does not duplicate tags or slides',
@@ -1742,20 +1756,40 @@ const offReview = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
 check(
-  'with section auto-tagging off, meaningful sections stay suggestions and ignored names are dropped',
+  'with section auto-tagging off, meaningful sections stay suggestions-only and ignored names are dropped',
   (await cards()) === 11 &&
     !offGroups.includes('Launch Plan') &&
     !offGroups.includes('Board Pack') &&
     (await offReview.locator('.card__name').allInnerTexts()).join('|') ===
       'Board notes|Launch notes' &&
-    (await cardWithTitle('Launch notes')
-      .locator('.card__suggestions .suggestion', { hasText: 'Launch Plan' })
-      .count()) === 1 &&
-    (await cardWithTitle('Board notes')
-      .locator('.card__suggestions .suggestion', { hasText: 'Board Pack' })
-      .count()) === 0,
+    (await page.locator('.card .card__suggestions').count()) === 0,
   `${await cards()} cards :: ${offGroups.join('|')}`,
 );
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+const offSuggestionSection = page.locator(
+  '#selection-assistant .assistant-section--suggestions',
+);
+const offLaunchRow = offSuggestionSection.locator('.assistant-suggestion-slide').filter({
+  has: page.locator('.assistant-suggestion-slide__title', {
+    hasText: /^Launch notes$/,
+  }),
+});
+check(
+  'meaningful section stays a suggestion in Assistant while ignored section is dropped',
+  (await offSuggestionSection
+    .locator('.assistant-suggestion[data-tag-id="launch-plan"]')
+    .count()) === 1 &&
+    (await offSuggestionSection
+      .locator('.assistant-suggestion[data-tag-id="board-pack"]')
+      .count()) === 0 &&
+    (await offLaunchRow
+      .locator('.assistant-suggestion', { hasText: 'Launch Plan' })
+      .count()) === 1,
+  await offSuggestionSection.innerText(),
+);
+await toolsButton('assistant').click();
+await page.waitForSelector('#selection-assistant', { state: 'detached' });
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
 check(
@@ -1783,11 +1817,22 @@ check(
     (await cardWithTitle('Launch notes')
       .locator('.card__tag', { hasText: 'Launch Plan' })
       .getAttribute('data-tag-source')) === 'auto' &&
-    (await cardWithTitle('Board notes')
-      .locator('.card__suggestions .suggestion', { hasText: 'Board Pack' })
-      .count()) === 0,
+    (await page.locator('.card .card__suggestions').count()) === 0,
   `${await cards()} cards :: ${onGroups.join('|')}`,
 );
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+check(
+  'custom ignored section names are not offered as Assistant suggestions',
+  (await page
+    .locator(
+      '#selection-assistant .assistant-section--suggestions .assistant-suggestion[data-tag-id="board-pack"]',
+    )
+    .count()) === 0,
+  await page.locator('#selection-assistant .assistant-section--suggestions').innerText(),
+);
+await toolsButton('assistant').click();
+await page.waitForSelector('#selection-assistant', { state: 'detached' });
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
 check(
