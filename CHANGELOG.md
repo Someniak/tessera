@@ -271,6 +271,10 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Treat previews that differ only in text-run splitting or default style/color
+  normalization as equivalent when XML hashes differ, so re-importing a
+  renamed/resaved deck does not append duplicate versions for unchanged slides
+  (real geometry/color/text differences still create versions).
 - Fall back to direct sync-folder writes when `FileSystemFileHandle.move()`
   rejects with `NotAllowedError` (seen on some OneDrive/cloud folders) instead
   of surfacing a Sync error; the staged temp file is removed and create-only

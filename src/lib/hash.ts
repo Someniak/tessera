@@ -1,4 +1,12 @@
-import type { DuplicatePair, Slide, SlidePreview, SlideVersion } from './types.ts';
+import type {
+  DuplicatePair,
+  PreviewParagraph,
+  PreviewRun,
+  PreviewShape,
+  Slide,
+  SlidePreview,
+  SlideVersion,
+} from './types.ts';
 import {
   dismissedTagIdsOf,
   tagLinksOf,
@@ -143,10 +151,108 @@ function parsedContentSignature(
 const parsedContentCacheMap = new WeakMap<SlideVersion, string>();
 const previewSignatureCache = new WeakMap<SlidePreview, string>();
 
+function normalizedColor(color: string | undefined): string | null {
+  const clean = color?.trim().toLowerCase();
+  return clean ? clean : null;
+}
+
+function normalizedRun(run: PreviewRun): {
+  key: string;
+  value: {
+    text: string;
+    size: number | null;
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    color: string | null;
+  };
+} {
+  const value = {
+    text: run.text,
+    size: run.size ?? null,
+    bold: run.bold === true,
+    italic: run.italic === true,
+    underline: run.underline === true,
+    color: normalizedColor(run.color),
+  };
+  return {
+    key: `${value.size}:${value.bold}:${value.italic}:${value.underline}:${value.color}`,
+    value,
+  };
+}
+
+function normalizedParagraph(paragraph: PreviewParagraph) {
+  const runs: { text: string; size: number | null; bold: boolean; italic: boolean; underline: boolean; color: string | null }[] = [];
+  let previousKey: string | null = null;
+  for (const run of paragraph.runs) {
+    if (run.text === '') continue;
+    const normalized = normalizedRun(run);
+    if (previousKey === normalized.key && runs.length > 0) {
+      runs[runs.length - 1]!.text += normalized.value.text;
+    } else {
+      runs.push({ ...normalized.value });
+      previousKey = normalized.key;
+    }
+  }
+  return {
+    runs,
+    align: paragraph.align ?? 'left',
+    level: paragraph.level ?? 0,
+    bullet: paragraph.bullet ?? null,
+    spaceBefore: paragraph.spaceBefore ?? null,
+  };
+}
+
+function normalizedShape(shape: PreviewShape) {
+  const box = { x: shape.x, y: shape.y, width: shape.width, height: shape.height };
+  switch (shape.kind) {
+    case 'text':
+      return {
+        kind: shape.kind,
+        ...box,
+        paragraphs: shape.paragraphs.map(normalizedParagraph),
+        anchor: shape.anchor ?? 'top',
+        padding: shape.padding ?? null,
+        fill: normalizedColor(shape.fill),
+      };
+    case 'box':
+      return {
+        kind: shape.kind,
+        ...box,
+        fill: normalizedColor(shape.fill),
+        lineColor: normalizedColor(shape.lineColor),
+        lineWidth: shape.lineWidth ?? null,
+        radius: shape.radius ?? null,
+        shape: shape.shape ?? 'rect',
+      };
+    case 'image':
+      return { kind: shape.kind, ...box, src: shape.src };
+    case 'table':
+      return {
+        kind: shape.kind,
+        ...box,
+        columnWidths: [...shape.columnWidths],
+        rowHeights: [...shape.rowHeights],
+        rows: shape.rows.map((row) => [...row]),
+      };
+  }
+}
+
+function semanticPreviewSignature(preview: SlidePreview): string {
+  return stableSerialize({
+    width: preview.width,
+    height: preview.height,
+    background: normalizedColor(preview.background),
+    shapes: preview.shapes.map(normalizedShape),
+  });
+}
+
 function previewSignature(preview: SlidePreview): string {
   const cached = previewSignatureCache.get(preview);
   if (cached !== undefined) return cached;
-  const signature = stableSerialize(preview);
+  // Compare rendered geometry semantically: tools often split/merge text runs
+  // or resolve the same colors/defaults differently without changing content.
+  const signature = semanticPreviewSignature(preview);
   previewSignatureCache.set(preview, signature);
   return signature;
 }

@@ -235,6 +235,107 @@ describe('findMatchingSlide', () => {
     expect(reused.versions[0]?.contentHash).toBe('xml-hash-a');
   });
 
+  it('treats previews with split text runs and default style variants as equivalent', () => {
+    const repo = sampleRepository();
+    const baseShape = {
+      kind: 'text' as const,
+      x: 10,
+      y: 20,
+      width: 400,
+      height: 80,
+    };
+    const first = fileImportedSlides(repo, {
+      fileName: 'renamed-a.pptx',
+      slides: [
+        {
+          title: 'Award stage',
+          body: ['Stage 1'],
+          contentHash: 'xml-hash-split',
+          preview: {
+            width: 1000,
+            height: 500,
+            background: '#FFFFFF',
+            shapes: [
+              {
+                ...baseShape,
+                paragraphs: [
+                  {
+                    align: 'left',
+                    level: 0,
+                    runs: [
+                      { text: 'Award ', size: 20, bold: true, color: '#AABBCC' },
+                      { text: 'stage', size: 20, bold: true, color: '#aabbcc' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const slideId = first.slides.at(-1)!.id;
+    const second = fileImportedSlides(first, {
+      fileName: 'renamed-b.pptx',
+      slides: [
+        {
+          title: 'Award stage',
+          body: ['Stage 1'],
+          contentHash: 'xml-hash-merged',
+          preview: {
+            width: 1000,
+            height: 500,
+            background: '#ffffff',
+            shapes: [
+              {
+                ...baseShape,
+                paragraphs: [
+                  {
+                    runs: [
+                      { text: 'Award stage', size: 20, bold: true, color: '#aabbcc' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(second.slides.find((slide) => slide.id === slideId)!.versions).toHaveLength(1);
+
+    const visuallyChanged = fileImportedSlides(first, {
+      fileName: 'renamed-c.pptx',
+      slides: [
+        {
+          title: 'Award stage',
+          body: ['Stage 1'],
+          contentHash: 'xml-hash-color',
+          preview: {
+            width: 1000,
+            height: 500,
+            background: '#ffffff',
+            shapes: [
+              {
+                ...baseShape,
+                paragraphs: [
+                  {
+                    runs: [
+                      { text: 'Award stage', size: 20, bold: true, color: '#ff0000' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(
+      visuallyChanged.slides.find((slide) => slide.id === slideId)!.versions,
+    ).toHaveLength(2);
+  });
+
   it('never matches an empty title', () => {
     const repo = sampleRepository();
     const index = findMatchingSlide(repo.slides, { title: '   ', body: ['Alpha', 'Beta'] });
