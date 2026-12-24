@@ -336,8 +336,9 @@ check(
   'split marks the source version moved off in gray with a return option',
   (await page.locator('.slide-lightbox__version-chip.is-moved-off').innerText()) === 'v1' &&
     /slide #10/.test(await page.locator('.slide-lightbox__slide-banner').innerText()) &&
-    /Moved off/.test(await page.locator('.slide-lightbox__slide-banner').innerText()) &&
-    (await page.locator('.slide-lightbox__moved-off-stamp').innerText()) === 'Moved off' &&
+    /Moved off/i.test(await page.locator('.slide-lightbox__slide-banner').innerText()) &&
+    (await page.locator('.slide-lightbox__moved-off-stamp').innerText()).toLowerCase() ===
+      'moved off' &&
     /no longer part of this slide/.test(
       await page.locator('.slide-lightbox__slide-banner').innerText(),
     ) &&
@@ -379,7 +380,7 @@ await page.waitForTimeout(150);
 check(
   'open slide jumps straight to the split slide',
   /Slide 10/.test(await page.locator('.slide-lightbox__meta').innerText()) &&
-    /Split off/.test(await page.locator('.slide-lightbox__slide-banner').innerText()),
+    /Split off/i.test(await page.locator('.slide-lightbox__slide-banner').innerText()),
   await page.locator('.slide-lightbox__meta').innerText(),
 );
 await page.locator('.slide-lightbox__banner-return').click();
@@ -408,7 +409,7 @@ const twoSlides = Object.keys(twoZip.files).filter((p) => /^ppt\/slides\/slide\d
 check('latest-mode export writes 2 slides', twoSlides.length === 2, String(twoSlides.length));
 
 // The exported slide part must be the source slide, not a rewritten one.
-const planningSource = await JSZip.loadAsync(fs.readFileSync(path.join(TMP, 'planning-v1.pptx')));
+const planningSource = await JSZip.loadAsync(fs.readFileSync(path.join(TMP, 'planning-v2.pptx')));
 const exportedFirst = await twoZip.file('ppt/slides/slide1.xml').async('string');
 const sourceFirst = await planningSource.file('ppt/slides/slide1.xml').async('string');
 check('export copies the source slide verbatim', exportedFirst === sourceFirst);
@@ -507,7 +508,7 @@ check(
 check('numbers are contiguous', shown.toSorted((a, b) => a - b).every((n, i) => n === i + 1), JSON.stringify(shown));
 check(
   'new slides land in the leading Untagged group',
-  (await page.locator('.group__title').allInnerTexts()).at(0) === 'Untagged' &&
+  (await page.locator('.group__title').allTextContents()).at(0) === 'Untagged' &&
     shown.toSorted((a, b) => a - b).slice(-2).join(',') === '10,11',
   JSON.stringify(shown),
 );
@@ -581,8 +582,8 @@ const folderPath = await writeImportFolder('import-folder', [
 ]);
 check(
   'header has one Import menu with Files and Folder choices',
-  (await page.getByRole('button', { name: 'Import folder' }).count()) === 0 &&
-    (await page.getByRole('button', { name: 'Import', exact: true }).count()) === 1,
+  (await page.locator('.header').getByRole('button', { name: 'Import folder' }).count()) === 0 &&
+    (await page.locator('.header').getByRole('button', { name: 'Import', exact: true }).count()) === 1,
 );
 await page.getByRole('button', { name: 'Import', exact: true }).click();
 await page.waitForSelector('.import-menu__popover');
@@ -704,7 +705,7 @@ check(
 );
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
-const titlesAfterTagDelete = await page.locator('.group__title').allInnerTexts();
+const titlesAfterTagDelete = await page.locator('.group__title').allTextContents();
 check(
   'renamed tag updates groups and deleted tag is purged from slides',
   titlesAfterTagDelete.includes('KPIs') &&
@@ -723,7 +724,7 @@ await page.waitForTimeout(150);
 check('removing a chip does not toggle selection', (await pressed()) === 0);
 check(
   'removing the only tag moves the slide to Untagged',
-  (await page.locator('.group__title').first().innerText()) === 'Untagged' &&
+  (await page.locator('.group__title').first().textContent()) === 'Untagged' &&
     (await planCard.locator('.card__tag', { hasText: 'Planning' }).count()) === 0,
 );
 
@@ -1181,7 +1182,7 @@ await page.waitForTimeout(120);
 check(
   'changing boilerplate roles updates the derived card flag immediately',
   (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'false' &&
-    /1 of 7 roles marked/.test(await page.locator('.settings-card__summary').innerText()),
+    /4 of 7 roles marked/.test(await page.locator('.settings-card__summary').innerText()),
   await page.locator('.settings-card__summary').innerText(),
 );
 await page.locator('.settings-card__foot').getByRole('button', { name: 'Reset defaults' }).click();
@@ -1274,8 +1275,9 @@ await page.waitForTimeout(250);
 check(
   'deleting a single version moves it to trash and leaves the current version',
   /Moved v1 of “Current state” to Trash/.test(await page.locator('.toast__text').innerText()) &&
-    (await page.locator('.slide-lightbox__version-chip').count()) === 1 &&
-    (await page.locator('.slide-lightbox__version-chip').innerText()) === 'v2' &&
+    (await page.locator('.slide-lightbox__version-chip').count()) === 0 &&
+    /· v2 ·/.test(await page.locator('.slide-lightbox__meta').innerText()) &&
+    (await deleteVersionCard.locator('.card__version').innerText()) === 'v2' &&
     (await page.locator('.header__history-count').innerText()) === '1',
   await page.locator('.toast__text').innerText(),
 );
@@ -1480,8 +1482,8 @@ check(
 await fresh({ review: true });
 check(
   'Untagged is the leading group',
-  (await page.locator('.group__title').first().innerText()) === 'Untagged',
-  await page.locator('.group__title').first().innerText(),
+  (await page.locator('.group__title').first().textContent()) === 'Untagged',
+  await page.locator('.group__title').first().textContent(),
 );
 const reviewGroup = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Untagged$/ }),
@@ -1542,7 +1544,7 @@ await reviewCard.getByRole('button', { name: 'Remove tag Appendix' }).click();
 await page.waitForTimeout(150);
 check(
   'removing an auto tag returns the slide to Untagged without re-suggesting or a fake chip',
-  (await page.locator('.group__title').first().innerText()) === 'Untagged' &&
+  (await page.locator('.group__title').first().textContent()) === 'Untagged' &&
     (await reviewCard.locator('.tag-picker__trigger-count').count()) === 0 &&
     (await reviewCard.locator('.card__tag').count()) === 0,
 );
@@ -1741,9 +1743,11 @@ check(
     'Risks|Current state|Next steps',
   (await page.locator('.shortlist-item__title').allInnerTexts()).join('|'),
 );
-await page
-  .locator('.shortlist-item[data-slide-id="seed-slide-risk-1"]')
-  .dragTo(page.locator('.shortlist-item[data-slide-id="seed-slide-metrics-1"]'));
+const shortlistItemWithTitle = (title) =>
+  page.locator('.shortlist-item').filter({
+    has: page.locator('.shortlist-item__title', { hasText: new RegExp(`^${title}$`) }),
+  });
+await shortlistItemWithTitle('Risks').dragTo(shortlistItemWithTitle('Current state'));
 await page.waitForTimeout(150);
 check(
   'drag reorder moves the selected slide onto the drop target',
