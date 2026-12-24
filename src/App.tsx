@@ -99,26 +99,15 @@ import {
 import { adoptDecks, getAllDecks, pruneDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
 import {
-  clearBackupHandle,
   clearPersistedCollection,
   clearSyncHandle,
-  loadBackupHandle,
   loadSyncHandle,
   deletePersistedDecks,
   loadPersistedState,
-  saveBackupHandle,
   saveCollection,
   saveDeck,
   saveSyncHandle,
 } from './lib/persistence.ts';
-import {
-  pickBackupFile,
-  queryBackupPermission,
-  requestBackupPermission,
-  supportsAutoBackup,
-  writeWorkspaceFile,
-  type BackupState,
-} from './lib/file-system.ts';
 import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
 import { referencedDeckIds } from './lib/workspace-format.ts';
 import { prunePresentationCache } from './lib/render.ts';
@@ -190,10 +179,6 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaceBusy, setWorkspaceBusy] = useState<'export' | 'import' | null>(null);
-  const [backupHandle, setBackupHandle] = useState<FileSystemFileHandle | null>(null);
-  const [backupState, setBackupState] = useState<BackupState>('off');
-  const [backupWriting, setBackupWriting] = useState(false);
-  const [backupSavedAt, setBackupSavedAt] = useState<string | null>(null);
   const [syncFolder, setSyncFolder] = useState<SyncFolderInfo>(() => ({
     state: supportsSyncFolder() ? 'off' : 'unsupported',
     folderName: null,
@@ -212,9 +197,6 @@ export function App() {
   const remoteAppliedRef = useRef<LibraryCollection | null>(null);
   const syncHintsRef = useRef(new WeakMap<LibraryCollection, SyncMergeHint>());
   const syncConnectingRef = useRef(false);
-  const backupWritingRef = useRef(false);
-  const backupPendingRef = useRef(false);
-  const backupSuspendedRef = useRef(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState('');
@@ -324,7 +306,7 @@ export function App() {
   const persistenceOff = new URLSearchParams(window.location.search).has('fresh');
   const persistenceErrorShown = useRef(false);
 
-  // Keep async handlers (workspace import, auto-backup) on the latest state.
+  // Keep async handlers (workspace import) on the latest state.
   useEffect(() => {
     collectionRef.current = collection;
   }, [collection]);
@@ -536,37 +518,6 @@ export function App() {
     pushNotice('Sync folder disconnected.');
   }, [pushNotice]);
 
-  const writeBackup = useCallback(
-    async (handle: FileSystemFileHandle): Promise<void> => {
-      if (backupWritingRef.current) {
-        backupPendingRef.current = true;
-        return;
-      }
-      backupWritingRef.current = true;
-      setBackupWriting(true);
-      try {
-        const blob = await buildWorkspaceBundle(collectionRef.current);
-        await writeWorkspaceFile(handle, blob);
-        setBackupSavedAt(new Date().toISOString());
-        setBackupState('ready');
-      } catch {
-        setBackupState('error');
-        pushNotice(
-          'Auto-backup could not write the workspace file. Open Workspace to reconnect or choose a new file.',
-          'error',
-        );
-      } finally {
-        backupWritingRef.current = false;
-        setBackupWriting(false);
-        if (backupPendingRef.current) {
-          backupPendingRef.current = false;
-          void writeBackup(handle);
-        }
-      }
-    },
-    [pushNotice],
-  );
-
   useEffect(() => {
     if (persistenceOff) {
       setHydrated(true);
@@ -583,12 +534,6 @@ export function App() {
           setCollection(result.state.collection);
         } else if (result.status === 'invalid') {
           setStorageIssue({ kind: 'invalid', raw: result.raw });
-          // Do not let a stored auto-backup resume and overwrite a good file
-          // with the empty recovery state. Clear it; the user can re-select.
-          backupSuspendedRef.current = true;
-          setBackupHandle(null);
-          setBackupState('off');
-          void clearBackupHandle().catch(() => {});
         } else if (result.status === 'unavailable') {
           setStorageIssue({ kind: 'unavailable' });
         }
@@ -617,7 +562,7 @@ export function App() {
           if (persistenceErrorShown.current) return;
           persistenceErrorShown.current = true;
           pushNotice(
-            'Library changes could not be saved in this browser. Open Workspace to download a backup.',
+            'Library changes could not be saved in this browser. Open Workspace to download a workspace bundle.',
             'error',
           );
         });
@@ -641,29 +586,6 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [hydrated, persistenceOff, storageIssue]);
-
-  useEffect(() => {
-    if (persistenceOff || storageIssue?.kind === 'invalid' || backupSuspendedRef.current) return;
-    let cancelled = false;
-    void loadBackupHandle()
-      .then(async (handle) => {
-        if (cancelled || !handle) return;
-        setBackupHandle(handle);
-        const permission = await queryBackupPermission(handle);
-        if (cancelled) return;
-        setBackupState(
-          permission === 'granted'
-            ? 'ready'
-            : permission === 'prompt'
-              ? 'needs-permission'
-              : 'error',
-        );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [persistenceOff, storageIssue]);
 
 
   useEffect(() => {
@@ -828,22 +750,6 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [applyRemoteCollection, enqueueSync, syncFolder.state]);
-
-  useEffect(() => {
-    if (
-      !hydrated ||
-      persistenceOff ||
-      storageIssue?.kind === 'invalid' ||
-      backupState !== 'ready' ||
-      !backupHandle
-    ) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      void writeBackup(backupHandle);
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [collection, hydrated, persistenceOff, storageIssue, backupState, backupHandle, writeBackup]);
 
   // "/" focuses search, the way most library and editor tools behave.
   useEffect(() => {
@@ -1682,54 +1588,6 @@ export function App() {
     }
   }, [pushNotice]);
 
-  const handleSetupBackup = useCallback(async () => {
-    try {
-      const handle = await pickBackupFile();
-      if (!handle) return;
-      try {
-        await saveBackupHandle(handle);
-      } catch {
-        // The handle is remembered for this session only; the file still works.
-      }
-      backupSuspendedRef.current = false;
-      setBackupHandle(handle);
-      setBackupState('ready');
-      pushNotice('Auto-backup is on. Changes write to the chosen file.');
-    } catch {
-      setBackupState('error');
-      pushNotice('Could not set up auto-backup. Check the file permission and try again.', 'error');
-    }
-  }, [pushNotice]);
-
-  const handleReconnectBackup = useCallback(async () => {
-    if (!backupHandle) return;
-    try {
-      const permission = await requestBackupPermission(backupHandle);
-      if (permission === 'granted') {
-        setBackupState('ready');
-        pushNotice('Auto-backup reconnected.');
-      } else {
-        setBackupState('needs-permission');
-        pushNotice('Auto-backup still needs write permission.', 'error');
-      }
-    } catch {
-      setBackupState('error');
-      pushNotice('Could not reconnect auto-backup.', 'error');
-    }
-  }, [backupHandle, pushNotice]);
-
-  const handleDisableBackup = useCallback(async () => {
-    try {
-      await clearBackupHandle();
-    } catch {
-      // Turning it off for this session is still useful if the handle cannot be cleared.
-    }
-    setBackupHandle(null);
-    setBackupState('off');
-    setBackupSavedAt(null);
-    pushNotice('Auto-backup is off.');
-  }, [pushNotice]);
-
   const openWorkspace = useCallback(() => {
     setExportOpen(false);
     setTagManagerOpen(false);
@@ -1877,15 +1735,7 @@ export function App() {
         }
       : saveFailed
         ? { label: 'Local save failed', short: 'Save failed', tone: 'error' }
-        : backupWriting
-          ? { label: 'Backing up…', short: 'Saving', tone: 'busy' }
-          : backupState === 'ready'
-            ? { label: 'Backup on', short: 'Backup on', tone: 'ok' }
-            : backupState === 'needs-permission'
-              ? { label: 'Backup needs permission', short: 'Permission', tone: 'warn' }
-              : backupState === 'error'
-                ? { label: 'Backup needs attention', short: 'Attention', tone: 'error' }
-                : null;
+        : null;
 
   if (!hydrated) {
     return (
@@ -1989,8 +1839,8 @@ export function App() {
           <button
             type="button"
             className="btn btn--ghost btn--sm header__workspace"
-            aria-label={`Workspace and backup${saveStatus ? ` — ${saveStatus.label}` : ''}`}
-            title={`Workspace and backup${saveStatus ? ` — ${saveStatus.label}` : ''}`}
+            aria-label={`Workspace${saveStatus ? ` — ${saveStatus.label}` : ''}`}
+            title={`Workspace${saveStatus ? ` — ${saveStatus.label}` : ''}`}
             onClick={openWorkspace}
           >
             <ArchiveIcon size={16} />
@@ -2189,7 +2039,7 @@ export function App() {
           <SidePanelHeader
             id="workspace-title"
             title="Workspace"
-            subtitle="Back up, restore or share every library."
+            subtitle="Libraries, live sync folder and workspace bundle."
             icon={<ArchiveIcon size={18} />}
             onClose={() => setWorkspaceOpen(false)}
           />
@@ -2212,15 +2062,6 @@ export function App() {
               onImport={(file) => void handleWorkspaceImport(file)}
               onRenameLibrary={handleRenameLibrary}
               onDeleteLibrary={handleDeleteLibrary}
-              backupSupported={!persistenceOff && supportsAutoBackup()}
-              backupBlocked={storageIssue?.kind === 'invalid'}
-              backupState={backupState}
-              backupWriting={backupWriting}
-              backupName={backupHandle?.name ?? null}
-              backupSavedAt={backupSavedAt}
-              onSetupBackup={() => void handleSetupBackup()}
-              onReconnectBackup={() => void handleReconnectBackup()}
-              onDisableBackup={() => void handleDisableBackup()}
               sync={syncFolder}
               onConnectSync={() => void handleSetupSyncFolder()}
               onReconnectSync={() => void handleReconnectSyncFolder()}

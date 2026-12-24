@@ -32,8 +32,8 @@ images ≈ 111 KB.
   unmounts preview/renderer layers outside the near window, and large libraries
   virtualise card rows.
 - [ ] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
-  a Web Worker so large decks do not block the UI thread. Workspace export and
-  auto-backup zips already run in an inline worker.
+  a Web Worker so large decks do not block the UI thread. Workspace export
+  zips already run in an inline worker.
 - [ ] Downscale preview images to thumbnail size instead of storing
   full-resolution base64.
 - [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then

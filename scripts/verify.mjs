@@ -2612,15 +2612,29 @@ await page.waitForTimeout(150);
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
 const sessionAria = await page
-  .getByRole('button', { name: /Workspace and backup/ })
+  .getByRole('button', { name: /^Workspace/ })
   .getAttribute('aria-label');
 check(
   'session-only status is shown on the Workspace button',
   /Session only/.test(sessionAria ?? ''),
   sessionAria ?? '',
 );
-await page.getByRole('button', { name: /Workspace and backup/ }).click();
+await page.getByRole('button', { name: /^Workspace/ }).click();
 await page.waitForSelector('#workspace-title');
+const workspacePanel = page.locator('.workspace-panel');
+const workspacePanelText = await workspacePanel.innerText();
+const bundleSection = page.locator('section[aria-labelledby="workspace-bundle-title"]');
+check(
+  'workspace panel presents sync folder and workspace bundle without auto-backup',
+  (await page.locator('#sync-folder-title').count()) === 1 &&
+    /Sync folder/.test(workspacePanelText) &&
+    /Workspace bundle/.test(workspacePanelText) &&
+    (await bundleSection.getByRole('button', { name: /Download workspace/ }).count()) === 1 &&
+    (await bundleSection.getByRole('button', { name: 'Import workspace…', exact: true }).count()) === 1 &&
+    !/Auto-backup/i.test(workspacePanelText) &&
+    (await page.getByRole('button', { name: /Choose backup file|Change file|Turn off/i }).count()) === 0,
+  workspacePanelText,
+);
 check(
   'narrow drawer uses a modal backdrop',
   (await page.locator('.drawer-backdrop').count()) === 1,
@@ -2674,7 +2688,7 @@ const restoredFocus = await page.evaluate(
 );
 check(
   'drawer restores focus to its trigger',
-  /Workspace and backup/.test(restoredFocus),
+  /^Workspace/.test(restoredFocus),
   restoredFocus,
 );
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
@@ -2696,7 +2710,7 @@ await page.keyboard.press('Escape');
 check('workspace import keeps every slide', (await cards()) === 9, String(await cards()));
 
 // Rename the imported library, then delete it.
-await page.getByRole('button', { name: /Workspace and backup/ }).click();
+await page.getByRole('button', { name: /^Workspace/ }).click();
 await page.waitForSelector('#workspace-title');
 const importedName = page.getByRole('textbox', { name: /Rename Main library 2/ });
 await importedName.fill('Shared deck');
@@ -3057,7 +3071,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   });
   await unsupportedPage.goto(URL, { waitUntil: 'load' });
   await unsupportedPage.waitForSelector('.header');
-  await unsupportedPage.getByRole('button', { name: /Workspace and backup/ }).click();
+  await unsupportedPage.getByRole('button', { name: /^Workspace/ }).click();
   await unsupportedPage.waitForSelector('#sync-folder-title');
   const syncSection = unsupportedPage.locator('section[aria-labelledby="sync-folder-title"]');
   check(
@@ -3080,7 +3094,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   });
   await errorPage.goto(URL, { waitUntil: 'load' });
   await errorPage.waitForSelector('.header');
-  await errorPage.getByRole('button', { name: /Workspace and backup/ }).click();
+  await errorPage.getByRole('button', { name: /^Workspace/ }).click();
   await errorPage.waitForSelector('#sync-folder-title');
   await errorPage.locator('section[aria-labelledby="sync-folder-title"]').getByRole('button', { name: /Choose sync folder/ }).click();
   await errorPage.waitForFunction(() =>
@@ -3115,7 +3129,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   await pageB.waitForSelector('.header');
 
   const connectSync = async (p) => {
-    await p.getByRole('button', { name: /Workspace and backup/ }).click();
+    await p.getByRole('button', { name: /^Workspace/ }).click();
     await p.waitForSelector('#sync-folder-title');
     const section = p.locator('section[aria-labelledby="sync-folder-title"]');
     await section.getByRole('button', { name: /Choose sync folder/ }).click();
@@ -3127,7 +3141,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     await p.waitForSelector('.drawer', { state: 'detached' });
   };
   const disconnectSync = async (p) => {
-    await p.getByRole('button', { name: /Workspace and backup/ }).click();
+    await p.getByRole('button', { name: /^Workspace/ }).click();
     await p.waitForSelector('#sync-folder-title');
     const section = p.locator('section[aria-labelledby="sync-folder-title"]');
     await section.getByRole('button', { name: 'Disconnect' }).click();
@@ -3143,7 +3157,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   // library id, then disconnect to simulate offline work.
   await connectSync(pageA);
   await connectSync(pageB);
-  await pageA.getByRole('button', { name: /Workspace and backup/ }).click();
+  await pageA.getByRole('button', { name: /^Workspace/ }).click();
   await pageA.waitForSelector('#sync-folder-title');
   const connectedSyncText = await pageA.locator('section[aria-labelledby="sync-folder-title"]').innerText();
   check(
