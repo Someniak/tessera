@@ -17,17 +17,20 @@ Ordered by likely impact. Measured with `test_data/aptia.pptx` (389 KB,
 9 slides): slide JSON ≈ 128 KB, of which preview JSON ≈ 125 KB and base64
 images ≈ 111 KB.
 
-- [ ] Stop deep-cloning library snapshots on every import
+- [x] Stop deep-cloning library snapshots on every import
   (`src/lib/history.ts`). `JSON.parse(JSON.stringify(slides))` copies every
-  preview and base64 image, and no UI reads the snapshots. Use structural
-  sharing (updates are already immutable) or drop `preview` and rebuild it
-  from the deck on restore.
+  preview and base64 image, and no UI reads the snapshots. Snapshots now share
+  immutable slide arrays structurally, and changelog/trash history snapshots do
+  too.
 - [ ] Stop recording unused library snapshots, or gate them behind a history
   UI. This also keeps the persisted collection small.
-- [ ] Evict parsed presentations from the `presentations` cache in
+- [x] Evict parsed presentations from the `presentations` cache in
   `src/lib/render.ts` with an LRU, and drop decks that no slide references.
-- [ ] Unmount off-screen thumbnails or virtualise the grid. `RenderedSlide`
-  flips `visible` once and stays mounted after first intersection.
+  Parsed decks use a 6-entry LRU; unreferenced deck bytes, IndexedDB rows and
+  parsed presentations are pruned after state settles.
+- [x] Unmount off-screen thumbnails or virtualise the grid. `SlideThumb`
+  unmounts preview/renderer layers outside the near window, and large libraries
+  virtualise card rows.
 - [ ] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
   a Web Worker so large decks do not block the UI thread. Workspace export and
   auto-backup zips already run in an inline worker.

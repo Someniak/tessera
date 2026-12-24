@@ -38,6 +38,17 @@ export function getAllDecks(): StoredDeck[] {
   return [...decks.values()];
 }
 
+/** Removes decks no slide, trash entry or history state references. */
+export function pruneDecks(referencedIds: ReadonlySet<string>): StoredDeck[] {
+  const removed: StoredDeck[] = [];
+  for (const [id, deck] of [...decks.entries()]) {
+    if (referencedIds.has(id)) continue;
+    decks.delete(id);
+    removed.push(deck);
+  }
+  return removed;
+}
+
 /** Restores persisted decks and keeps new deck ids clear of stored ones. */
 export function adoptDecks(entries: readonly StoredDeck[]): void {
   decks.clear();
