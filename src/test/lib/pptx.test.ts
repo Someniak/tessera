@@ -51,6 +51,29 @@ describe('buildPptxParts', () => {
   });
 });
 
+describe('slide XML content fingerprints', () => {
+  async function zipFromParts(parts: Record<string, string>): Promise<Blob> {
+    const zip = new JSZip();
+    for (const [path, xml] of Object.entries(parts)) zip.file(path, xml);
+    return zip.generateAsync({ type: 'blob' });
+  }
+
+  it('hashes identical zip content identically and changes when slide XML changes', async () => {
+    const first = await readPptx(await zipFromParts(buildPptxParts(SLIDES)));
+    const second = await readPptx(await zipFromParts(buildPptxParts(SLIDES)));
+    expect(first[0]?.contentHash).toBeTruthy();
+    expect(first[0]?.contentHash).toBe(second[0]?.contentHash);
+
+    const changedSlides: ExportSlide[] = [
+      { title: 'Project Plan', body: ['Quarterly delivery plan', 'Owner: Platform team'] },
+      { title: 'Risks & <Escapes>', body: ['Different body'] },
+    ];
+    const changed = await readPptx(await zipFromParts(buildPptxParts(changedSlides)));
+    expect(changed[0]?.contentHash).toBe(first[0]?.contentHash);
+    expect(changed[1]?.contentHash).not.toBe(first[1]?.contentHash);
+  });
+});
+
 describe('pptx round-trip', () => {
   it('reads back the slides written by the exporter', async () => {
     const blob = await buildPptxBlob(SLIDES);

@@ -1,6 +1,6 @@
 import {
   buildPresentation,
-  parseZip,
+  parseZipLazyMedia,
   renderSlide,
   type PresentationData,
   type SlideHandle,
@@ -14,6 +14,7 @@ import { getDeck } from './decks.ts';
  */
 
 const presentations = new Map<string, Promise<PresentationData | null>>();
+const loadedPresentations = new Map<string, PresentationData>();
 
 export function loadPresentation(deckId: string): Promise<PresentationData | null> {
   let pending = presentations.get(deckId);
@@ -22,8 +23,12 @@ export function loadPresentation(deckId: string): Promise<PresentationData | nul
       const deck = getDeck(deckId);
       if (!deck) return null;
       try {
-        const files = await parseZip(deck.bytes);
-        return buildPresentation(files, { lazySlides: true });
+        // Lazy media keeps image bytes indexed instead of decoded up front;
+        // lazy slides defers shape/table/chart parsing until a slide renders.
+        const files = await parseZipLazyMedia(deck.bytes);
+        const presentation = buildPresentation(files, { lazySlides: true });
+        loadedPresentations.set(deckId, presentation);
+        return presentation;
       } catch {
         return null;
       }
@@ -31,6 +36,11 @@ export function loadPresentation(deckId: string): Promise<PresentationData | nul
     presentations.set(deckId, pending);
   }
   return pending;
+}
+
+/** Already-parsed presentation, so re-entering the viewport renders without a flash. */
+export function getCachedPresentation(deckId: string): PresentationData | null {
+  return loadedPresentations.get(deckId) ?? null;
 }
 
 export function renderThumbnail(
@@ -44,6 +54,154 @@ export function renderThumbnail(
   host.appendChild(handle.element);
   normaliseSymbolBullets(handle.element);
   return handle;
+}
+
+/** At most this many slide handles are rendered per animation frame. */
+export const MAX_RENDERS_PER_FRAME = 2;
+/** Stop starting new renders in a frame once this time budget is spent. */
+export const RENDER_FRAME_BUDGET_MS = 6;
+
+export type RenderPriority = 'visible' | 'near' | 'deferred';
+
+const PRIORITY_RANK: Record<RenderPriority, number> = {
+  visible: 0,
+  near: 1,
+  deferred: 2,
+};
+
+interface RenderTask {
+  task: () => void;
+  priority: number;
+  sequence: number;
+  cancelled: boolean;
+}
+
+const taskQueue: RenderTask[] = [];
+let nextSequence = 0;
+let scheduledFrame: { cancel: () => void } | null = null;
+
+function now(): number {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+function priorityRank(priority: RenderPriority | number | undefined): number {
+  if (typeof priority === 'number') {
+    return Number.isFinite(priority) ? priority : PRIORITY_RANK.near;
+  }
+  return PRIORITY_RANK[priority ?? 'near'];
+}
+
+function requestFrame(callback: () => void): { cancel: () => void } {
+  if (
+    typeof requestAnimationFrame === 'function' &&
+    typeof cancelAnimationFrame === 'function'
+  ) {
+    const id = requestAnimationFrame(callback);
+    return { cancel: () => cancelAnimationFrame(id) };
+  }
+  const id = setTimeout(callback, 0);
+  return { cancel: () => clearTimeout(id) };
+}
+
+function takeNextTask(): RenderTask | null {
+  let bestIndex = -1;
+  for (let index = 0; index < taskQueue.length; index += 1) {
+    const candidate = taskQueue[index]!;
+    if (candidate.cancelled) continue;
+    if (bestIndex === -1) {
+      bestIndex = index;
+      continue;
+    }
+    const best = taskQueue[bestIndex]!;
+    if (
+      candidate.priority < best.priority ||
+      (candidate.priority === best.priority &&
+        candidate.sequence < best.sequence)
+    ) {
+      bestIndex = index;
+    }
+  }
+  if (bestIndex === -1) {
+    taskQueue.length = 0;
+    return null;
+  }
+  const [entry] = taskQueue.splice(bestIndex, 1);
+  return entry ?? null;
+}
+
+function scheduleNextFrame(): void {
+  if (scheduledFrame !== null || taskQueue.length === 0) return;
+  scheduledFrame = requestFrame(() => {
+    scheduledFrame = null;
+    const frameStart = now();
+    let rendered = 0;
+    while (rendered < MAX_RENDERS_PER_FRAME && taskQueue.length > 0) {
+      if (rendered > 0 && now() - frameStart >= RENDER_FRAME_BUDGET_MS) break;
+      const entry = takeNextTask();
+      if (!entry) break;
+      if (entry.cancelled) continue;
+      rendered += 1;
+      try {
+        entry.task();
+      } catch {
+        // A failed slide render leaves the captured preview/fallback visible.
+      }
+    }
+    if (taskQueue.length > 0) scheduleNextFrame();
+  });
+}
+
+export interface ScheduleRenderOptions {
+  /** Higher-priority work runs before queued overscan/deferred renders. */
+  priority?: RenderPriority | number;
+}
+
+const taskByCancel = new WeakMap<() => void, RenderTask>();
+
+/**
+ * Queue a synchronous slide render for the next animation frame, throttled by
+ * a per-frame count and time budget. Priority ordering keeps visible cards
+ * ahead of overscan cards that queued first. Returns a cancel function;
+ * cancelling a queued task prevents the render work entirely.
+ */
+export function scheduleRenderTask(
+  task: () => void,
+  options: ScheduleRenderOptions = {},
+): () => void {
+  const entry: RenderTask = {
+    task,
+    priority: priorityRank(options.priority),
+    sequence: nextSequence,
+    cancelled: false,
+  };
+  nextSequence += 1;
+  taskQueue.push(entry);
+  scheduleNextFrame();
+  const cancel = () => {
+    if (entry.cancelled) return;
+    entry.cancelled = true;
+    const index = taskQueue.indexOf(entry);
+    if (index !== -1) taskQueue.splice(index, 1);
+  };
+  taskByCancel.set(cancel, entry);
+  return cancel;
+}
+
+/**
+ * Re-ranks an already-queued task (for example when an overscan card scrolls
+ * into the real viewport) without cancelling or redoing its work.
+ */
+export function setRenderTaskPriority(
+  cancel: (() => void) | null | undefined,
+  priority: RenderPriority | number,
+): void {
+  if (!cancel) return;
+  const entry = taskByCancel.get(cancel);
+  if (!entry || entry.cancelled) return;
+  entry.priority = priorityRank(priority);
 }
 
 /**
@@ -63,20 +221,54 @@ const SYMBOL_BULLETS: Record<string, string> = {
   q: '\u2751',
 };
 
+const SYMBOL_FONT = /wingdings|webdings|symbol/i;
+const SYMBOL_BULLET_ENTRIES = Object.entries(SYMBOL_BULLETS);
+const SYMBOL_SPECIFIC_TEXT = /[\u00d8\u00fc\u00a7]/;
+const SYMBOL_LEADING_KEY = new Set(['n', 'l', 'u', 'v', 'w', 'q']);
+
+function parentInlineFontFamily(node: Text, root: HTMLElement): string | null {
+  let element = node.parentElement;
+  while (element) {
+    const inline = element.style?.fontFamily;
+    if (inline) return inline;
+    const attr = element.getAttribute?.('font-family');
+    if (attr) return attr;
+    if (element === root) break;
+    element = element.parentElement;
+  }
+  return null;
+}
+
+function looksLikeSymbolText(text: string): boolean {
+  if (SYMBOL_SPECIFIC_TEXT.test(text)) return true;
+  const trimmed = text.trimStart();
+  return trimmed.length > 0 && SYMBOL_LEADING_KEY.has(trimmed[0] ?? '');
+}
+
 export function normaliseSymbolBullets(root: HTMLElement): void {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const nodes: Text[] = [];
   while (walker.nextNode()) {
-    if (walker.currentNode instanceof Text) nodes.push(walker.currentNode);
-  }
-  for (const node of nodes) {
+    const node = walker.currentNode;
+    if (!(node instanceof Text)) continue;
+    const original = node.textContent ?? '';
+    if (original === '') continue;
     const parent = node.parentElement;
     if (!parent) continue;
-    const family = getComputedStyle(parent).fontFamily;
-    if (!/wingdings|webdings|symbol/i.test(family)) continue;
-    let text = node.textContent ?? '';
+
+    // The renderer emits font-family inline on bullet/run/paragraph spans.
+    // Check that first: it avoids a forced style/layout query per text node.
+    const inlineFamily = parentInlineFontFamily(node, root);
+    if (inlineFamily !== null) {
+      if (!SYMBOL_FONT.test(inlineFamily)) continue;
+    } else {
+      if (!looksLikeSymbolText(original)) continue;
+      const computedFamily = getComputedStyle(parent).fontFamily;
+      if (!SYMBOL_FONT.test(computedFamily)) continue;
+    }
+
+    let text = original;
     let changed = false;
-    for (const [from, to] of Object.entries(SYMBOL_BULLETS)) {
+    for (const [from, to] of SYMBOL_BULLET_ENTRIES) {
       if (text.includes(from)) {
         text = text.split(from).join(to);
         changed = true;

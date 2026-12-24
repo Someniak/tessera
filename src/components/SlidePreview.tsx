@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type {
   PreviewParagraph,
   PreviewShape,
@@ -17,7 +18,9 @@ const pct = (value: number, total: number) => `${(value / total) * 100}%`;
  * Scales the geometry captured at import into the thumbnail box. Text uses
  * container query units so it keeps its size relative to the slide.
  */
-export function SlidePreviewCanvas({ preview }: SlidePreviewCanvasProps) {
+export const SlidePreviewCanvas = memo(function SlidePreviewCanvas({
+  preview,
+}: SlidePreviewCanvasProps) {
   return (
     <span
       className="preview"
@@ -28,7 +31,7 @@ export function SlidePreviewCanvas({ preview }: SlidePreviewCanvasProps) {
       ))}
     </span>
   );
-}
+});
 
 function Shape({ shape, preview }: { shape: PreviewShape; preview: SlidePreview }) {
   const box = {
@@ -39,7 +42,17 @@ function Shape({ shape, preview }: { shape: PreviewShape; preview: SlidePreview 
   };
 
   if (shape.kind === 'image') {
-    return <img className="preview__image" src={shape.src} alt="" style={box} />;
+    return (
+      <img
+        className="preview__image"
+        src={shape.src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        style={box}
+      />
+    );
   }
 
   if (shape.kind === 'table') {

@@ -1,17 +1,19 @@
 import type { Slide, SlideRepository, SlideVersion } from './types.ts';
+import { createSlideId } from './import.ts';
+import { resolveCurrentVersion } from './selection.ts';
 
 /** Next free version number for a slide. */
 export function nextVersionNumber(slide: Slide): number {
   return Math.max(0, ...slide.versions.map((v) => v.version)) + 1;
 }
 
-/** The slide's current (newest) version, if it has one. */
+/** The slide's current/default version, if it has one. */
 export function latestOf(slide: Slide): SlideVersion | undefined {
-  return slide.versions[slide.versions.length - 1];
+  return resolveCurrentVersion(slide);
 }
 
 export function isCurrentVersion(slide: Slide, versionNumber: number): boolean {
-  return latestOf(slide)?.version === versionNumber;
+  return resolveCurrentVersion(slide)?.version === versionNumber;
 }
 
 export interface RestoreOutcome {
@@ -21,11 +23,10 @@ export interface RestoreOutcome {
 }
 
 /**
- * Restores an older version by appending it as a new version.
+ * Makes an existing version the slide's current/default version.
  *
- * History is append-only: restoring never deletes or rewrites the versions in
- * between, so the trail of what happened stays intact and a restore is itself
- * undoable by restoring the version it superseded.
+ * History stays append-only and untouched: no version is added, renumbered or
+ * removed, so newer versions remain available and the selection is undoable.
  */
 export function restoreVersion(
   repository: SlideRepository,
@@ -33,30 +34,224 @@ export function restoreVersion(
   versionNumber: number,
   now: Date = new Date(),
 ): RestoreOutcome {
-  const slide = repository.slides.find((s) => s.id === slideId);
+  const slide = repository.slides.find((entry) => entry.id === slideId);
   if (!slide) return { repository, restored: null };
-
-  const source = slide.versions.find((v) => v.version === versionNumber);
+  const source = slide.versions.find((version) => version.version === versionNumber);
   if (!source) return { repository, restored: null };
+  if (source.movedOffTo) return { repository, restored: null };
   if (isCurrentVersion(slide, versionNumber)) return { repository, restored: null };
 
+  return {
+    repository: {
+      ...repository,
+      updatedAt: now.toISOString(),
+      slides: repository.slides.map((entry) =>
+        entry.id === slideId
+          ? { ...entry, currentVersionNumber: versionNumber }
+          : entry,
+      ),
+    },
+    restored: source,
+  };
+}
+
+export interface SplitVersionOutcome {
+  repository: SlideRepository;
+  /** The newly created single-version slide, or null when nothing changed. */
+  newSlide: Slide | null;
+}
+
+/**
+ * Splits a slide version out into a new independent slide with one version.
+ * The original slide and all of its history remain, but the source version is
+ * marked as moved-off to the new slide. The new slide copies tags, tag
+ * provenance and classification overrides so it stays filed in context.
+ */
+export function splitVersionToNewSlide(
+  repository: SlideRepository,
+  slideId: string,
+  versionNumber: number,
+  now: Date = new Date(),
+): SplitVersionOutcome {
+  const slide = repository.slides.find((entry) => entry.id === slideId);
+  if (!slide) return { repository, newSlide: null };
+  const source = slide.versions.find((version) => version.version === versionNumber);
+  if (!source) return { repository, newSlide: null };
+
   const at = now.toISOString();
-  const restored: SlideVersion = {
-    version: nextVersionNumber(slide),
+  const copiedVersion: SlideVersion = {
+    ...source,
+    version: 1,
     updatedAt: at,
     title: source.title,
     body: [...source.body],
+    ...(source.preview ? { preview: source.preview } : {}),
+    ...(source.source ? { source: { ...source.source } } : {}),
+    ...(source.classification ? { classification: source.classification } : {}),
+    ...(source.sourceContext ? { sourceContext: { ...source.sourceContext } } : {}),
+    ...(source.movedOffTo ? { movedOffTo: source.movedOffTo } : {}),
+  };
+  const nextNumber =
+    repository.slides.reduce((maximum, entry) => Math.max(maximum, entry.number), 0) + 1;
+  const newSlide: Slide = {
+    id: createSlideId(),
+    number: nextNumber,
+    tagIds: [...slide.tagIds],
+    ...(slide.tagLinks !== undefined
+      ? { tagLinks: slide.tagLinks.map((link) => ({ ...link })) }
+      : {}),
+    ...(slide.tagSuggestions !== undefined
+      ? { tagSuggestions: slide.tagSuggestions.map((suggestion) => ({ ...suggestion })) }
+      : {}),
+    ...(slide.dismissedTagIds !== undefined
+      ? { dismissedTagIds: [...slide.dismissedTagIds] }
+      : {}),
+    ...(slide.classificationOverrides !== undefined
+      ? { classificationOverrides: { ...slide.classificationOverrides } }
+      : {}),
+    splitFrom: { sourceSlideId: slideId, sourceVersionNumber: versionNumber, splitAt: at },
+    visual: slide.visual,
+    ...(slide.imageLabel !== undefined ? { imageLabel: slide.imageLabel } : {}),
+    versions: [copiedVersion],
+  };
+  const wasCurrent = resolveCurrentVersion(slide)?.version === versionNumber;
+  const updatedSourceVersions = slide.versions.map((version) =>
+    version.version === versionNumber
+      ? { ...version, movedOffTo: { slideId: newSlide.id, movedAt: at } }
+      : version,
+  );
+  if (copiedVersion.movedOffTo) delete copiedVersion.movedOffTo;
+  const remainingActive = slide.versions.filter(
+    (version) => version.version !== versionNumber && !version.movedOffTo,
+  );
+  const replacementCurrent = wasCurrent
+    ? ([...remainingActive].reverse().find((version) => version.version < versionNumber) ??
+      remainingActive[0])
+    : undefined;
+  const updatedSourceSlide: Slide = {
+    ...slide,
+    versions: updatedSourceVersions,
+    ...(replacementCurrent !== undefined
+      ? { currentVersionNumber: replacementCurrent.version }
+      : {}),
   };
 
   return {
     repository: {
       ...repository,
+      slides: [
+        ...repository.slides.map((entry) =>
+          entry.id === slideId ? updatedSourceSlide : entry,
+        ),
+        newSlide,
+      ],
       updatedAt: at,
-      slides: repository.slides.map((s) =>
-        s.id === slideId ? { ...s, versions: [...s.versions, restored] } : s,
-      ),
     },
-    restored,
+    newSlide,
+  };
+}
+
+export interface SplitReturnInfo {
+  targetSlideId: string;
+  targetSlideNumber?: number | undefined;
+  canReturn: boolean;
+  reason?: string | undefined;
+}
+
+/** Whether a moved-off version can safely be returned to its source slide. */
+export function splitReturnInfo(
+  repository: SlideRepository,
+  sourceSlideId: string,
+  versionNumber: number,
+): SplitReturnInfo | undefined {
+  const sourceSlide = repository.slides.find((slide) => slide.id === sourceSlideId);
+  const source = sourceSlide?.versions.find((version) => version.version === versionNumber);
+  const moved = source?.movedOffTo;
+  if (!moved) return undefined;
+  const target = repository.slides.find((slide) => slide.id === moved.slideId);
+  if (!target) {
+    const inTrash = (repository.trash ?? []).some(
+      (entry) => entry.kind === 'slide' && entry.slide.id === moved.slideId,
+    );
+    return {
+      targetSlideId: moved.slideId,
+      canReturn: false,
+      reason: inTrash
+        ? 'The split slide is in Trash. Restore it first.'
+        : 'The split slide no longer exists (it may have been merged with another slide).',
+    };
+  }
+  if (target.versions.length !== 1) {
+    return {
+      targetSlideId: target.id,
+      targetSlideNumber: target.number,
+      canReturn: false,
+      reason: 'The split slide has been matched with another version or slide.',
+    };
+  }
+  const origin = target.splitFrom;
+  if (
+    origin &&
+    (origin.sourceSlideId !== sourceSlideId || origin.sourceVersionNumber !== versionNumber)
+  ) {
+    return {
+      targetSlideId: target.id,
+      targetSlideNumber: target.number,
+      canReturn: false,
+      reason: 'The split slide origin no longer matches this version.',
+    };
+  }
+  return {
+    targetSlideId: target.id,
+    targetSlideNumber: target.number,
+    canReturn: true,
+  };
+}
+
+export interface ReturnSplitOutcome {
+  repository: SlideRepository;
+  removedSlideId: string | null;
+  reason?: string | undefined;
+}
+
+/**
+ * Returns a moved-off split slide to its source slide by removing the separate
+ * single-version slide and clearing the moved-off marker. Refuses when the
+ * split slide has meanwhile gained versions or been merged/matched away.
+ */
+export function returnSplitVersion(
+  repository: SlideRepository,
+  sourceSlideId: string,
+  versionNumber: number,
+  now: Date = new Date(),
+): ReturnSplitOutcome {
+  const info = splitReturnInfo(repository, sourceSlideId, versionNumber);
+  if (!info) return { repository, removedSlideId: null };
+  if (!info.canReturn) {
+    return { repository, removedSlideId: null, reason: info.reason };
+  }
+  const at = now.toISOString();
+  return {
+    repository: {
+      ...repository,
+      slides: repository.slides
+        .filter((slide) => slide.id !== info.targetSlideId)
+        .map((slide) =>
+          slide.id === sourceSlideId
+            ? {
+                ...slide,
+                versions: slide.versions.map((version) => {
+                  if (version.version !== versionNumber) return version;
+                  const { movedOffTo: _moved, ...rest } = version;
+                  return rest;
+                }),
+              }
+            : slide,
+        )
+        .map((slide, index) => ({ ...slide, number: index + 1 })),
+      updatedAt: at,
+    },
+    removedSlideId: info.targetSlideId,
   };
 }
 

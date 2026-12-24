@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SAMPLE_SELECTION, sampleRepository } from '../fixtures/repository.ts';
 import { planExport } from '../../lib/selection.ts';
 import { fileImportedSlides } from '../../lib/import.ts';
-import { UNTAGGED, groupByTag, primaryTag } from '../../lib/grouping.ts';
+import { NEEDS_REVIEW, groupByTag, primaryTag } from '../../lib/grouping.ts';
 
 /**
  * These tests pin the model: slides form one flat pool, grouped for browsing by
@@ -50,24 +50,39 @@ describe('slides form a flat pool grouped by topic, not sections', () => {
     expect(filtered.some((s) => s.id === 'slide-1')).toBe(true);
   });
 
-  it('groups are ordered by tag declaration, not by narrative sequence', () => {
+  it('groups are ordered with Untagged first, then tag declaration', () => {
     const repo = sampleRepository();
     const groups = groupByTag(repo, repo.slides);
     expect(groups.map((g) => g.id)).toEqual([
+      NEEDS_REVIEW,
       'planning',
       'metrics',
       'risk',
       'delivery',
-      UNTAGGED,
     ]);
+    expect(groups[0]?.title).toBe('Untagged');
   });
 
-  it('keeps untagged slides reachable in a trailing group', () => {
+  it('keeps untagged slides reachable in the leading Untagged group', () => {
     const repo = sampleRepository();
     const groups = groupByTag(repo, repo.slides);
-    const last = groups.at(-1)!;
-    expect(last.id).toBe(UNTAGGED);
-    expect(last.slides.map((s) => s.id)).toEqual(['slide-5']);
+    const first = groups[0]!;
+    expect(first.id).toBe(NEEDS_REVIEW);
+    expect(first.slides.map((s) => s.id)).toEqual(['slide-5']);
+  });
+
+  it('keeps suggested-but-untagged slides in Untagged first', () => {
+    const repo = sampleRepository();
+    repo.slides[4] = {
+      ...repo.slides[4]!,
+      tagSuggestions: [
+        { tagId: 'metrics', signal: 'vocabulary', score: 0.45 },
+      ],
+    };
+    const groups = groupByTag(repo, repo.slides);
+    expect(groups[0]?.id).toBe(NEEDS_REVIEW);
+    expect(groups[0]?.title).toBe('Untagged');
+    expect(groups[0]?.slides.map((s) => s.id)).toEqual(['slide-5']);
   });
 
   it('exporting a subset does not alter the slides left out', () => {
@@ -87,13 +102,10 @@ describe('slides form a flat pool grouped by topic, not sections', () => {
     expect(repo.slides).toHaveLength(5);
   });
 
-  it('re-importing a title versions the existing slide rather than duplicating it', () => {
+  it('re-importing a similar slide with the same title versions it rather than duplicating it', () => {
     const repo = sampleRepository();
     const next = fileImportedSlides(repo, {
-      slides: [{ title: 'Plan', body: ['Gamma'] }],
-      position: 'end',
-      versioning: 'newVersions',
-      tags: 'unsorted',
+      slides: [{ title: 'Plan', body: ['Alpha', 'Beta', 'Gamma'] }],
       fileName: 'revision.pptx',
     });
     const matches = next.slides.filter((s) => s.versions.some((v) => v.title === 'Plan'));

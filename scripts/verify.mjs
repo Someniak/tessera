@@ -2,7 +2,15 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { ALL_TITLES, TMP, seedLibrary, writeDeck } from './fixtures.mjs';
+import {
+  ALL_TITLES,
+  TMP,
+  openToolPanel,
+  seedLibrary,
+  toolButton,
+  writeDeck,
+  writeImportFolder,
+} from './fixtures.mjs';
 
 const BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
 // The app persists to IndexedDB; tests opt out so every run starts empty.
@@ -26,24 +34,50 @@ const fresh = async (options) => {
   await seedLibrary(page, options);
   await page.waitForSelector('.card');
 };
-const pressed = () => page.locator('.card[aria-pressed="true"]').count();
+const pressed = () => page.locator('.card[data-selected="true"]').count();
 const cards = () => page.locator('.card').count();
-const openImport = async () => {
-  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-  await page.waitForSelector('.drawer');
+const cardWithTitle = (title) =>
+  page.locator('.card').filter({
+    has: page.locator('.card__name', { hasText: new RegExp(`^${title}$`) }),
+  });
+const importFiles = async (files) => {
+  await page.locator('#import-file').setInputFiles(files);
+  await page.waitForTimeout(500);
+};
+const openExportPanel = async () => {
+  await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+  await page.waitForSelector('#selection-order');
 };
 const openExport = async () => {
-  await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+  await openExportPanel();
+  await page.locator('#selection-order').getByRole('button', { name: 'Export slides' }).click();
   await page.waitForSelector('.drawer');
+  if ((await page.locator('#tools-panel').count()) > 0) {
+    await page.waitForSelector('#tools-panel', { state: 'detached' });
+  }
 };
 const clearSelection = async () => {
   // Deselect every pressed card directly; group buttons are tested separately.
   for (;;) {
-    const card = page.locator('.card[aria-pressed="true"]').first();
+    const card = page.locator('.card[data-selected="true"] .card__meta').first();
     if ((await card.count()) === 0) break;
     await card.click();
   }
 };
+const openFilters = async () => {
+  const trigger = page.locator('.filters-trigger');
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+  await page.waitForSelector('.filters-popover');
+};
+const closeFilters = async () => {
+  const trigger = page.locator('.filters-trigger');
+  if ((await trigger.count()) > 0 && (await trigger.getAttribute('aria-expanded')) === 'true') {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(80);
+  }
+};
+const toolsButton = (tool) => toolButton(page, tool);
+const openTool = (tool) => openToolPanel(page, tool);
 
 const twoPath = await writeDeck('two-slides', ['New Topic', 'Second Topic']);
 const allRevisedPath = await writeDeck('all-revised', ALL_TITLES, true);
@@ -68,23 +102,301 @@ check('tag clear removes every slide carrying it', (await pressed()) === 0, Stri
 
 // Grouping toggle flattens the pool without losing slides.
 const groupsBefore = await page.locator('.group__title').count();
-await page.locator('.pill', { hasText: 'Grouped' }).click();
+await page.locator('.toolbar__toggle', { hasText: 'Grouped' }).click();
 await page.waitForTimeout(150);
 check('ungrouped view hides group headings', (await page.locator('.group__title').count()) === 0);
 check('ungrouped view keeps every slide', (await cards()) === 9, String(await cards()));
-await page.locator('.pill', { hasText: 'Ungrouped' }).click();
+await page.locator('.toolbar__toggle', { hasText: 'Ungrouped' }).click();
 await page.waitForTimeout(150);
 check('regrouping restores headings', (await page.locator('.group__title').count()) === groupsBefore);
 
 await clearSelection();
 check('selection cleared', (await pressed()) === 0, String(await pressed()));
-await openExport();
-check('export disabled when nothing selected', await page.locator('.btn--primary.btn--block').isDisabled());
-await page.locator('.dialog__close').click();
+await openExportPanel();
+check(
+  'export panel opens from the header and blocks export when nothing selected',
+  (await page.locator('#selection-order').isVisible()) &&
+    (await page.locator('#selection-order').getByRole('button', { name: 'Export slides' }).isDisabled()),
+);
+await page.keyboard.press('Escape');
+
+// ---------- thumbnail hover preview and click lightbox ----------
+await fresh();
+const previewCard = cardWithTitle('Project Plan');
+const previewFrame = previewCard.locator('.card__frame');
+await previewFrame.hover();
+await page.waitForSelector('.slide-hover-preview');
+const previewPositions = await page.evaluate(() => {
+  const frame = document.querySelector('.card__frame')?.getBoundingClientRect();
+  const preview = document.querySelector('.slide-hover-preview')?.getBoundingClientRect();
+  return frame && preview
+    ? {
+        frameLeft: frame.left,
+        frameRight: frame.right,
+        previewLeft: preview.left,
+        previewRight: preview.right,
+      }
+    : null;
+});
+check(
+  'hovering a slide picture shows a larger preview next to it',
+  (await page.locator('.slide-hover-preview').isVisible()) &&
+    (await page.locator('.slide-hover-preview .thumb-wrap').count()) === 1 &&
+    previewPositions !== null &&
+    (previewPositions.previewLeft >= previewPositions.frameRight ||
+      previewPositions.previewRight <= previewPositions.frameLeft),
+  JSON.stringify(previewPositions),
+);
+await page.mouse.move(0, 0);
+await page.waitForSelector('.slide-hover-preview', { state: 'detached' });
+check(
+  'hover preview disappears directly when the pointer leaves',
+  (await page.locator('.slide-hover-preview').count()) === 0,
+);
+await previewFrame.click();
+await page.waitForSelector('.slide-lightbox');
+check(
+  'clicking a slide picture opens the preview dialog without selecting it',
+  (await page.locator('.slide-lightbox__dialog').isVisible()) &&
+    (await pressed()) === 0 &&
+    (await previewCard.getAttribute('data-selected')) === 'false' &&
+    (await page.locator('.slide-lightbox__title').innerText()) === 'Project Plan' &&
+    (await page.locator('.slide-lightbox__nav--prev').isDisabled()) &&
+    (await page.locator('.slide-lightbox__nav--next').isEnabled()),
+  `${await pressed()} selected`,
+);
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(80);
+check(
+  'right arrow previews the next slide',
+  (await page.locator('.slide-lightbox__title').innerText()) === 'Agenda',
+  await page.locator('.slide-lightbox__title').innerText(),
+);
+await page.keyboard.press('ArrowLeft');
+await page.waitForTimeout(80);
+check(
+  'left arrow previews the previous slide',
+  (await page.locator('.slide-lightbox__title').innerText()) === 'Project Plan',
+  await page.locator('.slide-lightbox__title').innerText(),
+);
+await page.locator('.slide-lightbox__nav--next').click();
+await page.waitForTimeout(80);
+check(
+  'next button previews the next slide',
+  (await page.locator('.slide-lightbox__title').innerText()) === 'Agenda',
+  await page.locator('.slide-lightbox__title').innerText(),
+);
+await page.locator('.slide-lightbox__nav--prev').click();
+await page.waitForTimeout(80);
+check(
+  'previous button previews the previous slide',
+  (await page.locator('.slide-lightbox__title').innerText()) === 'Project Plan',
+  await page.locator('.slide-lightbox__title').innerText(),
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+check(
+  'Escape closes the slide preview dialog',
+  (await page.locator('.slide-lightbox').count()) === 0,
+);
+
+// ---------- slide version history and compare ----------
+await fresh({ versionAll: true });
+const versionCard = cardWithTitle('Current state');
+check(
+  'multi-version cards expose a compare versions action',
+  (await versionCard.getByRole('button', { name: /Compare versions of Current state/ }).count()) === 1,
+);
+await versionCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+check(
+  'lightbox shows version strip with deck history and active deck highlight',
+  (await page.locator('.slide-lightbox__version-chip').count()) === 2 &&
+    (await page.locator('.slide-lightbox__version-chip.is-active').innerText()) === 'v2' &&
+    (await page.locator('.slide-lightbox__version-chip.is-current').count()) === 1 &&
+    (await page.locator('.slide-lightbox__version-chip.is-current').innerText()) === 'v2' &&
+    (await page.locator('.slide-lightbox__version-chip.is-current').getAttribute('aria-label')) ===
+      'v2 (current)' &&
+    (await page.locator('.slide-lightbox__version-chip.is-in-active-deck').count()) === 1 &&
+    (await page.locator('.slide-lightbox__version-chip.is-in-active-deck').innerText()) === 'v2' &&
+    (await page.locator('.slide-lightbox__version-chip[data-deck="metrics-v2.pptx"]').count()) === 1 &&
+    (await page.locator('.slide-lightbox__decks').count()) === 1 &&
+    /metrics-v1\.pptx/.test(await page.locator('.slide-lightbox__decks').innerText()) &&
+    /metrics-v2\.pptx/.test(await page.locator('.slide-lightbox__decks').innerText()) &&
+    /metrics-v2\.pptx/.test(
+      await page.locator('.slide-lightbox__deck-chip.is-active').innerText(),
+    ) &&
+    /metrics-v2\.pptx/.test(await page.locator('.slide-lightbox__meta').innerText()),
+);
+await page.locator('.slide-lightbox__version-chip').first().click();
+await page.waitForTimeout(80);
+check(
+  'version chip browses to an earlier version and highlights its deck and dependent versions',
+  (await page.locator('.slide-lightbox__version-chip.is-active').innerText()) === 'v1' &&
+    /v1/.test(await page.locator('.slide-lightbox__meta').innerText()) &&
+    (await page.locator('.slide-lightbox__version-chip.is-in-active-deck').count()) === 1 &&
+    (await page.locator('.slide-lightbox__version-chip.is-in-active-deck').innerText()) === 'v1' &&
+    /metrics-v1\.pptx/.test(
+      await page.locator('.slide-lightbox__deck-chip.is-active').innerText(),
+    ),
+  await page.locator('.slide-lightbox__meta').innerText(),
+);
+const singleDialogHeight = await page.locator('.slide-lightbox__dialog').evaluate(
+  (element) => element.getBoundingClientRect().height,
+);
+await page.locator('.slide-lightbox__compare-toggle').click();
+await page.waitForSelector('.slide-lightbox__compare');
+const compareDialogHeight = await page.locator('.slide-lightbox__dialog').evaluate(
+  (element) => element.getBoundingClientRect().height,
+);
+check(
+  'lightbox keeps the same modal height in single and compare modes',
+  Math.abs(singleDialogHeight - compareDialogHeight) <= 1,
+  `${singleDialogHeight} -> ${compareDialogHeight}`,
+);
+check(
+  'compare mode shows before and after panes with selectors',
+  (await page.locator('.slide-lightbox__pane').count()) === 2 &&
+    (await page.locator('select[aria-label="Before version"]').count()) === 1 &&
+    (await page.locator('select[aria-label="After version"]').count()) === 1 &&
+    (await page.locator('.slide-lightbox__highlight-toggle input').isDisabled()) &&
+    (await page.locator('.slide-lightbox__text-diff').isVisible()),
+  await page.locator('.slide-lightbox__meta').innerText(),
+);
+await page.locator('.slide-lightbox__compare-toggle').click();
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+await versionCard.getByRole('button', { name: /Compare versions of Current state/ }).click();
+await page.waitForSelector('.slide-lightbox__compare');
+check(
+  'card compare action opens the lightbox directly in compare mode',
+  (await page.locator('.slide-lightbox__pane').count()) === 2,
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+
+// ---------- restore previous version as current ----------
+await fresh({ versionAll: true });
+// Keep a stable reference to the original slide: splitting creates another
+// card with the same title.
+const restoreCard = page.locator('.card[data-slide-number="5"]');
+await restoreCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+await page.locator('.slide-lightbox__version-chip').first().click();
+await page.waitForTimeout(80);
+check(
+  'older version shows separated restore, split and compare action buttons',
+  (await page.locator('.slide-lightbox__toolbar-actions .slide-lightbox__restore').count()) === 1 &&
+    (await page.locator('.slide-lightbox__restore').getAttribute('aria-label')) ===
+      'Restore v1 as current' &&
+    (await page.locator('.slide-lightbox__split').count()) === 1 &&
+    (await page.locator('.slide-lightbox__split').getAttribute('aria-label')) ===
+      'Split v1 into a new slide' &&
+    (await page.locator('.slide-lightbox__compare-toggle').count()) === 1 &&
+    (await page.locator('.slide-lightbox__restore svg').count()) === 1 &&
+    (await page.locator('.slide-lightbox__split svg').count()) === 1 &&
+    (await page.locator('.slide-lightbox__compare-toggle svg').count()) === 1,
+);
+await page.locator('.slide-lightbox__restore').click();
+await page.waitForTimeout(250);
+const restoreToast = await page.locator('.toast__text').innerText();
+check(
+  'restoring selects the old version as current without adding or removing versions',
+  /Restored v1 as current/.test(restoreToast) &&
+    /Earlier versions were kept/.test(restoreToast) &&
+    (await page.locator('.slide-lightbox__version-chip').allInnerTexts()).join('|') ===
+      'v1|v2' &&
+    (await page.locator('.slide-lightbox__version-chip.is-active').innerText()) === 'v1' &&
+    (await page.locator('.slide-lightbox__version-chip.is-current').innerText()) === 'v1',
+  restoreToast,
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+check(
+  'restored version becomes the card current version',
+  (await restoreCard.locator('.card__version').innerText()) === 'v1' &&
+    /2 versions/.test(await restoreCard.locator('.card__provenance').innerText()),
+);
+await page.locator('.toast__action').click();
+await page.waitForTimeout(200);
+check(
+  'restore Undo restores the previous version list',
+  (await restoreCard.locator('.card__version').innerText()) === 'v2' &&
+    /2 versions/.test(await restoreCard.locator('.card__provenance').innerText()),
+  await restoreCard.locator('.card__provenance').innerText(),
+);
+await restoreCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+await page.locator('.slide-lightbox__version-chip').first().click();
+await page.waitForTimeout(80);
+await page.locator('.slide-lightbox__split').click();
+await page.waitForTimeout(250);
+const splitToast = await page.locator('.toast__text').innerText();
+check(
+  'split marks the source version moved off in gray with a return option',
+  (await page.locator('.slide-lightbox__version-chip.is-moved-off').innerText()) === 'v1' &&
+    /slide #10/.test(await page.locator('.slide-lightbox__slide-banner').innerText()) &&
+    /Moved off/i.test(await page.locator('.slide-lightbox__slide-banner').innerText()) &&
+    (await page.locator('.slide-lightbox__moved-off-stamp').innerText()).toLowerCase() ===
+      'moved off' &&
+    /no longer part of this slide/.test(
+      await page.locator('.slide-lightbox__slide-banner').innerText(),
+    ) &&
+    (await page.locator('.slide-lightbox__banner-open').count()) === 1 &&
+    (await page.locator('.slide-lightbox__banner-open').getAttribute('aria-label')) ===
+      'Open slide #10' &&
+    (await page.locator('.slide-lightbox__banner-return').count()) === 1 &&
+    (await page.locator('.slide-lightbox__banner-return').getAttribute('aria-label')) ===
+      'Return split slide' &&
+    (await page.locator('.slide-lightbox__banner-action svg').count()) === 2,
+  await page.locator('.slide-lightbox__slide-banner').innerText(),
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+check(
+  'split creates a separate single-version slide and leaves the original intact',
+  /Split v1 into new slide/.test(splitToast) &&
+    (await cards()) === 10 &&
+    (await restoreCard.locator('.card__version').innerText()) === 'v2' &&
+    (await page.locator('.card[data-slide-number="10"]').locator('.card__version').innerText()) === 'v1' &&
+    (await page.locator('.card[data-slide-number="10"] .card__provenance').count()) === 0,
+  splitToast,
+);
+await page.locator('.toast__action').click();
+await page.waitForTimeout(200);
+check(
+  'split Undo removes the new slide and keeps the original history',
+  (await cards()) === 9 &&
+    (await restoreCard.locator('.card__version').innerText()) === 'v2',
+);
+await restoreCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+await page.locator('.slide-lightbox__version-chip').first().click();
+await page.waitForTimeout(80);
+await page.locator('.slide-lightbox__split').click();
+await page.waitForTimeout(250);
+await page.locator('.slide-lightbox__banner-open').click();
+await page.waitForTimeout(150);
+check(
+  'open slide jumps straight to the split slide',
+  /Slide 10/.test(await page.locator('.slide-lightbox__meta').innerText()) &&
+    /Split off/i.test(await page.locator('.slide-lightbox__slide-banner').innerText()),
+  await page.locator('.slide-lightbox__meta').innerText(),
+);
+await page.locator('.slide-lightbox__banner-return').click();
+await page.waitForTimeout(250);
+const returnToast = await page.locator('.toast__text').innerText();
+check(
+  'returning the split slide removes the copy and clears the moved-off flag',
+  /Returned split slide/.test(returnToast) &&
+    (await cards()) === 9 &&
+    (await page.locator('.slide-lightbox').count()) === 0,
+  returnToast,
+);
 
 // ---------- export ----------
-await page.locator('.card').nth(0).click();
-await page.locator('.card').nth(1).click();
+await page.locator('.card__meta').nth(0).click();
+await page.locator('.card__meta').nth(1).click();
 check('two selected', (await pressed()) === 2);
 await openExport();
 const dl1P = page.waitForEvent('download');
@@ -97,7 +409,7 @@ const twoSlides = Object.keys(twoZip.files).filter((p) => /^ppt\/slides\/slide\d
 check('latest-mode export writes 2 slides', twoSlides.length === 2, String(twoSlides.length));
 
 // The exported slide part must be the source slide, not a rewritten one.
-const planningSource = await JSZip.loadAsync(fs.readFileSync(path.join(TMP, 'planning-v1.pptx')));
+const planningSource = await JSZip.loadAsync(fs.readFileSync(path.join(TMP, 'planning-v2.pptx')));
 const exportedFirst = await twoZip.file('ppt/slides/slide1.xml').async('string');
 const sourceFirst = await planningSource.file('ppt/slides/slide1.xml').async('string');
 check('export copies the source slide verbatim', exportedFirst === sourceFirst);
@@ -115,8 +427,15 @@ check(
 
 // history mode writes superseded versions too
 await fresh({ versionAll: true });
-await page.locator('.card').nth(0).click();
-await page.locator('.card').nth(1).click();
+const provenanceBadges = page.locator('.card__provenance');
+check(
+  'cards show multi-version and multi-deck provenance',
+  (await provenanceBadges.count()) === 9 &&
+    (await provenanceBadges.first().innerText()) === '2 versions · 2 decks',
+  `${await provenanceBadges.count()} :: ${await provenanceBadges.first().innerText()}`,
+);
+await page.locator('.card__meta').nth(0).click();
+await page.locator('.card__meta').nth(1).click();
 await openExport();
 await page.selectOption('select[aria-label="Including versions"]', 'withHistory');
 const dl2P = page.waitForEvent('download');
@@ -131,19 +450,25 @@ check('history export writes one part per version', histSlides.length === 4, Str
 
 await page.screenshot({ path: path.join(OUT, 'main.png'), fullPage: true });
 
-// ---------- import: versioned ----------
+// ---------- import: zero-question, automatic versioning ----------
 await fresh();
-await openImport();
-await page.screenshot({ path: path.join(OUT, 'import.png') });
-check('import offers a tag picker', (await page.locator('#import-tag option').allInnerTexts()).join('|') === 'Unsorted|Planning|Metrics|Risk|Delivery', (await page.locator('#import-tag option').allInnerTexts()).join('|'));
-await page.setInputFiles('input[type=file]', allRevisedPath);
-await page.waitForSelector('.import-summary', { timeout: 5000 });
-const summary = await page.locator('.import-summary').innerText();
-check('summary counts parsed slides', /\b9\b/.test(summary), summary);
-await page.selectOption('#import-versioning', 'newVersions');
 const beforeVersioned = await cards();
-await page.locator('.dialog__footer .btn--primary').click();
+await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+await page.waitForSelector('.import-menu__popover');
+const chooserPromise = page.waitForEvent('filechooser');
+await page.locator('.import-menu__popover').getByRole('menuitem', { name: /Files/ }).click();
+const chooser = await chooserPromise;
+check('Import opens a multi-file picker directly', await chooser.isMultiple(), 'multiple not set');
+await chooser.setFiles(allRevisedPath);
+await page.waitForSelector('.toast__text', { timeout: 15_000 });
 await page.waitForTimeout(400);
+await page.screenshot({ path: path.join(OUT, 'import.png') });
+const summary = await page.locator('.toast__text').innerText();
+check(
+  'import summary reports files, added and versioned counts',
+  /Imported 1 file/.test(summary) && /0 slides added/.test(summary) && /9 versions appended/.test(summary),
+  summary,
+);
 check(
   'versioned import adds no slides',
   (await cards()) === beforeVersioned,
@@ -166,15 +491,9 @@ check(
   JSON.stringify(perCard),
 );
 
-// ---------- import: new slides at start ----------
+// ---------- import: appends new slides untagged ----------
 await fresh();
-await openImport();
-await page.setInputFiles('input[type=file]', twoPath);
-await page.waitForSelector('.import-summary');
-await page.selectOption('#import-versioning', 'replace');
-await page.selectOption('#import-position', 'start');
-await page.locator('.dialog__footer .btn--primary').click();
-await page.waitForTimeout(400);
+await importFiles(twoPath);
 check('two slides added', (await cards()) === 11, String(await cards()));
 
 // In the grouped view each slide appears once; check the pool is complete.
@@ -187,23 +506,1313 @@ check(
   JSON.stringify(shown),
 );
 check('numbers are contiguous', shown.toSorted((a, b) => a - b).every((n, i) => n === i + 1), JSON.stringify(shown));
+check(
+  'new slides land in the leading Untagged group',
+  (await page.locator('.group__title').allTextContents()).at(0) === 'Untagged' &&
+    shown.toSorted((a, b) => a - b).slice(-2).join(',') === '10,11',
+  JSON.stringify(shown),
+);
+
+// ---------- import: multi-file batch summary and Undo ----------
+await fresh();
+await page.locator('#import-file').setInputFiles([twoPath, allRevisedPath]);
+await page.waitForTimeout(900);
+const batchSummary = await page.locator('.toast__text').innerText();
+check(
+  'multi-file summary counts added slides and appended versions',
+  /Imported 2 files/.test(batchSummary) &&
+    /2 slides added/.test(batchSummary) &&
+    /9 versions appended/.test(batchSummary),
+  batchSummary,
+);
+check('multi-file import adds the new slides', (await cards()) === 11, String(await cards()));
+await page.locator('.toast__action').click();
+await page.waitForTimeout(300);
+check('Undo restores the pre-import slide count', (await cards()) === 9, String(await cards()));
+const undoCards = await page.evaluate(() =>
+  [...document.querySelectorAll('.card')].map((c) => ({
+    name: c.querySelector('.card__name')?.textContent?.trim() ?? '',
+    v: Number((c.querySelector('.card__version')?.textContent ?? 'v0').slice(1)),
+  })),
+);
+check(
+  'Undo restores the pre-import versions',
+  undoCards.every((c) => c.v === 1) && !undoCards.some((c) => c.name === 'New Topic'),
+  JSON.stringify(undoCards),
+);
 
 // ---------- import: rejects bad input ----------
 await fresh();
-await openImport();
 const junk = path.join(OUT, 'junk.txt');
 fs.writeFileSync(junk, 'hello');
-await page.setInputFiles('input[type=file]', junk);
-await page.waitForSelector('.alert');
-check('rejects non-pptx', /\.pptx/.test(await page.locator('.alert').innerText()));
+await importFiles(junk);
+await page.waitForSelector('.toast--error .toast__text');
+check('rejects non-pptx', /\.pptx/.test(await page.locator('.toast--error .toast__text').innerText()));
 
 const empty = path.join(OUT, 'empty.pptx');
 const z = new JSZip();
 z.file('readme.txt', 'nothing');
 fs.writeFileSync(empty, await z.generateAsync({ type: 'nodebuffer' }));
-await page.setInputFiles('input[type=file]', empty);
-await page.waitForTimeout(400);
-check('rejects pptx without slides', /No slides found/.test(await page.locator('.alert').innerText()));
+await importFiles(empty);
+const emptyError = page.locator('.toast--error .toast__text').filter({ hasText: 'No slides found' });
+await emptyError.waitFor({ timeout: 5000 });
+check('rejects pptx without slides', /No slides found/.test(await emptyError.innerText()));
+
+await page.locator('#import-file').setInputFiles([twoPath, junk]);
+await page.waitForTimeout(900);
+const mixedSummary = await page.locator('.toast__text').innerText();
+check(
+  'one bad file does not block valid files',
+  /Imported 1 file/.test(mixedSummary) &&
+    /2 slides added/.test(mixedSummary) &&
+    /Skipped 1 file/.test(mixedSummary) &&
+    /\.pptx/.test(mixedSummary) &&
+    (await cards()) === 11,
+  `${mixedSummary} :: ${await cards()}`,
+);
+
+// ---------- import: folder scan (recursive, filtered, fallback input) ----------
+await fresh();
+const folderPath = await writeImportFolder('import-folder', [
+  { path: 'a-deck.PPTX', titles: ALL_TITLES, revised: true },
+  { path: 'nested/b-deck.pptm', titles: ['Folder New', 'Folder Second'] },
+  { path: 'nested/~$lock.pptx', titles: ['Should ignore'] },
+  { path: 'notes.txt', content: 'ignore me' },
+  { path: '.hidden/secret.pptx', titles: ['Should ignore'] },
+]);
+check(
+  'header has one Import menu with Files and Folder choices',
+  (await page.locator('.header').getByRole('button', { name: 'Import folder' }).count()) === 0 &&
+    (await page.locator('.header').getByRole('button', { name: 'Import', exact: true }).count()) === 1,
+);
+await page.getByRole('button', { name: 'Import', exact: true }).click();
+await page.waitForSelector('.import-menu__popover');
+check(
+  'single Import menu offers Files and Folder',
+  (await page.locator('.import-menu__popover [role="menuitem"]').count()) === 2 &&
+    (await page.locator('.import-menu__popover').innerText()).includes('Folder'),
+  await page.locator('.import-menu__popover').innerText(),
+);
+await page.keyboard.press('Escape');
+await page.locator('#import-folder').setInputFiles(folderPath);
+await page.waitForTimeout(1200);
+const folderSummary = await page.locator('.toast__text').innerText();
+check(
+  'folder import scans nested decks in sorted order and ignores junk',
+  /Imported 2 files/.test(folderSummary) &&
+    /2 slides added/.test(folderSummary) &&
+    /9 versions appended/.test(folderSummary) &&
+    (await cards()) === 11,
+  `${folderSummary} :: ${await cards()}`,
+);
+
+const emptyFolder = await writeImportFolder('empty-import-folder', [
+  { path: 'notes.txt', content: 'no decks here' },
+  { path: '~$temp.pptx', titles: ['Ignored temp'] },
+]);
+await page.locator('#import-folder').setInputFiles(emptyFolder);
+await page.waitForTimeout(600);
+check(
+  'folder with no presentations reports a non-blocking message',
+  /No \.pptx or \.pptm presentations/.test(await page.locator('.toast__text').innerText()),
+  await page.locator('.toast__text').innerText(),
+);
+
+// ---------- tag vocabulary manager ----------
+await fresh();
+check(
+  'tag filter has one manage entry point outside the select',
+  (await page.locator('select[aria-label="Filter by tag"] option[value="__manage__"]').count()) === 0 &&
+    (await page.locator('select[aria-label="Filter by tag"] option', { hasText: 'Manage tags' }).count()) === 0 &&
+    (await page.getByRole('button', { name: 'Tags', exact: true }).count()) === 1,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'tag manager opens with the default vocabulary',
+  (await page.locator('.tag-manager__row').count()) === 4,
+  String(await page.locator('.tag-manager__row').count()),
+);
+
+await page.getByRole('textbox', { name: 'New tag name' }).fill('Board Pack');
+await page.getByRole('button', { name: 'Create tag' }).click();
+await page.waitForTimeout(150);
+check(
+  'tag manager creates a new tag',
+  (await page.locator('.tag-manager__row').count()) === 5 &&
+    (await page.getByRole('textbox', { name: 'Rename tag Board Pack' }).count()) === 1,
+  String(await page.locator('.tag-manager__row').count()),
+);
+
+await page.getByRole('textbox', { name: 'New tag name' }).fill('  board   pack ');
+await page.getByRole('button', { name: 'Create tag' }).click();
+await page.waitForTimeout(100);
+check(
+  'tag manager rejects duplicate normalized names',
+  (await page.locator('.tag-manager__row').count()) === 5,
+  String(await page.locator('.tag-manager__row').count()),
+);
+
+const renameMetrics = page.getByRole('textbox', { name: 'Rename tag Metrics' });
+await renameMetrics.fill('KPIs');
+await renameMetrics.press('Enter');
+await page.waitForTimeout(150);
+check(
+  'rename keeps the tag and updates its label',
+  (await page.locator('.tag-manager__row').count()) === 5 &&
+    (await page.getByRole('textbox', { name: 'Aliases for KPIs' }).count()) === 1,
+);
+
+const aliasesInput = page.getByRole('textbox', { name: 'Aliases for KPIs' });
+await aliasesInput.fill('KPIs, scorecard, measures');
+await aliasesInput.press('Enter');
+await page.waitForTimeout(150);
+const aliasValue = await page.getByRole('textbox', { name: 'Aliases for KPIs' }).inputValue();
+check(
+  'aliases normalize and save',
+  /scorecard/.test(aliasValue) && /measures/.test(aliasValue),
+  aliasValue,
+);
+
+await page.getByRole('button', { name: 'Delete tag Board Pack' }).click();
+await page.waitForTimeout(100);
+check(
+  'deleting an unused tag needs no confirmation',
+  (await page.locator('.tag-manager__confirm').count()) === 0 &&
+    (await page.locator('.tag-manager__row').count()) === 4,
+  String(await page.locator('.tag-manager__row').count()),
+);
+
+await page.getByRole('button', { name: 'Delete tag Risk' }).click();
+check(
+  'deleting a tag in use asks for confirmation',
+  (await page.locator('.tag-manager__confirm').count()) === 1,
+);
+await page.locator('.tag-manager__confirm').getByRole('button', { name: 'Cancel' }).click();
+check(
+  'cancel keeps the tag',
+  (await page.locator('.tag-manager__row').count()) === 4,
+  String(await page.locator('.tag-manager__row').count()),
+);
+await page.getByRole('button', { name: 'Delete tag Risk' }).click();
+await page.locator('.tag-manager__confirm').getByRole('button', { name: 'Delete' }).click();
+await page.waitForTimeout(150);
+check(
+  'confirm deletes the tag from the vocabulary',
+  (await page.locator('.tag-manager__row').count()) === 3 &&
+    (await page.getByRole('textbox', { name: 'Rename tag Risk' }).count()) === 0,
+  String(await page.locator('.tag-manager__row').count()),
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+const titlesAfterTagDelete = await page.locator('.group__title').allTextContents();
+check(
+  'renamed tag updates groups and deleted tag is purged from slides',
+  titlesAfterTagDelete.includes('KPIs') &&
+    !titlesAfterTagDelete.includes('Metrics') &&
+    !titlesAfterTagDelete.includes('Risk') &&
+    titlesAfterTagDelete[0] === 'Untagged' &&
+    (await cardWithTitle('Risks').locator('.card__tag', { hasText: 'Risk' }).count()) === 0,
+  titlesAfterTagDelete.join('|'),
+);
+
+// ---------- inline tagging on cards ----------
+await fresh();
+const planCard = cardWithTitle('Project Plan');
+await planCard.getByRole('button', { name: 'Remove tag Planning' }).click();
+await page.waitForTimeout(150);
+check('removing a chip does not toggle selection', (await pressed()) === 0);
+check(
+  'removing the only tag moves the slide to Untagged',
+  (await page.locator('.group__title').first().textContent()) === 'Untagged' &&
+    (await planCard.locator('.card__tag', { hasText: 'Planning' }).count()) === 0,
+);
+
+await planCard.getByRole('button', { name: 'Edit tags for Project Plan' }).click();
+await planCard
+  .locator('.tag-picker__popover')
+  .getByRole('button', { name: 'Add Planning' })
+  .click();
+await page.waitForTimeout(150);
+check(
+  'inline picker adds an existing tag as manual provenance',
+  (await planCard.locator('.card__tag', { hasText: 'Planning' }).count()) === 1 &&
+    (await planCard
+      .locator('.card__tag', { hasText: 'Planning' })
+      .getAttribute('data-tag-source')) === 'manual',
+);
+
+await planCard.getByRole('button', { name: 'Edit tags for Project Plan' }).click();
+await planCard
+  .locator('.tag-picker__popover')
+  .getByRole('textbox', { name: 'New tag name' })
+  .fill('Roadmap');
+await planCard
+  .locator('.tag-picker__popover')
+  .getByRole('button', { name: 'Create and add' })
+  .click();
+await page.waitForTimeout(150);
+check(
+  'inline create-and-add creates and applies a new tag',
+  (await planCard.locator('.card__tag', { hasText: 'Roadmap' }).count()) === 1 &&
+    (await page.locator('select[aria-label="Filter by tag"] option', { hasText: 'Roadmap' }).count()) === 1,
+);
+
+const agendaCard = cardWithTitle('Agenda');
+await agendaCard.getByRole('button', { name: 'Edit tags for Agenda' }).click();
+await agendaCard.locator('.tag-picker__popover').waitFor();
+await page.waitForTimeout(50);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(100);
+const activeAfterEscape = await page.evaluate(
+  () => document.activeElement?.getAttribute('aria-label') ?? '',
+);
+check(
+  'tag picker closes on Escape and restores focus',
+  (await page.locator('.tag-picker__popover').count()) === 0 &&
+    activeAfterEscape === 'Edit tags for Agenda',
+  activeAfterEscape,
+);
+
+// ---------- bulk tagging ----------
+await fresh();
+await cardWithTitle('Project Plan').locator('.card__meta').click();
+await cardWithTitle('Current state').locator('.card__meta').click();
+check('two slides selected for bulk tagging', (await pressed()) === 2);
+await page.getByRole('button', { name: 'Tag 2 selected slides' }).click();
+const bulkPopover = page.locator('.toolbar .tag-picker__popover');
+check(
+  'bulk picker shows partial tag state',
+  (await bulkPopover.getByText('1 of 2').count()) >= 1 &&
+    (await bulkPopover.getByRole('button', { name: 'Add Planning to all' }).count()) === 1,
+);
+await bulkPopover.getByRole('button', { name: 'Add Planning to all' }).click();
+await page.waitForTimeout(150);
+check(
+  'bulk add applies the tag to every selected slide',
+  (await cardWithTitle('Current state').locator('.card__tag', { hasText: 'Planning' }).count()) === 1,
+);
+await bulkPopover.getByRole('textbox', { name: 'New tag name' }).fill('Shared');
+await bulkPopover.getByRole('button', { name: 'Create and add' }).click();
+await page.waitForTimeout(150);
+check(
+  'bulk create-and-add applies a new tag to the selection',
+  (await cardWithTitle('Project Plan').locator('.card__tag', { hasText: 'Shared' }).count()) === 1 &&
+    (await cardWithTitle('Current state').locator('.card__tag', { hasText: 'Shared' }).count()) === 1,
+);
+await bulkPopover.getByRole('button', { name: 'Remove Shared' }).click();
+await page.waitForTimeout(150);
+check(
+  'bulk remove removes the tag from the selection',
+  (await cardWithTitle('Project Plan').locator('.card__tag', { hasText: 'Shared' }).count()) === 0 &&
+    (await cardWithTitle('Current state').locator('.card__tag', { hasText: 'Shared' }).count()) === 0 &&
+    (await pressed()) === 2,
+);
+await page.keyboard.press('Escape');
+
+// ---------- group-level tagging ----------
+await fresh();
+const planningGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Planning$/ }),
+});
+await planningGroup.getByRole('button', { name: 'Tag Planning group' }).click();
+const groupPopover = planningGroup.locator('.tag-picker__popover');
+await groupPopover.getByRole('button', { name: 'Add Risk' }).click();
+await page.waitForTimeout(150);
+check(
+  'group tag action applies to every slide in the group',
+  (await planningGroup.locator('.card__tag', { hasText: 'Risk' }).count()) === 4,
+  String(await planningGroup.locator('.card__tag', { hasText: 'Risk' }).count()),
+);
+await page.keyboard.press('Escape');
+await planningGroup.getByRole('button', { name: 'Tag Planning group' }).click();
+await planningGroup
+  .locator('.tag-picker__popover')
+  .getByRole('button', { name: 'Remove Risk' })
+  .click();
+await page.waitForTimeout(150);
+check(
+  'group tag action can remove a tag from the group',
+  (await planningGroup.locator('.card__tag', { hasText: 'Risk' }).count()) === 0,
+);
+await page.keyboard.press('Escape');
+
+// ---------- classification, source context and filters ----------
+await fresh();
+const classifiedPlanCard = cardWithTitle('Project Plan');
+const planContext = await classifiedPlanCard.locator('.card__context').innerText();
+check(
+  'card shows source deck, section and slide number',
+  /planning-v1\.pptx/.test(planContext) &&
+    /Strategy/.test(planContext) &&
+    /Slide 1 of 4/.test(planContext),
+  planContext,
+);
+const planContextTitle = await classifiedPlanCard.locator('.card__context').getAttribute('title');
+check(
+  'source context tooltip includes the next slide title',
+  /Next slide 2: Agenda/.test(planContextTitle ?? ''),
+  planContextTitle ?? '',
+);
+check(
+  'card exposes role and content-type classification with tooltip',
+  (await classifiedPlanCard.getAttribute('data-role')) === 'title' &&
+    (await classifiedPlanCard.getAttribute('data-content-type')) === 'text' &&
+    /Title/.test((await classifiedPlanCard.locator('.card__classification').innerText()) ?? ''),
+  `${await classifiedPlanCard.getAttribute('data-role')} / ${await classifiedPlanCard.getAttribute('data-content-type')}`,
+);
+const planClassificationTitle = await classifiedPlanCard
+  .locator('.card__classification')
+  .getAttribute('title');
+check(
+  'classification hover text shows source and confidence',
+  /Role: Title · Auto \d+%/.test(planClassificationTitle ?? '') &&
+    /Content: Text · Auto \d+%/.test(planClassificationTitle ?? ''),
+  planClassificationTitle ?? '',
+);
+
+await openFilters();
+check(
+  'Filters popover exposes deck, section and hide-boilerplate controls',
+  (await page.locator('.filters-popover select[aria-label="Filter by deck"]').count()) === 1 &&
+    (await page.locator('.filters-popover select[aria-label="Filter by section"]').count()) === 1 &&
+    (await page.locator('.filters-popover').getByRole('button', { name: 'Hide boilerplate', exact: true }).count()) === 1,
+);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(80);
+const filterFocusAfterEscape = await page.evaluate(
+  () => document.activeElement?.classList.contains('filters-trigger') ?? false,
+);
+check(
+  'Filters popover closes on Escape and restores focus',
+  (await page.locator('.filters-popover').count()) === 0 && filterFocusAfterEscape,
+);
+await openFilters();
+await page.selectOption('select[aria-label="Filter by deck"]', 'planning-v1.pptx');
+await page.waitForTimeout(120);
+check('deck filter narrows to one source deck', (await cards()) === 4, String(await cards()));
+await page.selectOption('select[aria-label="Filter by deck"]', 'all');
+await page.selectOption('select[aria-label="Filter by section"]', 'Results');
+await page.waitForTimeout(120);
+check(
+  'section filter narrows to one section',
+  (await cards()) === 2,
+  String(await cards()),
+);
+check(
+  'Filters trigger shows the active filter count',
+  (await page.locator('.filters-trigger .toolbar__badge').innerText()) === '1',
+  await page.locator('.filters-trigger .toolbar__badge').innerText(),
+);
+await page.locator('input[type="search"]').fill('Current');
+await page.waitForTimeout(180);
+check(
+  'context filters compose with ranked search results',
+  (await cards()) === 1 && (await cardWithTitle('Current state').count()) === 1,
+  String(await cards()),
+);
+await page.locator('.filters-popover').getByRole('button', { name: 'Reset' }).click();
+await page.waitForTimeout(150);
+check(
+  'Reset clears deck and section facets and search',
+  (await cards()) === 9 &&
+    (await page.locator('select[aria-label="Filter by deck"]').inputValue()) === 'all' &&
+    (await page.locator('select[aria-label="Filter by section"]').inputValue()) === 'all' &&
+    (await page.locator('input[type="search"]').inputValue()) === '',
+  String(await cards()),
+);
+
+const hideBoilerplate = page.locator('.filters-popover').getByRole('button', {
+  name: 'Hide boilerplate',
+  exact: true,
+});
+check(
+  'hide boilerplate is off by default',
+  (await hideBoilerplate.getAttribute('aria-pressed')) === 'false' &&
+    (await cards()) === 9,
+  String(await cards()),
+);
+await hideBoilerplate.click();
+await page.waitForTimeout(150);
+check(
+  'hide boilerplate hides title, agenda, divider, closing and legal slides',
+  (await cards()) === 7 &&
+    (await cardWithTitle('Project Plan').count()) === 0 &&
+    (await cardWithTitle('Agenda').count()) === 0 &&
+    (await cardWithTitle('Risks').count()) === 1,
+  String(await cards()),
+);
+await hideBoilerplate.click();
+await page.waitForTimeout(150);
+await closeFilters();
+await page.locator('input[type="search"]').fill('Agenda');
+await page.waitForTimeout(180);
+check(
+  'boilerplate stays searchable while hide boilerplate is off',
+  (await cards()) === 1 && (await cardWithTitle('Agenda').count()) === 1,
+  String(await cards()),
+);
+await page.locator('input[type="search"]').fill('');
+await page.waitForTimeout(120);
+
+// ---------- tools panel: separate Topics UI removed ----------
+await fresh();
+check(
+  'tools panel starts closed and the standalone Topics tool is gone',
+  (await page.locator('#tools-panel').count()) === 0 &&
+    (await toolsButton('topics').count()) === 0 &&
+    (await page.locator('.toolbar .tool-btn', { hasText: /^Topics$/ }).count()) === 0 &&
+    (await page.locator('#topics-panel').count()) === 0 &&
+    (await page.locator('.topics-active').count()) === 0,
+);
+
+// ---------- duplicate detection, keep separate and merge in Assistant ----------
+await fresh({ duplicates: true });
+check('duplicate seed renders extra slides', (await cards()) === 11, String(await cards()));
+const assistantPill = toolsButton('assistant');
+check(
+  'Assistant and Export live in the header with no separate Duplicates tool',
+  (await toolsButton('duplicates').count()) === 0 &&
+    (await page.locator('.toolbar .tool-btn').count()) === 0 &&
+    (await page.locator('.header__assistant').count()) === 1 &&
+    (await page.locator('.header__export').count()) === 1 &&
+    (await assistantPill.locator('.tool-btn__count').innerText()) === '2',
+  await assistantPill.innerText(),
+);
+await assistantPill.click();
+await page.waitForSelector('#selection-assistant');
+await page.waitForSelector('#duplicates-panel');
+check(
+  'wide tools panel reuses the toolbar tools instead of repeating tabs',
+  (await page.locator('.tools-tab').count()) === 0 &&
+    !(await page.locator('.header__assistant, .header__export').allInnerTexts()).some((text) =>
+      /Topics|Duplicates/.test(text),
+    ),
+  (await page.locator('.header__assistant, .header__export').allInnerTexts()).join('|'),
+);
+check(
+  'switching tools swaps the active panel without stacking',
+  await (async () => {
+    await toolsButton('shortlist').click();
+    await page.waitForSelector('#selection-order');
+    const swapped =
+      (await page.locator('#duplicates-panel').count()) === 0 &&
+      (await page.locator('#selection-assistant').count()) === 0 &&
+      (await page.locator('#selection-order').isVisible());
+    await assistantPill.click();
+    await page.waitForSelector('#duplicates-panel');
+    return swapped;
+  })(),
+);
+await page.waitForTimeout(150);
+const duplicateClusters = page.locator('#duplicates-panel .duplicate-cluster');
+const firstClusterText = await duplicateClusters.first().innerText();
+check(
+  'assistant duplicate review shows clusters, confidence, deck and version provenance',
+  (await duplicateClusters.count()) === 2 &&
+    (await duplicateClusters.first().locator('.duplicate-candidate').count()) === 2 &&
+    /% similarity/.test(firstClusterText) &&
+    /High confidence/.test(firstClusterText) &&
+    /Across decks/.test(firstClusterText) &&
+    /Seen in 2 decks \/ 2 versions/.test(firstClusterText),
+  firstClusterText,
+);
+check(
+  'assistant duplicate review shows candidate diffs with added lines',
+  (await page.locator('#duplicates-panel .duplicate-diff__line--added').count()) >= 2 &&
+    (await page.locator('#duplicates-panel .duplicate-diff__title').count()) >= 2,
+  `${await page.locator('#duplicates-panel .duplicate-diff__line--added').count()} added`,
+);
+
+const keepCluster = duplicateClusters.first();
+await keepCluster.getByRole('button', { name: 'Keep separate' }).click();
+await page.waitForTimeout(200);
+check(
+  'keep separate removes the cluster immediately without selecting slides',
+  (await duplicateClusters.count()) === 1 &&
+    (await assistantPill.locator('.tool-btn__count').innerText()) === '1' &&
+    (await pressed()) === 0 &&
+    (await cards()) === 11,
+  `${await duplicateClusters.count()} clusters, ${await pressed()} selected, ${await cards()} cards`,
+);
+
+const remainingCluster = duplicateClusters.first();
+const mergeTarget = remainingCluster.locator('.duplicate-candidate').first();
+const mergeTargetTitle = (await mergeTarget.locator('.duplicate-candidate__title').innerText()).trim();
+await mergeTarget.getByRole('button', { name: /Merge into this/ }).click();
+await page.waitForTimeout(250);
+const mergedCard = cardWithTitle(mergeTargetTitle);
+check(
+  'merge removes the duplicate slide and updates panel, Assistant and selection',
+  (await cards()) === 10 &&
+    (await duplicateClusters.count()) === 0 &&
+    (await assistantPill.locator('.tool-btn__count').count()) === 0 &&
+    (await page.locator('.duplicates-panel__empty').isVisible()) &&
+    (await page.locator('.header__history-count').innerText()) === '1' &&
+    (await pressed()) === 0,
+  `${await cards()} cards, ${await duplicateClusters.count()} clusters, ${await pressed()} selected`,
+);
+check(
+  'merge keeps the target identity with combined versions and provenance',
+  (await mergedCard.count()) === 1 &&
+    (await mergedCard.locator('.card__version').innerText()) === 'v2' &&
+    /2 versions · 2 decks/.test(await mergedCard.locator('.card__provenance').innerText()),
+  `${await mergedCard.count()} cards :: ${await mergedCard.locator('.card__version').innerText()} :: ${await mergedCard.locator('.card__provenance').innerText()}`,
+);
+check(
+  'merge notice offers Undo',
+  /Merged 1 slide into/.test(await page.locator('.toast__text').innerText()) &&
+    (await page.locator('.toast__action').count()) === 1,
+  await page.locator('.toast__text').innerText(),
+);
+await page.locator('.toast__action').click();
+await page.waitForTimeout(200);
+check(
+  'merge Undo restores the slide and review cluster',
+  (await cards()) === 11 && (await duplicateClusters.count()) === 1,
+  `${await cards()} cards, ${await duplicateClusters.count()} clusters`,
+);
+await page.locator('.toast__close').click();
+
+// ---------- manual classification override editor ----------
+await fresh();
+const overrideCard = cardWithTitle('Agenda');
+await overrideCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
+const detailsPopover = overrideCard.locator('.details-editor__popover');
+await detailsPopover.waitFor();
+const roleSummary = detailsPopover.locator('[data-classification="role"]');
+check(
+  'details editor shows auto source and confidence',
+  (await roleSummary.getAttribute('data-source')) === 'auto' &&
+    /Auto \d+%/.test((await roleSummary.innerText()) ?? ''),
+  await roleSummary.innerText(),
+);
+await detailsPopover
+  .getByRole('combobox', { name: 'Content type for Agenda' })
+  .selectOption('chart');
+await page.waitForTimeout(120);
+check(
+  'content-type override updates the card and is marked manual',
+  (await overrideCard.getAttribute('data-content-type')) === 'chart' &&
+    (await overrideCard.getAttribute('data-content-type-source')) === 'manual' &&
+    /Chart/.test((await overrideCard.locator('.card__classification').innerText()) ?? ''),
+  `${await overrideCard.getAttribute('data-content-type')} / ${await overrideCard.getAttribute('data-content-type-source')}`,
+);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(80);
+const activeAfterDetailsEscape = await page.evaluate(
+  () => document.activeElement?.getAttribute('aria-label') ?? '',
+);
+check(
+  'details editor closes on Escape and restores focus',
+  (await page.locator('.details-editor__popover').count()) === 0 &&
+    activeAfterDetailsEscape === 'Edit details for Agenda',
+  activeAfterDetailsEscape,
+);
+await page.selectOption('select[aria-label="Filter by type"]', 'chart');
+await page.waitForTimeout(120);
+check(
+  'type filter follows the manual content-type override',
+  (await cards()) === 1 && (await cardWithTitle('Agenda').count()) === 1,
+  String(await cards()),
+);
+await page.selectOption('select[aria-label="Filter by type"]', 'all');
+await page.waitForTimeout(100);
+await overrideCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
+await overrideCard
+  .locator('.details-editor__popover')
+  .getByRole('combobox', { name: 'Role for Agenda' })
+  .selectOption('legal');
+await page.waitForTimeout(120);
+check(
+  'role override updates the card and is marked manual',
+  (await overrideCard.getAttribute('data-role')) === 'legal' &&
+    (await overrideCard.getAttribute('data-role-source')) === 'manual',
+  `${await overrideCard.getAttribute('data-role')} / ${await overrideCard.getAttribute('data-role-source')}`,
+);
+await page.keyboard.press('Escape');
+await openFilters();
+await page.getByRole('button', { name: 'Hide boilerplate', exact: true }).click();
+await page.waitForTimeout(120);
+check(
+  'role override drives hide-boilerplate',
+  (await cardWithTitle('Agenda').count()) === 0,
+  String(await cards()),
+);
+await page.getByRole('button', { name: 'Hide boilerplate', exact: true }).click();
+await page.waitForTimeout(120);
+await closeFilters();
+await overrideCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
+const resetPopover = overrideCard.locator('.details-editor__popover');
+await resetPopover.getByRole('combobox', { name: 'Role for Agenda' }).selectOption('auto');
+await resetPopover
+  .getByRole('combobox', { name: 'Content type for Agenda' })
+  .selectOption('auto');
+await page.waitForTimeout(120);
+check(
+  'Auto clears overrides back to the latest auto classification',
+  (await overrideCard.getAttribute('data-role')) === 'agenda' &&
+    (await overrideCard.getAttribute('data-role-source')) === 'auto' &&
+    (await overrideCard.getAttribute('data-content-type')) === 'text' &&
+    (await overrideCard.getAttribute('data-content-type-source')) === 'auto',
+  `${await overrideCard.getAttribute('data-role')}/${await overrideCard.getAttribute('data-role-source')} ${await overrideCard.getAttribute('data-content-type')}/${await overrideCard.getAttribute('data-content-type-source')}`,
+);
+await page.keyboard.press('Escape');
+
+// ---------- settings: configurable auto-classifier boilerplate roles ----------
+await fresh();
+const settingsTrigger = page.getByRole('button', { name: 'Settings', exact: true });
+await settingsTrigger.click();
+await page.waitForSelector('#settings-title');
+const roleBoxes = page.locator('.settings-role input[type="checkbox"]');
+check(
+  'Settings opens a classifier configurator with five default boilerplate roles',
+  (await page.locator('#settings-title').innerText()) === 'Settings' &&
+    (await roleBoxes.count()) === 7 &&
+    (await page.locator('.settings-role input:checked').count()) === 5,
+  `${await roleBoxes.count()} roles, ${await page.locator('.settings-role input:checked').count()} checked`,
+);
+const titleRoleBox = page.locator('.settings-role input').first();
+check(
+  'Project Plan is classified as a boilerplate title by default',
+  (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'true',
+);
+await titleRoleBox.uncheck();
+await page.waitForTimeout(120);
+check(
+  'changing boilerplate roles updates the derived card flag immediately',
+  (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'false' &&
+    /4 of 7 roles marked/.test(await page.locator('.settings-card__summary').innerText()),
+  await page.locator('.settings-card__summary').innerText(),
+);
+await page.locator('.settings-card__foot').getByRole('button', { name: 'Reset defaults' }).click();
+await page.waitForTimeout(120);
+check(
+  'Reset defaults restores the built-in boilerplate roles',
+  (await page.locator('.settings-role input:checked').count()) === 5 &&
+    (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'true',
+);
+await settingsTrigger.click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+// ---------- delete, trash, restore and changelog ----------
+await fresh();
+await cardWithTitle('Risks').getByRole('button', { name: 'Delete Risks' }).click();
+await page.waitForTimeout(250);
+check(
+  'deleting a slide moves it to trash with a toast and header count',
+  (await cards()) === 8 &&
+    /Moved slide “Risks” to Trash/.test(await page.locator('.toast__text').innerText()) &&
+    (await page.locator('.header__history-count').innerText()) === '1',
+  await page.locator('.toast__text').innerText(),
+);
+await page.locator('.toast__close').click();
+await page.locator('.header__history').click();
+await page.waitForSelector('#history-title');
+check(
+  'history drawer shows the deleted slide in trash',
+  (await page.locator('#history-title').innerText()) === 'History' &&
+    (await page.locator('.history-item[data-trash-kind="slide"]').count()) === 1 &&
+    /Risks/.test(await page.locator('.history-item').innerText()) &&
+    /Slide #7/.test(await page.locator('.history-item').innerText()),
+  await page.locator('.history-item').innerText(),
+);
+await page.locator('.history-item .history-item__restore').click();
+await page.waitForTimeout(250);
+check(
+  'restoring from trash brings the slide back and clears trash',
+  (await cards()) === 9 &&
+    (await cardWithTitle('Risks').count()) === 1 &&
+    (await page.locator('.history-empty').isVisible()) &&
+    /Restored slide/.test(await page.locator('.toast__text').innerText()),
+  await page.locator('.toast__text').innerText(),
+);
+await page.getByRole('tab', { name: /Changelog/ }).click();
+check(
+  'changelog records delete and restore actions',
+  /Deleted slide “Risks”/.test(await page.locator('.history-activity').innerText()) &&
+    /Restored slide “Risks”/.test(await page.locator('.history-activity').innerText()),
+  await page.locator('.history-activity').innerText(),
+);
+check(
+  'revert undoes the latest changelog action and enables forward',
+  (await page.locator('.history-revert').isDisabled()) === false &&
+    (await page.locator('.history-forward').isDisabled()) === true,
+);
+await page.locator('.history-revert').click();
+await page.waitForTimeout(250);
+check(
+  'reverting the restore moves the slide back to trash',
+  (await cards()) === 8 &&
+    /Reverted: Restored slide “Risks”/.test(await page.locator('.toast__text').innerText()) &&
+    (await page.locator('.history-activity__item[data-history-state="undone"]').count()) === 1 &&
+    (await page.locator('.history-forward').isDisabled()) === false,
+  await page.locator('.toast__text').innerText(),
+);
+await page.locator('.toast__close').click();
+await page.locator('.history-forward').click();
+await page.waitForTimeout(250);
+check(
+  'forward reapplies the reverted restore',
+  (await cards()) === 9 &&
+    /Forwarded: Restored slide “Risks”/.test(await page.locator('.toast__text').innerText()) &&
+    (await page.locator('.history-activity__item[data-history-state="undone"]').count()) === 0 &&
+    (await page.locator('.history-forward').isDisabled()) === true,
+  await page.locator('.toast__text').innerText(),
+);
+await page.locator('.toast__close').click();
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+await fresh({ versionAll: true });
+const deleteVersionCard = cardWithTitle('Current state');
+await deleteVersionCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+await page.locator('.slide-lightbox__version-chip').first().click();
+await page.waitForTimeout(80);
+await page.locator('.slide-lightbox__delete').click();
+await page.waitForTimeout(250);
+check(
+  'deleting a single version moves it to trash and leaves the current version',
+  /Moved v1 of “Current state” to Trash/.test(await page.locator('.toast__text').innerText()) &&
+    (await page.locator('.slide-lightbox__version-chip').count()) === 0 &&
+    /· v2 ·/.test(await page.locator('.slide-lightbox__meta').innerText()) &&
+    (await deleteVersionCard.locator('.card__version').innerText()) === 'v2' &&
+    (await page.locator('.header__history-count').innerText()) === '1',
+  await page.locator('.toast__text').innerText(),
+);
+await page.locator('.toast__close').click();
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+await page.locator('.header__history').click();
+await page.waitForSelector('#history-title');
+check(
+  'trash shows the deleted version with source context',
+  (await page.locator('.history-item[data-trash-kind="version"]').count()) === 1 &&
+    /v1 of slide #5/.test(await page.locator('.history-item').innerText()) &&
+    /Current state/.test(await page.locator('.history-item').innerText()),
+  await page.locator('.history-item').innerText(),
+);
+await page.locator('.history-item .history-item__restore').click();
+await page.waitForTimeout(250);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+await deleteVersionCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+check(
+  'restoring a version returns it to the slide history',
+  (await page.locator('.slide-lightbox__version-chip').allInnerTexts()).join('|') ===
+    'v1|v2',
+  (await page.locator('.slide-lightbox__version-chip').allInnerTexts()).join('|'),
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+
+await fresh();
+await cardWithTitle('Risks').locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+await page.locator('.slide-lightbox__delete').click();
+await page.waitForTimeout(250);
+check(
+  'deleting the only version trashes the whole slide',
+  (await cards()) === 8 &&
+    /Moved slide “Risks” to Trash/.test(await page.locator('.toast__text').innerText()),
+  await page.locator('.toast__text').innerText(),
+);
+await page.locator('.toast__close').click();
+await page.locator('.header__history').click();
+await page.waitForSelector('#history-title');
+await page.locator('.history-section__empty').click();
+check(
+  'empty trash asks for confirmation inline',
+  (await page.locator('.history-confirm').isVisible()) &&
+    /Permanently delete 1 item/.test(await page.locator('.history-confirm').innerText()),
+);
+await page.locator('.history-confirm__danger').click();
+await page.waitForTimeout(200);
+check(
+  'empty trash removes payloads and records the changelog event',
+  (await page.locator('.history-empty').isVisible()) &&
+    (await page.locator('.header__history-count').count()) === 0,
+);
+await page.getByRole('tab', { name: /Changelog/ }).click();
+check(
+  'changelog records emptying the trash',
+  /Emptied trash \(1 item permanently deleted\)/.test(
+    await page.locator('.history-activity').innerText(),
+  ),
+  await page.locator('.history-activity').innerText(),
+);
+check(
+  'empty trash locks revert permanently and shows the boundary',
+  (await page.locator('.history-revert').isDisabled()) &&
+    (await page.locator('.history-forward').isDisabled()) &&
+    (await page.locator('.history-boundary').isVisible()) &&
+    (await page.locator(
+      '.history-activity__item[data-activity-kind="empty-trash"] .history-activity__badge--permanent',
+    ).count()) === 1,
+  await page.locator('.history-section').innerText(),
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+// ---------- manage tags: aggregated suggestions and untagged auto-tag ----------
+await fresh({ review: true });
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+await page.getByRole('tab', { name: /Suggestions/ }).click();
+check(
+  'tags manager suggestion inbox aggregates stored suggestions',
+  (await page.locator('.tag-manager__suggestion').count()) === 2 &&
+    (await page.locator('.tag-manager__suggestion[data-tag-id="appendix"]').count()) === 1 &&
+    (await page.locator('.tag-manager__suggestion[data-tag-id="metrics"]').count()) === 1 &&
+    /1 slide/.test(
+      await page.locator('.tag-manager__suggestion[data-tag-id="appendix"]').innerText(),
+    ),
+  String(await page.locator('.tag-manager__suggestion').count()),
+);
+const appendixSuggestion = page.locator(
+  '.tag-manager__suggestion[data-tag-id="appendix"]',
+);
+const appendixTooltip = (await appendixSuggestion.getAttribute('title')) ?? '';
+check(
+  'suggestion row shows signal/score tooltip and a Create action for a new label',
+  /Suggested from divider/.test(appendixTooltip) &&
+    /40%/.test(appendixTooltip) &&
+    (await appendixSuggestion
+      .getByRole('button', { name: 'Accept suggestion Appendix' })
+      .innerText()) === 'Create',
+  appendixTooltip,
+);
+await appendixSuggestion
+  .getByRole('button', { name: 'Accept suggestion Appendix' })
+  .click();
+await page.waitForTimeout(150);
+await page.getByRole('tab', { name: /^Tags/ }).click();
+check(
+  'accepting a proposed group suggestion creates the tag and applies it to the group',
+  (await page.locator('.tag-manager__suggestion[data-tag-id="appendix"]').count()) === 0 &&
+    (await page.getByRole('textbox', { name: 'Rename tag Appendix' }).count()) === 1 &&
+    (await page
+      .locator('.tag-manager__row[data-tag-id="appendix"] .tag-manager__count')
+      .innerText()) === '1 slide',
+);
+await page.getByRole('tab', { name: /Suggestions/ }).click();
+await page
+  .locator('.tag-manager__suggestion[data-tag-id="metrics"]')
+  .getByRole('button', { name: 'Dismiss suggestion Metrics' })
+  .click();
+await page.waitForTimeout(150);
+check(
+  'dismissing a group suggestion clears it and shows the subtle empty state',
+  (await page.locator('.tag-manager__suggestion').count()) === 0 &&
+    (await page.locator('.tag-manager__suggestions-empty').isVisible()),
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+const acceptedAppendixCard = cardWithTitle('Review queue');
+const acceptedAppendixChip = acceptedAppendixCard.locator('.card__tag', {
+  hasText: 'Appendix',
+});
+check(
+  'accepted group suggestion moves the slide under the new tag with auto provenance',
+  (await acceptedAppendixChip.count()) === 1 &&
+    (await acceptedAppendixChip.getAttribute('data-tag-source')) === 'auto' &&
+    /Auto-tagged from divider/.test((await acceptedAppendixChip.getAttribute('title')) ?? ''),
+  (await acceptedAppendixChip.getAttribute('title')) ?? '',
+);
+
+await fresh({ untagged: true });
+const untaggedReview = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+});
+check(
+  'untagged fixture starts in Untagged',
+  (await cards()) === 12 && (await untaggedReview.locator('.card').count()) === 3,
+  `${await cards()} cards, ${await untaggedReview.locator('.card').count()} review`,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+await page.getByRole('tab', { name: /Suggestions/ }).click();
+const suggestTagsButton = page.getByRole('button', {
+  name: 'Suggest tags for untagged slides',
+});
+check(
+  'suggest tags action is offered when untagged slides exist',
+  (await suggestTagsButton.isEnabled()) &&
+    /3 untagged/.test(await page.locator('.tag-manager__auto-count').innerText()),
+  await page.locator('.tag-manager__auto-count').innerText(),
+);
+await suggestTagsButton.click();
+await page.waitForTimeout(250);
+const suggestToast = await page.locator('.toast__text').innerText();
+check(
+  'suggest tags action suggests a repeated phrase without creating a tag',
+  /suggested tags for 3 slides/.test(suggestToast) &&
+    (await page.getByRole('textbox', { name: 'Rename tag Field Readiness' }).count()) === 0 &&
+    (await page.locator('.tag-manager__suggestion[data-tag-id="field-readiness"]').count()) === 1 &&
+    /3 slides/.test(
+      await page.locator('.tag-manager__suggestion[data-tag-id="field-readiness"]').innerText(),
+    ),
+  suggestToast,
+);
+check(
+  'tag suggestion action notice offers Undo',
+  (await page.locator('.toast__action').count()) === 1,
+);
+await page.locator('.toast__action').click();
+await page.waitForTimeout(250);
+check(
+  'Undo clears the generated suggestion',
+  (await page.locator('.tag-manager__suggestion[data-tag-id="field-readiness"]').count()) === 0,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+const restoredReview = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+});
+check(
+  'suggest-only pass leaves untagged slides in the Untagged group',
+  (await restoredReview.locator('.card').count()) === 3 &&
+    (await page.locator('.group__title', { hasText: /^Field Readiness$/ }).count()) === 0,
+  `${await restoredReview.locator('.card').count()} untagged`,
+);
+
+// ---------- review inbox and suggestions ----------
+await fresh({ review: true });
+check(
+  'Untagged is the leading group',
+  (await page.locator('.group__title').first().textContent()) === 'Untagged',
+  await page.locator('.group__title').first().textContent(),
+);
+const reviewGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+});
+check(
+  'review card hides its suggestions behind a single Tag button badge',
+  (await reviewGroup.locator('.card').count()) === 1 &&
+    (await reviewGroup.locator('.card__tag').count()) === 0 &&
+    (await reviewGroup.locator('.card__suggestions').count()) === 0 &&
+    (await reviewGroup.locator('.group__head .tag-picker__trigger-count').innerText()) ===
+      '2',
+);
+await reviewGroup.getByRole('button', { name: 'Select all' }).click();
+check('Untagged select-all selects its slides', (await pressed()) === 1);
+await reviewGroup.getByRole('button', { name: 'Clear' }).click();
+check('Untagged clear deselects its slides', (await pressed()) === 0);
+
+const reviewCard = cardWithTitle('Review queue');
+await reviewCard.getByRole('button', { name: 'Edit tags for Review queue' }).click();
+const reviewPopover = reviewCard.locator('.tag-picker__popover');
+await reviewPopover.waitFor();
+check(
+  'tag popover shows accept and dismiss suggestion actions with applied tags',
+  (await reviewPopover.getByRole('button', { name: 'Accept suggestion Metrics' }).count()) === 1 &&
+    (await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Metrics' }).count()) === 1 &&
+    (await reviewPopover.getByRole('button', { name: 'Accept suggestion Appendix' }).count()) === 1 &&
+    (await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Appendix' }).count()) === 1,
+);
+await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Metrics' }).click();
+await page.waitForTimeout(150);
+check(
+  'dismissing a suggestion removes it and keeps the slide in Untagged',
+  (await reviewGroup.locator('.card').count()) === 1 &&
+    (await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Metrics' }).count()) === 0 &&
+    (await reviewPopover.getByRole('button', { name: 'Accept suggestion Appendix' }).count()) === 1,
+);
+
+await reviewPopover.getByRole('button', { name: 'Accept suggestion Appendix' }).click();
+await page.waitForTimeout(150);
+await page.keyboard.press('Escape');
+const appendixGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Appendix$/ }),
+});
+const appendixChip = reviewCard.locator('.card__tag', { hasText: 'Appendix' });
+check(
+  'accepting a proposed-label suggestion creates the tag and applies it',
+  (await appendixGroup.count()) === 1 &&
+    (await appendixChip.count()) === 1 &&
+    (await appendixChip.getAttribute('data-tag-source')) === 'auto',
+);
+const appendixTitle = await appendixChip.getAttribute('title');
+check(
+  'auto tag chip exposes its signal reason',
+  /Auto-tagged from divider/.test(appendixTitle ?? ''),
+  appendixTitle ?? '',
+);
+await reviewCard.getByRole('button', { name: 'Remove tag Appendix' }).click();
+await page.waitForTimeout(150);
+check(
+  'removing an auto tag returns the slide to Untagged without re-suggesting or a fake chip',
+  (await page.locator('.group__title').first().textContent()) === 'Untagged' &&
+    (await reviewCard.locator('.tag-picker__trigger-count').count()) === 0 &&
+    (await reviewCard.locator('.card__tag').count()) === 0,
+);
+
+// ---------- selection assistant, warnings and coverage ----------
+await fresh();
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+check(
+  'assistant shows compact guidance when opened with no selection',
+  /Select one or more slides/.test(await page.locator('#selection-assistant').innerText()) &&
+    (await page.locator('#selection-assistant .assistant-warning').count()) === 0,
+  await page.locator('#selection-assistant').innerText(),
+);
+await toolsButton('assistant').click();
+check(
+  'clicking the active toolbar tool closes the tools panel',
+  (await page.locator('#tools-panel').count()) === 0,
+);
+
+await fresh({ duplicates: true });
+await cardWithTitle('Context').locator('.card__meta').click();
+await openTool('assistant');
+const assistantPanel = page.locator('#selection-assistant');
+const assistantCandidates = assistantPanel.locator('.assistant-candidate');
+const firstCandidateText = await assistantCandidates.first().innerText();
+check(
+  'selection assistant appears on selection with more-like-this candidates and reasons',
+  (await assistantPanel.count()) === 1 &&
+    (await assistantCandidates.count()) > 0 &&
+    /% match/.test(firstCandidateText) &&
+    /Shares tag Planning/.test(firstCandidateText),
+  firstCandidateText,
+);
+const candidateTitle = (
+  await assistantCandidates.first().locator('.assistant-candidate__title').innerText()
+).trim();
+await assistantCandidates.first().locator('.assistant-candidate__add').click();
+await page.waitForTimeout(180);
+check(
+  'adding a more-like-this candidate grows selection without losing the existing slide',
+  (await pressed()) === 2 &&
+    (await cardWithTitle('Context').getAttribute('data-selected')) === 'true' &&
+    (await cardWithTitle(candidateTitle).getAttribute('data-selected')) === 'true',
+  `${await pressed()} selected, candidate ${candidateTitle}`,
+);
+const duplicateWarning = assistantPanel.locator('.assistant-warning[data-kind="duplicate"]');
+check(
+  'assistant flags selected duplicate variants as a non-blocking warning',
+  (await duplicateWarning.count()) === 1 &&
+    /Similar variants selected/.test(await duplicateWarning.innerText()) &&
+    /Keep one similar variant/.test(await duplicateWarning.innerText()),
+  await duplicateWarning.innerText(),
+);
+check(
+  'assistant toolbar warns even when the panel is closed',
+  await (async () => {
+    await toolsButton('assistant').click();
+    const closed = (await page.locator('#tools-panel').count()) === 0;
+    const badge = toolsButton('assistant').locator('.tool-btn__count--warn');
+    const ok = closed && (await badge.count()) === 1 && (await badge.innerText()) === '1';
+    await toolsButton('assistant').click();
+    await page.waitForSelector('#selection-assistant');
+    return ok;
+  })(),
+);
+
+await fresh();
+await cardWithTitle('Project Plan').locator('.card__meta').click();
+await cardWithTitle('Agenda').locator('.card__meta').click();
+await openTool('assistant');
+const boilerplateWarning = page.locator(
+  '#selection-assistant .assistant-warning[data-kind="boilerplate"]',
+);
+check(
+  'assistant flags boilerplate role slides with a resolve action',
+  (await boilerplateWarning.count()) === 1 &&
+    /Boilerplate slides selected/.test(await boilerplateWarning.innerText()) &&
+    (await boilerplateWarning.getByRole('button', { name: 'Deselect boilerplate' }).count()) === 1,
+  await boilerplateWarning.innerText(),
+);
+
+await fresh({ mixedSizes: true });
+await cardWithTitle('Current state').locator('.card__meta').click();
+await cardWithTitle('Risks').locator('.card__meta').click();
+await openTool('assistant');
+const mixedWarning = page.locator(
+  '#selection-assistant .assistant-warning[data-kind="mixed-page-sizes"]',
+);
+const selectionAssistantText = await page.locator('#selection-assistant').innerText();
+check(
+  'assistant flags mixed page sizes derived from preview geometry',
+  (await mixedWarning.count()) === 1 && /mix page sizes/.test(await mixedWarning.innerText()),
+  await mixedWarning.innerText(),
+);
+const deliveryHint = page
+  .locator('#selection-assistant .assistant-hint')
+  .filter({ hasText: 'no Delivery slide' });
+check(
+  'assistant shows actionable missing-tag coverage hint with sample slide',
+  (await deliveryHint.count()) === 1 &&
+    /Selection has Metrics and Risk; no Delivery slide — 1 available\./.test(
+      selectionAssistantText,
+    ) &&
+    (await deliveryHint.getByRole('button', { name: /Add sample Next steps to selection/ }).count()) === 1,
+  selectionAssistantText,
+);
+await openExport();
+check(
+  'export drawer surfaces warnings and hints without blocking export and closes the tools panel',
+  (await page.locator('.export__row[data-composition="selection"]').count()) === 1 &&
+    (await page.locator('.export-warning[data-kind="mixed-page-sizes"]').count()) === 1 &&
+    (await page.locator('.export-hint').count()) > 0 &&
+    (await page.locator('#tools-panel').count()) === 0 &&
+    !(await page.locator('.btn--primary.btn--block').isDisabled()),
+  `${await page.locator('.export-warning').count()} warnings, ${await page.locator('.export-hint').count()} hints`,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+await openTool('assistant');
+await page
+  .locator('#selection-assistant .assistant-hint')
+  .filter({ hasText: 'no Delivery slide' })
+  .getByRole('button', { name: /Add sample Next steps to selection/ })
+  .click();
+await page.waitForTimeout(180);
+check(
+  'coverage hint sample action adds the slide without clearing selection',
+  (await pressed()) === 3 &&
+    (await cardWithTitle('Next steps').getAttribute('data-selected')) === 'true',
+  `${await pressed()} selected`,
+);
+
+// ---------- unified selection order and export ----------
+await fresh();
+const selectionBaseOrder = await page.evaluate(() =>
+  [...document.querySelectorAll('.card')].map((c) => c.dataset.slideNumber),
+);
+const gridTopBefore = await page.locator('.card').first().evaluate(
+  (element) => element.getBoundingClientRect().top + window.scrollY,
+);
+await cardWithTitle('Risks').locator('.card__meta').click();
+await cardWithTitle('Current state').locator('.card__meta').click();
+await cardWithTitle('Next steps').locator('.card__meta').click();
+const gridTopAfter = await page.locator('.card').first().evaluate(
+  (element) => element.getBoundingClientRect().top + window.scrollY,
+);
+check(
+  'selecting slides builds one ordered composition without pushing the grid',
+  (await pressed()) === 3 &&
+    (await page.locator('.card__shortlist-add').count()) === 0 &&
+    (await page.locator('#shortlist-bar').count()) === 0 &&
+    gridTopAfter === gridTopBefore &&
+    JSON.stringify(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('.card')].map((c) => c.dataset.slideNumber),
+      ),
+    ) === JSON.stringify(selectionBaseOrder),
+  `top ${gridTopBefore} -> ${gridTopAfter}`,
+);
+const orderTool = toolsButton('shortlist');
+check(
+  'order tool badge reports the selection count',
+  (await page.locator('.header__export-count').innerText()) === '3',
+  await orderTool.innerText(),
+);
+await orderTool.click();
+await page.waitForSelector('#selection-order');
+check(
+  'order tool opens the selection order panel',
+  (await page.locator('.shortlist-item').count()) === 3 &&
+    (await page.locator('.shortlist-item__title').allInnerTexts()).join('|') ===
+      'Risks|Current state|Next steps' &&
+    (await page.locator('.shortlist-item__order').allInnerTexts()).join('|') === '1|2|3',
+  (await page.locator('.shortlist-item__title').allInnerTexts()).join('|'),
+);
+await page.locator('#selection-order').getByRole('button', { name: 'Move Current state up' }).click();
+await page.waitForTimeout(120);
+check(
+  'keyboard reorder changes selection order without changing pool numbers',
+  (await page.locator('.shortlist-item__title').allInnerTexts()).join('|') ===
+    'Current state|Risks|Next steps' &&
+    (await page.locator('.shortlist-item__order').allInnerTexts()).join('|') === '1|2|3' &&
+    (await pressed()) === 3 &&
+    JSON.stringify(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('.card')].map((c) => c.dataset.slideNumber),
+      ),
+    ) === JSON.stringify(selectionBaseOrder),
+);
+await page.locator('#selection-order').getByRole('button', { name: 'Move Current state down' }).click();
+await page.waitForTimeout(120);
+check(
+  'keyboard move down reorders the selection',
+  (await page.locator('.shortlist-item__title').allInnerTexts()).join('|') ===
+    'Risks|Current state|Next steps',
+  (await page.locator('.shortlist-item__title').allInnerTexts()).join('|'),
+);
+const shortlistItemWithTitle = (title) =>
+  page.locator('.shortlist-item').filter({
+    has: page.locator('.shortlist-item__title', { hasText: new RegExp(`^${title}$`) }),
+  });
+await shortlistItemWithTitle('Risks').dragTo(shortlistItemWithTitle('Current state'));
+await page.waitForTimeout(150);
+check(
+  'drag reorder moves the selected slide onto the drop target',
+  (await page.locator('.shortlist-item__title').allInnerTexts()).join('|') ===
+    'Current state|Risks|Next steps',
+  (await page.locator('.shortlist-item__title').allInnerTexts()).join('|'),
+);
+await page.locator('#selection-order').getByRole('button', { name: 'Export slides' }).click();
+await page.waitForSelector('.drawer');
+if ((await page.locator('#tools-panel').count()) > 0) {
+  await page.waitForSelector('#tools-panel', { state: 'detached' });
+}
+check(
+  'export drawer uses the same ordered selection and closes the tools panel',
+  (await page.locator('.export__row[data-composition="selection"]').count()) === 1 &&
+    (await page.locator('#tools-panel').count()) === 0 &&
+    /3 slides selected/.test(
+      await page.locator('.export__row[data-composition="selection"]').innerText(),
+    ) &&
+    /Composition order/.test(
+      await page.locator('.export__row[data-composition="selection"]').innerText(),
+    ),
+  await page.locator('.export__row[data-composition="selection"]').innerText(),
+);
+const selectionDlP = page.waitForEvent('download');
+await page.locator('.btn--primary.btn--block').click();
+const selectionDl = await selectionDlP;
+const selectionOut = path.join(OUT, 'selection-order.pptx');
+await selectionDl.saveAs(selectionOut);
+const selectionZip = await JSZip.loadAsync(fs.readFileSync(selectionOut));
+const selectionSlide1 = await selectionZip.file('ppt/slides/slide1.xml').async('string');
+const selectionSlide2 = await selectionZip.file('ppt/slides/slide2.xml').async('string');
+const selectionSlide3 = await selectionZip.file('ppt/slides/slide3.xml').async('string');
+const metricsSource = await JSZip.loadAsync(
+  fs.readFileSync(path.join(TMP, 'metrics-v1.pptx')),
+);
+const riskSource = await JSZip.loadAsync(fs.readFileSync(path.join(TMP, 'risk-v1.pptx')));
+const deliverySource = await JSZip.loadAsync(
+  fs.readFileSync(path.join(TMP, 'delivery-v1.pptx')),
+);
+check(
+  'selection export writes slides in the reordered selection order',
+  selectionSlide1 === (await metricsSource.file('ppt/slides/slide1.xml').async('string')) &&
+    selectionSlide2 === (await riskSource.file('ppt/slides/slide1.xml').async('string')) &&
+    selectionSlide3 === (await deliverySource.file('ppt/slides/slide1.xml').async('string')),
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+await orderTool.click();
+await page.waitForSelector('#selection-order');
+await page.locator('#selection-order').getByRole('button', { name: 'Clear selection' }).click();
+await page.waitForTimeout(120);
+check(
+  'clearing the selection leaves the library and pool order unchanged',
+  (await page.locator('#selection-order').count()) === 0 &&
+    (await page.locator('.header__export-count').innerText()) === '0' &&
+    (await pressed()) === 0 &&
+    (await cards()) === 9 &&
+    JSON.stringify(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('.card')].map((c) => c.dataset.slideNumber),
+      ),
+    ) === JSON.stringify(selectionBaseOrder),
+  `${await pressed()} selected, ${await cards()} cards`,
+);
 
 // ---------- responsive ----------
 await fresh();
@@ -215,9 +1824,34 @@ await page.setViewportSize({ width: 420, height: 900 });
 await page.waitForTimeout(200);
 const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 check('no horizontal overflow at 420px', overflow2 <= 1, String(overflow2));
+await page.locator('.filters-trigger').click();
+await page.waitForSelector('.filters-popover');
+const overflowFilters = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+check('no horizontal overflow with filters open at 420px', overflowFilters <= 1, String(overflowFilters));
+await page.keyboard.press('Escape');
+await openTool('assistant');
+const overflowTools = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+check(
+  'tools panel is accessible without horizontal overflow at 420px',
+  (await page.locator('#tools-panel').isVisible()) &&
+    (await page.locator('#selection-assistant').isVisible()) &&
+    (await page.locator('.tools-tab').count()) === 2 &&
+    overflowTools <= 1,
+  String(overflowTools),
+);
+await page.locator('.tools-panel__close').click();
+check('tools panel close button closes the panel', (await page.locator('#tools-panel').count()) === 0);
 
 // ---------- workspace bundle ----------
 await fresh();
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+const planningAliasInput = page.getByRole('textbox', { name: 'Aliases for Planning' });
+await planningAliasInput.fill('roadmap');
+await planningAliasInput.press('Enter');
+await page.waitForTimeout(150);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
 const sessionAria = await page
   .getByRole('button', { name: /Workspace and backup/ })
   .getAttribute('aria-label');
@@ -284,6 +1918,14 @@ check(
   /Workspace and backup/.test(restoredFocus),
   restoredFocus,
 );
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+const importedAlias = await page
+  .getByRole('textbox', { name: 'Aliases for Planning' })
+  .inputValue();
+check('workspace import preserves tag aliases', importedAlias === 'roadmap', importedAlias);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
 await page.getByRole('button', { name: /Switch library/ }).click();
 await page.waitForSelector('.library-switcher__menu');
 check(
@@ -327,6 +1969,113 @@ check(
 await page.keyboard.press('Escape');
 check('library delete keeps the remaining slides', (await cards()) === 9, String(await cards()));
 
+// ---------- large library: windowed card offloading ----------
+await fresh({ large: true });
+const LARGE_TOTAL = 240;
+const LARGE_PLANNING = 235;
+const initialLargeCards = await cards();
+check(
+  'large library mounts only a bounded window of cards',
+  initialLargeCards > 0 &&
+    initialLargeCards < 100 &&
+    initialLargeCards < LARGE_TOTAL,
+  `${initialLargeCards} of ${LARGE_TOTAL}`,
+);
+check(
+  'virtual status announces the mounted range with aria-live',
+  (await page.locator('.library-paging__status').getAttribute('aria-live')) === 'polite' &&
+    /Showing 1–\d+ of 240 slides/.test(
+      await page.locator('.library-paging__status').innerText(),
+    ),
+  await page.locator('.library-paging__status').innerText(),
+);
+const largePlanning = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Planning$/ }),
+});
+check(
+  'group header count includes cards beyond the mounted window',
+  (await largePlanning.locator('.group__count').innerText()).trim() === '235',
+  await largePlanning.locator('.group__count').innerText(),
+);
+await largePlanning.getByRole('button', { name: 'Select all' }).click();
+check(
+  'group select-all covers offscreen cards while DOM stays bounded',
+  (await page
+    .locator('.scope-switch__btn[data-scope="selected"] .scope-switch__count')
+    .innerText()) === '235' && (await cards()) < 100,
+  `${await page.locator('.scope-switch__btn[data-scope="selected"] .scope-switch__count').innerText()} / ${await cards()}`,
+);
+await largePlanning.getByRole('button', { name: 'Clear' }).click();
+
+const firstLargeCard = page.locator('.card').first();
+await firstLargeCard.locator('.card__meta').click();
+const firstLargeId = await firstLargeCard.getAttribute('data-slide-id');
+await page.locator('#library-sentinel').scrollIntoViewIfNeeded();
+await page.waitForFunction(
+  () =>
+    document
+      .querySelector('.library-paging__status')
+      ?.textContent?.includes('–240 of 240') ?? false,
+  undefined,
+  { timeout: 5000 },
+);
+check(
+  'scrolling to the sentinel mounts the tail and offloads distant cards',
+  (await cards()) < 100 &&
+    (await page.locator(`.card[data-slide-id="${firstLargeId}"]`).count()) >= 1 &&
+    (await page.locator('.card').last().isVisible()),
+  `${await cards()} mounted at bottom`,
+);
+check(
+  'focused card stays mounted while scrolled far away',
+  (await page
+    .locator(`.card[data-slide-id="${firstLargeId}"] .card__select`)
+    .getAttribute('aria-pressed')) === 'true',
+  String(
+    await page
+      .locator(`.card[data-slide-id="${firstLargeId}"] .card__select`)
+      .getAttribute('aria-pressed'),
+  ),
+);
+await page.evaluate(() => {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+});
+await page.waitForFunction(
+  (id) => document.querySelector(`.card[data-slide-id="${id}"]`) === null,
+  firstLargeId,
+  { timeout: 5000 },
+);
+check(
+  'blurred offscreen card is unmounted from the DOM',
+  (await page.locator(`.card[data-slide-id="${firstLargeId}"]`).count()) === 0,
+  `${await cards()} mounted`,
+);
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.waitForFunction(
+  (id) => document.querySelector(`.card[data-slide-id="${id}"]`) !== null,
+  firstLargeId,
+  { timeout: 5000 },
+);
+check(
+  'scrolling back remounts the first cards with selection preserved',
+  (await page
+    .locator(`.card[data-slide-id="${firstLargeId}"]`)
+    .getAttribute('data-selected')) === 'true',
+  String(
+    await page
+      .locator(`.card[data-slide-id="${firstLargeId}"]`)
+      .getAttribute('data-selected'),
+  ),
+);
+await page.locator('.segmented button[aria-label="List layout"]').click();
+await page.waitForTimeout(150);
+check(
+  'list layout stays virtualized and bounded',
+  (await cards()) > 0 && (await cards()) < 100,
+  String(await cards()),
+);
+await page.locator('.segmented button[aria-label="Grid layout"]').click();
+
 // ---------- persistence ----------
 // The other checks opt out with ?fresh=1. This one uses the real page, imports
 // a deck, reloads, and expects the library and original package to come back.
@@ -345,11 +2094,8 @@ await page.evaluate(
     }),
 );
 await page.goto(BASE, { waitUntil: 'load' });
-await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-await page.waitForSelector('.drawer');
-await page.setInputFiles('input[type=file]', twoPath);
-await page.waitForSelector('.import-summary');
-await page.locator('.dialog__footer .btn--primary').click();
+await page.locator('#import-file').setInputFiles(twoPath);
+await page.waitForSelector('.toast__text', { timeout: 15_000 });
 await page.waitForTimeout(800);
 const storedDecks = await page.evaluate(
   () =>
@@ -392,6 +2138,67 @@ check(
   persistedTitles.join('|') === 'New Topic|Second Topic',
   persistedTitles.join('|'),
 );
+check(
+  'persisted slides keep source context',
+  /two-slides\.pptx/.test(
+    (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
+  ),
+  (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
+);
+const persistCard = cardWithTitle('New Topic');
+await persistCard.getByRole('button', { name: 'Edit details for New Topic' }).click();
+await persistCard
+  .locator('.details-editor__popover')
+  .getByRole('combobox', { name: 'Role for New Topic' })
+  .selectOption('legal');
+await page.waitForTimeout(800);
+await page.keyboard.press('Escape');
+await page.reload({ waitUntil: 'load' });
+await page.waitForSelector('.card');
+check(
+  'manual classification overrides survive a reload',
+  (await cardWithTitle('New Topic').getAttribute('data-role')) === 'legal' &&
+    (await cardWithTitle('New Topic').getAttribute('data-role-source')) === 'manual',
+  `${await cardWithTitle('New Topic').getAttribute('data-role')} / ${await cardWithTitle('New Topic').getAttribute('data-role-source')}`,
+);
+
+// Tag vocabulary, aliases and slide tags persist through the same store.
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+await page.getByRole('textbox', { name: 'New tag name' }).fill('Board Pack');
+await page.getByRole('button', { name: 'Create tag' }).click();
+await page.waitForTimeout(150);
+const persistedAliasInput = page.getByRole('textbox', { name: 'Aliases for Board Pack' });
+await persistedAliasInput.fill('deck, pack');
+await persistedAliasInput.press('Enter');
+await page.waitForTimeout(150);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+const newTopicCard = cardWithTitle('New Topic');
+await newTopicCard.getByRole('button', { name: 'Edit tags for New Topic' }).click();
+await newTopicCard
+  .locator('.tag-picker__popover')
+  .getByRole('button', { name: 'Add Board Pack' })
+  .click();
+await page.waitForTimeout(800);
+await page.reload({ waitUntil: 'load' });
+await page.waitForSelector('.card');
+check(
+  'tag vocabulary and slide tags survive a reload',
+  (await page.locator('.card__tag', { hasText: 'Board Pack' }).count()) === 1,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+const persistedAliasValue = await page
+  .getByRole('textbox', { name: 'Aliases for Board Pack' })
+  .inputValue();
+check(
+  'tag aliases survive a reload',
+  /deck/.test(persistedAliasValue) && /pack/.test(persistedAliasValue),
+  persistedAliasValue,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
 
 // ---------- unreadable stored data ----------
 await page.goto(URL, { waitUntil: 'load' });
