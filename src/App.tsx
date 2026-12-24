@@ -32,6 +32,7 @@ import {
   ExportIcon,
   HashIcon,
   HistoryIcon,
+  ImportIcon,
   PlusIcon,
   PptxGlyph,
   SparkleIcon,
@@ -39,11 +40,18 @@ import {
   SettingsIcon,
 } from './components/icons.tsx';
 import { StorageBanner, type StorageIssue } from './components/StorageBanner.tsx';
-import { adoptSlideIds, applyImportBatch } from './lib/import.ts';
+import {
+  adoptSlideIds,
+  applyImportBatch,
+  previewImportBatch,
+  type ImportRequest,
+  type ImportReview,
+} from './lib/import.ts';
 import {
   formatImportFailure,
   formatImportSummary,
   parsePresentationFiles,
+  type IngestFailure,
 } from './lib/ingest.ts';
 import {
   collectDirectoryPresentations,
@@ -135,6 +143,7 @@ import {
 import { LibrarySwitcher } from './components/LibrarySwitcher.tsx';
 import { Drawer } from './components/Drawer.tsx';
 import { ImportMenu } from './components/ImportMenu.tsx';
+import { ImportReviewPanel } from './components/ImportReviewPanel.tsx';
 import { SidePanelHeader } from './components/SidePanelHeader.tsx';
 import { SettingsPanel } from './components/SettingsPanel.tsx';
 import { HistoryPanel } from './components/HistoryPanel.tsx';
@@ -165,6 +174,17 @@ interface Notice {
   message: string;
   tone: 'success' | 'error';
   action?: NoticeAction;
+}
+
+interface PendingImportReview {
+  requests: ImportRequest[];
+  failures: IngestFailure[];
+  review: ImportReview;
+}
+
+interface ImportReviewDecision {
+  apply: boolean;
+  skipUnchanged: boolean;
 }
 
 export function App() {
@@ -207,16 +227,26 @@ export function App() {
   const [query, setQuery] = useState('');
   const [fileName, setFileName] = useState('Presentation.pptx');
   const [dragActive, setDragActive] = useState(false);
+  const [pendingImport, setPendingImport] = useState<PendingImportReview | null>(null);
+  const [skipUnchanged, setSkipUnchanged] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const importQueueRef = useRef<File[]>([]);
   const importRunningRef = useRef(false);
+  const importReviewResolveRef = useRef<((decision: ImportReviewDecision) => void) | null>(
+    null,
+  );
   const noticeIdRef = useRef(0);
 
   const repository = activeLibrary(collection);
   const drawerOpen =
-    exportOpen || workspaceOpen || tagManagerOpen || settingsOpen || historyOpen;
+    exportOpen ||
+    workspaceOpen ||
+    tagManagerOpen ||
+    settingsOpen ||
+    historyOpen ||
+    pendingImport !== null;
   const classifierSettings = useMemo(() => {
     const normalized = normalizeClassifierSettings(collection.classifierSettings);
     setActiveClassifierSettings(normalized);
@@ -1473,11 +1503,45 @@ export function App() {
     }
   }, [plan, fileName, pushNotice]);
 
+  const handleConfirmImportReview = useCallback(() => {
+    const resolve = importReviewResolveRef.current;
+    if (!resolve) return;
+    resolve({ apply: true, skipUnchanged });
+  }, [skipUnchanged]);
+
+  const handleCancelImportReview = useCallback(() => {
+    const resolve = importReviewResolveRef.current;
+    if (!resolve) return;
+    resolve({ apply: false, skipUnchanged: true });
+  }, []);
+
   const processImportBatch = useCallback(
     async (files: File[]) => {
       const { requests, failures } = await parsePresentationFiles(files);
       if (requests.length === 0) {
         pushNotice(formatImportFailure(failures), 'error');
+        return;
+      }
+
+      const review = previewImportBatch(collectionRef.current, requests);
+      setWorkspaceOpen(false);
+      setTagManagerOpen(false);
+      setExportOpen(false);
+      setSettingsOpen(false);
+      setHistoryOpen(false);
+      setActiveTool(null);
+      setSkipUnchanged(true);
+      const decision = await new Promise<ImportReviewDecision>((resolve) => {
+        importReviewResolveRef.current = resolve;
+        setPendingImport({ requests, failures, review });
+      });
+      importReviewResolveRef.current = null;
+      setPendingImport(null);
+      if (!decision.apply) return;
+      if (
+        decision.skipUnchanged &&
+        review.counts.new + review.counts.changed === 0
+      ) {
         return;
       }
 
@@ -1501,6 +1565,7 @@ export function App() {
       const applied = applyImportBatch(
         previous,
         prepared.map((entry) => entry.request),
+        { skipUnchanged: decision.skipUnchanged },
       );
       const importMessage = `Import: ${prepared
         .map((entry) => entry.request.fileName)
@@ -2207,6 +2272,33 @@ export function App() {
             drawerOpen={drawerOpen}
           />
         </main>
+
+        <Drawer
+          open={pendingImport !== null}
+          onClose={handleCancelImportReview}
+          labelledBy="import-review-title"
+        >
+          <SidePanelHeader
+            id="import-review-title"
+            title="Import review"
+            subtitle="Review new, changed and unchanged slides before importing."
+            icon={<ImportIcon size={18} />}
+            onClose={handleCancelImportReview}
+            closeLabel="Cancel import review"
+          />
+          <div className="drawer__body">
+            {pendingImport ? (
+              <ImportReviewPanel
+                review={pendingImport.review}
+                failures={pendingImport.failures}
+                skipUnchanged={skipUnchanged}
+                onSkipUnchangedChange={setSkipUnchanged}
+                onConfirm={handleConfirmImportReview}
+                onCancel={handleCancelImportReview}
+              />
+            ) : null}
+          </div>
+        </Drawer>
 
         <Drawer open={exportOpen} onClose={() => setExportOpen(false)} labelledBy="export-title">
           <SidePanelHeader
