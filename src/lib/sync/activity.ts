@@ -8,6 +8,9 @@ export function activityValueOf(entry: ActivityEntry): ActivitySyncValue {
     at: entry.at,
     kind: entry.kind,
     message: entry.message,
+    ...(entry.originDeviceId !== undefined
+      ? { originDeviceId: entry.originDeviceId }
+      : {}),
     ...(entry.slideId !== undefined ? { slideId: entry.slideId } : {}),
     ...(entry.versionNumber !== undefined
       ? { versionNumber: entry.versionNumber }

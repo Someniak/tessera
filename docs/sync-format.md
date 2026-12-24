@@ -435,8 +435,8 @@ existing layer files.
   source context, tag provenance/suggestions/dismissals, duplicate exclusions,
   library/tag names/aliases, classifier and auto-tag settings, per-slide
   default-version pointers, split/return markers, and Changelog activity
-  metadata (id, timestamp, kind, message and references), per-library Trash
-  payloads and the Revert/Forward cursor. Every local library action appends an
+  metadata (id, timestamp, kind, message, origin device id and references),
+  per-library Trash payloads and the Revert/Forward cursor. Every local library action appends an
   activity entry and diffs into `activity.append`; local Undo restoring a
   previous collection emits `activity.remove`. Trash entries sync as LWW
   upserts/removals and the history cursor as an LWW register, so other windows

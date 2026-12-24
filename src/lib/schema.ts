@@ -297,6 +297,9 @@ function normalizeActivityEntry(value: unknown): ActivityEntry | undefined {
     at,
     kind: raw.kind,
     message,
+    ...(typeof raw.originDeviceId === 'string' && raw.originDeviceId.trim() !== ''
+      ? { originDeviceId: raw.originDeviceId }
+      : {}),
     ...(typeof raw.slideId === 'string' ? { slideId: raw.slideId } : {}),
     ...(typeof raw.versionNumber === 'number' ? { versionNumber: raw.versionNumber } : {}),
     ...(typeof raw.trashEntryId === 'string' ? { trashEntryId: raw.trashEntryId } : {}),

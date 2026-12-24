@@ -7209,6 +7209,12 @@ select {
   border-color: var(--danger-border);
 }
 
+.history-activity__badge--upstream {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
 .history-activity {
   display: grid;
   gap: 8px;

@@ -50,10 +50,14 @@ describe('synced changelog activity', () => {
   it('strips local history snapshots from synced activity metadata', () => {
     const withHistory: ActivityEntry = {
       ...entry('a1', 'Tag added: Risk'),
+      originDeviceId: 'device-a',
       history: { slides: [slide('s1', 'One')] },
     };
     const stripped = activityValueOf(withHistory);
-    expect(stripped).toEqual(entry('a1', 'Tag added: Risk'));
+    expect(stripped).toEqual({
+      ...entry('a1', 'Tag added: Risk'),
+      originDeviceId: 'device-a',
+    });
     expect('history' in stripped).toBe(false);
     expect(sameActivityValue(withHistory, stripped)).toBe(true);
   });

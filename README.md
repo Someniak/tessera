@@ -644,7 +644,9 @@ default-version pointers, split/return markers, settings, Trash payloads,
 Changelog action entries and the Revert/Forward cursor; every library action
 appends a changelog entry locally and syncs its metadata through the same
 op/fold pipeline, while each client keeps its own history snapshots for
-revert/forward. History snapshots, active library choice and transient UI state
+revert/forward. Entries carry their origin device id, and the Changelog marks
+entries received from another window/device with an **Upstream** badge.
+History snapshots, active library choice and transient UI state
 remain local-only. Undo/Trash restore of
 deleted slides, merge undo and split-return undo propagate through explicit
 `slide.restore` ops plus target reversals (including reconciling edits made
