@@ -13,6 +13,7 @@ import {
   coverageHints as selectionCoverageHints,
   moveShortlistId,
   moveShortlistItem,
+  reviewSuggestionSlides,
   selectionWarnings,
 } from './lib/assistant.ts';
 import type { SlideRepository } from './lib/types.ts';
@@ -29,6 +30,7 @@ import {
   CheckIcon,
   CloseIcon,
   ExportIcon,
+  HashIcon,
   HistoryIcon,
   PlusIcon,
   PptxGlyph,
@@ -89,6 +91,11 @@ import {
   type ClassificationOverrideUpdate,
   type ClassifierSettings,
 } from './lib/classify.ts';
+import {
+  normalizeAutoTagSettings,
+  setActiveAutoTagSettings,
+  type AutoTagSettings,
+} from './lib/autotag.ts';
 import { adoptDecks, getAllDecks, pruneDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
 import {
@@ -228,9 +235,21 @@ export function App() {
     setActiveClassifierSettings(normalized);
     return normalized;
   }, [collection.classifierSettings]);
+  const autoTagSettings = useMemo(() => {
+    const normalized = normalizeAutoTagSettings(collection.autoTagSettings);
+    setActiveAutoTagSettings(normalized);
+    return normalized;
+  }, [collection.autoTagSettings]);
   const suggestedTagGroups = useMemo(
     () => collectTagSuggestions(repository),
     [repository],
+  );
+  const assistantSuggestionSlides = useMemo(
+    () =>
+      activeTool === 'assistant'
+        ? reviewSuggestionSlides(repository.tags, repository.slides)
+        : [],
+    [activeTool, repository],
   );
   const historyStatus = useMemo(() => historyStatusOf(repository), [repository]);
 
@@ -1778,6 +1797,12 @@ export function App() {
     setCollection((previous) => ({ ...previous, classifierSettings: normalized }));
   }, []);
 
+  const handleAutoTagSettingsChange = useCallback((next: AutoTagSettings) => {
+    const normalized = normalizeAutoTagSettings(next);
+    setActiveAutoTagSettings(normalized);
+    setCollection((previous) => ({ ...previous, autoTagSettings: normalized }));
+  }, []);
+
   const handleAssistantBadgeChange = useCallback(
     (count: number, warning: boolean) => {
       setAssistantBadge((previous) =>
@@ -2009,6 +2034,21 @@ export function App() {
 
           <button
             type="button"
+            className="btn btn--ghost btn--sm header__topics"
+            data-tool="topics"
+            aria-label="Topics"
+            title="Explore salient topic phrases from slide text"
+            aria-pressed={activeTool === 'topics'}
+            aria-expanded={activeTool === 'topics'}
+            aria-controls="tools-panel"
+            onClick={() => selectHeaderTool('topics')}
+          >
+            <HashIcon size={16} />
+            <span className="btn__label">Topics</span>
+          </button>
+
+          <button
+            type="button"
             className="btn btn--ghost btn--sm header__assistant"
             data-tool="assistant"
             aria-label={
@@ -2098,6 +2138,7 @@ export function App() {
             onCreateAndAddTag={handleCreateAndAddTag}
             onAcceptSuggestions={handleAcceptSuggestions}
             onDismissSuggestions={handleDismissSuggestions}
+            suggestionSlides={assistantSuggestionSlides}
             onSetClassification={handleSetClassification}
             onDeleteSlide={handleDeleteSlide}
             onDeleteVersion={handleDeleteVersion}
@@ -2223,7 +2264,7 @@ export function App() {
           <SidePanelHeader
             id="settings-title"
             title="Settings"
-            subtitle="Configure the automatic slide classifier."
+            subtitle="Configure automatic classification and section tagging."
             icon={<SettingsIcon size={18} />}
             onClose={() => setSettingsOpen(false)}
           />
@@ -2231,6 +2272,8 @@ export function App() {
             <SettingsPanel
               settings={classifierSettings}
               onChange={handleClassifierSettingsChange}
+              autoTagSettings={autoTagSettings}
+              onAutoTagChange={handleAutoTagSettingsChange}
             />
           </div>
         </Drawer>

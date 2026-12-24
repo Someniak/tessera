@@ -2,12 +2,14 @@ import type {
   CoverageHint,
   LikeCandidate,
   SelectionWarning,
+  SlideReviewSuggestions,
 } from '../lib/assistant.ts';
 import type { Slide } from '../lib/types.ts';
 import type { DuplicateCluster } from '../lib/duplicates.ts';
+import { tagSignalLabel } from '../lib/tags.ts';
 import { SlideThumb } from './SlideThumb.tsx';
 import { DuplicatesPanel } from './DuplicatesPanel.tsx';
-import { AlertIcon, PlusIcon, SparkleIcon } from './icons.tsx';
+import { AlertIcon, CheckIcon, CloseIcon, PlusIcon, SparkleIcon } from './icons.tsx';
 import { SidePanelHeader } from './SidePanelHeader.tsx';
 
 interface SelectionAssistantProps {
@@ -15,11 +17,18 @@ interface SelectionAssistantProps {
   candidates: readonly LikeCandidate[];
   warnings: readonly SelectionWarning[];
   hints: readonly CoverageHint[];
+  suggestionSlides: readonly SlideReviewSuggestions[];
   duplicateClusters: readonly DuplicateCluster[];
   totalDuplicateClusters: number;
   slidesById: ReadonlyMap<string, Slide>;
   onAddToSelection: (ids: readonly string[]) => void;
   onDeselectSlides: (ids: readonly string[]) => void;
+  onAcceptSuggestions: (
+    slideIds: readonly string[],
+    tagId: string,
+    label: string | undefined,
+  ) => void;
+  onDismissSuggestions: (slideIds: readonly string[], tagId: string) => void;
   onMergeDuplicates: (targetId: string, sourceIds: readonly string[]) => void;
   onKeepSlidesSeparate: (slideIds: readonly string[]) => void;
   onClose?: (() => void) | undefined;
@@ -29,18 +38,21 @@ interface SelectionAssistantProps {
  * Contextual review panel. When slides are selected it offers duplicate review
  * for those slides, non-blocking selection warnings, more-like-this candidates
  * and coverage ideas; with no selection it still surfaces library-wide
- * duplicate suggestions so duplicates never need a separate top-level tool.
+ * duplicate and tag-suggestion review so neither needs a separate top-level tool.
  */
 export function SelectionAssistant({
   selectedCount,
   candidates,
   warnings,
   hints,
+  suggestionSlides,
   duplicateClusters,
   totalDuplicateClusters,
   slidesById,
   onAddToSelection,
   onDeselectSlides,
+  onAcceptSuggestions,
+  onDismissSuggestions,
   onMergeDuplicates,
   onKeepSlidesSeparate,
   onClose,
@@ -78,7 +90,7 @@ export function SelectionAssistant({
             ? `Duplicate review, suggestions and warnings for the ${selectedCount} selected slide${
                 selectedCount === 1 ? '' : 's'
               }.`
-            : 'Duplicate suggestions and guidance for the current selection.'
+            : 'Duplicate and tag suggestions for your library.'
         }
         icon={<SparkleIcon size={18} />}
         onClose={onClose}
@@ -90,7 +102,7 @@ export function SelectionAssistant({
       {hasSelection ? null : (
         <p className="assistant-panel__empty">
           Select one or more slides to see more-like-this candidates, coverage ideas and
-          non-blocking warnings. Duplicate suggestions are shown below.
+          non-blocking warnings. Duplicate and tag suggestions are shown below.
         </p>
       )}
 
@@ -134,6 +146,124 @@ export function SelectionAssistant({
             )}
           </section>
         ) : null}
+
+        <section
+          className="assistant-section assistant-section--suggestions"
+          aria-labelledby="assistant-suggestions-title"
+        >
+          <div className="assistant-section__head">
+            <h3 className="assistant-section__title" id="assistant-suggestions-title">
+              Review suggestions
+            </h3>
+            <span
+              className="assistant-section__count"
+              aria-label={`${suggestionSlides.length} slide${
+                suggestionSlides.length === 1 ? '' : 's'
+              } with pending suggestions`}
+            >
+              {suggestionSlides.length}
+            </span>
+          </div>
+          <p className="assistant-suggestions__hint">
+            Pending tag suggestions across your library. Accept to apply a tag or
+            create it when it is new; dismiss to hide it for that slide.
+          </p>
+          {suggestionSlides.length === 0 ? (
+            <p className="assistant-section__empty">
+              No pending tag suggestions. Use “Suggest tags for slides needing
+              review” in the Tags drawer to scan untagged slides.
+            </p>
+          ) : (
+            <ul className="assistant-list">
+              {suggestionSlides.map((entry) => (
+                <li
+                  className="assistant-suggestion-slide"
+                  data-slide-id={entry.slide.id}
+                  data-needs-review={entry.needsReview ? 'true' : 'false'}
+                  key={entry.slide.id}
+                >
+                  <span className="assistant-suggestion-slide__thumb">
+                    <SlideThumb slide={entry.slide} />
+                  </span>
+                  <div className="assistant-suggestion-slide__body">
+                    <div className="assistant-suggestion-slide__head">
+                      <span className="assistant-suggestion-slide__title">
+                        {entry.title}
+                      </span>
+                      {entry.needsReview ? (
+                        <span className="assistant-suggestion-slide__badge">
+                          Needs review
+                        </span>
+                      ) : null}
+                    </div>
+                    <ul
+                      className="assistant-suggestion-list"
+                      aria-label={`Tag suggestions for ${entry.title}`}
+                    >
+                      {entry.suggestions.map((group) => {
+                        const percent = Math.round(group.score * 100);
+                        const reason = tagSignalLabel(group.signal).replace(
+                          'Auto-tagged from',
+                          'Suggested from',
+                        );
+                        const action = group.createsTag
+                          ? 'Create tag and apply'
+                          : 'Apply';
+                        const tooltip = `${reason} (${percent}%) · ${action}`;
+                        return (
+                          <li
+                            className="assistant-suggestion"
+                            data-tag-id={group.tagId}
+                            data-tag-signal={group.signal}
+                            data-creates-tag={group.createsTag ? 'true' : 'false'}
+                            title={tooltip}
+                            key={group.tagId}
+                          >
+                            <button
+                              type="button"
+                              className="assistant-suggestion__accept"
+                              aria-label={`Accept suggestion ${group.label}`}
+                              title={tooltip}
+                              onClick={() =>
+                                onAcceptSuggestions(
+                                  group.slideIds,
+                                  group.tagId,
+                                  group.createsTag ? group.label : undefined,
+                                )
+                              }
+                            >
+                              <CheckIcon size={12} strokeWidth={2.4} />
+                              <span className="assistant-suggestion__label">
+                                {group.label}
+                              </span>
+                              <span className="assistant-suggestion__reason">
+                                {reason}
+                              </span>
+                              <span className="assistant-suggestion__action">
+                                {group.createsTag ? 'Create tag & apply' : 'Apply'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="assistant-suggestion__dismiss"
+                              aria-label={`Dismiss suggestion ${group.label}`}
+                              title={`${tooltip}. Dismiss`}
+                              onClick={() =>
+                                onDismissSuggestions(group.slideIds, group.tagId)
+                              }
+                            >
+                              <CloseIcon size={11} strokeWidth={2.2} />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
         <section
           className="assistant-section assistant-section--duplicates"

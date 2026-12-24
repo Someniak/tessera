@@ -170,11 +170,14 @@ export function mergeWorkspace(
 
   const classifierSettings =
     existing.classifierSettings ?? contents.collection.classifierSettings;
+  const autoTagSettings =
+    existing.autoTagSettings ?? contents.collection.autoTagSettings;
   return {
     collection: {
       libraries: [...base, ...imported],
       activeId: imported[0]?.id ?? existing.activeId,
       ...(classifierSettings !== undefined ? { classifierSettings } : {}),
+      ...(autoTagSettings !== undefined ? { autoTagSettings } : {}),
     },
     decks,
     addedLibraries: imported.length,

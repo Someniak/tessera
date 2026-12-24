@@ -6,6 +6,7 @@ import {
   findTagByName,
   normalizeTag,
   normalizeTagKey,
+  normalizeTagTitle,
   signalPriority,
   tagAliasesOf,
   tagIdFromTitle,
@@ -26,8 +27,15 @@ export { findTagByName, normalizeTagKey, tagIdFromTitle } from './tags.ts';
  * applied tag.
  *
  * Signals:
- * - section: an existing matching library tag applies with score 1.0; an
- *   unmatched PowerPoint section name only produces a suggestion.
+ * - section: an existing matching library tag applies with score 1.0. Import
+ *   creates or reuses the section's library tag through `ensureSectionTag`
+ *   before running the signals for meaningful section names when section
+ *   auto-tagging is enabled (the default), so every slide in a PowerPoint
+ *   section gets that tag automatically. Ignored/placeholder names (the
+ *   configurable ignored list plus blank, numeric-only and generic numbered
+ *   names such as `Section 1` or `Slide 1`) are dropped entirely: no tag and
+ *   no suggestion. With section auto-tagging disabled, meaningful names stay
+ *   non-applied suggestions.
  * - divider: a conservative body-less short title after the deck cover
  *   propagates its title to following slides until the next divider. Existing
  *   tags apply at 0.8; an unmatched title only produces a suggestion (0.45)
@@ -43,8 +51,10 @@ export { findTagByName, normalizeTagKey, tagIdFromTitle } from './tags.ts';
  *   >= SIMILARITY_MARGIN (0.12); otherwise a low-confidence suggestion is
  *   emitted (capped at 0.55). Ties break on tag declaration order then id.
  *
- * Automatic signals never create a new tag in the library vocabulary. New
- * labels are only ever created by the user or by accepting a suggestion.
+ * Outside section names, automatic signals never create a new tag in the
+ * library vocabulary. Import normalises PowerPoint section names into tags;
+ * all other new labels are only created by the user or by accepting a
+ * suggestion.
  */
 
 export const AUTO_APPLY_THRESHOLD = 0.6;
@@ -69,6 +79,108 @@ export const SIMILARITY_AUTO_THRESHOLD = 0.6;
 export const SIMILARITY_SUGGESTION_THRESHOLD = 0.25;
 export const SIMILARITY_MARGIN = 0.12;
 export const SIMILARITY_SUGGESTION_CAP = 0.55;
+
+export const DEFAULT_IGNORED_SECTION_NAMES: readonly string[] = [
+  'Untitled',
+  'Untitled Section',
+  'Default Section',
+];
+
+export interface AutoTagSettings {
+  /** Auto-create and apply tags from PowerPoint sections on import. */
+  sectionAutoTag: boolean;
+  /** Section names dropped entirely (no tag and no suggestion). */
+  ignoredSectionNames: string[];
+}
+
+export const DEFAULT_AUTO_TAG_SETTINGS: AutoTagSettings = {
+  sectionAutoTag: true,
+  ignoredSectionNames: [...DEFAULT_IGNORED_SECTION_NAMES],
+};
+
+export function normalizeIgnoredSectionNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string') continue;
+    const display = normalizeTagTitle(raw);
+    if (display === '') continue;
+    const key = display.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(display);
+  }
+  return out;
+}
+
+/** Normalizes optional app-level auto-tag settings from persistence/workspace data. */
+export function normalizeAutoTagSettings(value: unknown): AutoTagSettings {
+  if (typeof value !== 'object' || value === null) {
+    return {
+      sectionAutoTag: DEFAULT_AUTO_TAG_SETTINGS.sectionAutoTag,
+      ignoredSectionNames: [...DEFAULT_AUTO_TAG_SETTINGS.ignoredSectionNames],
+    };
+  }
+  const raw = value as Record<string, unknown>;
+  return {
+    sectionAutoTag:
+      typeof raw.sectionAutoTag === 'boolean'
+        ? raw.sectionAutoTag
+        : DEFAULT_AUTO_TAG_SETTINGS.sectionAutoTag,
+    ignoredSectionNames: Array.isArray(raw.ignoredSectionNames)
+      ? normalizeIgnoredSectionNames(raw.ignoredSectionNames)
+      : [...DEFAULT_AUTO_TAG_SETTINGS.ignoredSectionNames],
+  };
+}
+
+export function autoTagSettingsEqual(a: AutoTagSettings, b: AutoTagSettings): boolean {
+  return (
+    a.sectionAutoTag === b.sectionAutoTag &&
+    a.ignoredSectionNames.length === b.ignoredSectionNames.length &&
+    a.ignoredSectionNames.every((name, index) => name === b.ignoredSectionNames[index])
+  );
+}
+
+let activeAutoTagSettings: AutoTagSettings = normalizeAutoTagSettings(
+  DEFAULT_AUTO_TAG_SETTINGS,
+);
+
+/** Updates the app-level settings used by synchronous import and auto-tag helpers. */
+export function setActiveAutoTagSettings(settings: AutoTagSettings): void {
+  activeAutoTagSettings = normalizeAutoTagSettings(settings);
+}
+
+function ignoredSectionKey(name: string): string {
+  return normalizeTagTitle(name).toLowerCase();
+}
+
+/**
+ * True when a PowerPoint section name should be dropped entirely: blank or
+ * stopword-only, numeric-only, a generic numbered placeholder (`Section 1`,
+ * `Slide 2`, `Part 3`) or a name on the configured ignored list.
+ */
+export function isIgnoredSectionName(
+  sectionName: string,
+  settings: Pick<AutoTagSettings, 'ignoredSectionNames'> = activeAutoTagSettings,
+): boolean {
+  const display = normalizeTagTitle(sectionName);
+  if (display === '' || analyzeTokens(display).length === 0) return true;
+  const tokens = tokenize(display);
+  if (tokens.every((token) => /^\d+$/.test(token))) return true;
+  if (/^(?:section|slide|part|chapter)(?:\s+\d+)?$/i.test(display)) return true;
+  const key = ignoredSectionKey(display);
+  return settings.ignoredSectionNames.some(
+    (ignored) => ignoredSectionKey(ignored) === key,
+  );
+}
+
+export function shouldAutoCreateSectionTag(
+  sectionName: string,
+  settings: AutoTagSettings = activeAutoTagSettings,
+): boolean {
+  return settings.sectionAutoTag && !isIgnoredSectionName(sectionName, settings);
+}
 
 export interface EnsureSectionTagResult {
   tags: Tag[];
@@ -318,8 +430,11 @@ function sectionCandidates(
   tags: readonly Tag[],
   section: string,
 ): ScoredCandidate[] {
+  const settings = activeAutoTagSettings;
+  if (isIgnoredSectionName(section, settings)) return [];
+  const displayTitle = normalizeTagTitle(section);
   const matched = findTagByName(tags, section);
-  if (matched) {
+  if (settings.sectionAutoTag && matched) {
     return [
       {
         tagId: matched.id,
@@ -328,14 +443,12 @@ function sectionCandidates(
       },
     ];
   }
-  const displayTitle = section.trim().replace(/\s+/g, ' ');
-  if (displayTitle === '' || normalizeTagKey(displayTitle) === '') return [];
   return [
     {
-      tagId: tagIdFromTitle(displayTitle, tags),
+      tagId: matched ? matched.id : tagIdFromTitle(displayTitle, tags),
       signal: 'section',
       score: Math.min(SECTION_SUGGESTION_SCORE, MAX_SUGGESTION_SCORE),
-      label: displayTitle,
+      ...(matched ? {} : { label: displayTitle }),
     },
   ];
 }

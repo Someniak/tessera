@@ -35,22 +35,24 @@ export const ALL_TITLES = LIBRARY_GROUPS.flatMap((group) => group.titles);
 
 /**
  * Shared salient phrases on content slides so the seeded browser fixture feeds
- * deterministic topic tag suggestions (each phrase appears on two content
- * slides, below the auto-promotion threshold).
+ * deterministic topic tag suggestions and the topic explorer (each phrase
+ * appears on two content slides, below the auto-promotion threshold).
+ * "Launch Readiness" overlaps Context and Current state so combining it with
+ * "Rollout Milestones" narrows the result to one slide via AND semantics.
  */
-const TOPIC_LINE_BY_TITLE = {
-  Context: 'Rollout Milestones',
-  Roadmap: 'Rollout Milestones',
-  'Current state': 'Retention Metrics',
-  'Key findings': 'Retention Metrics',
-  Risks: 'Delivery Risks',
-  Opportunities: 'Delivery Risks',
+const TOPIC_LINES_BY_TITLE = {
+  Context: ['Rollout Milestones', 'Launch Readiness'],
+  Roadmap: ['Rollout Milestones'],
+  'Current state': ['Retention Metrics', 'Launch Readiness'],
+  'Key findings': ['Retention Metrics'],
+  Risks: ['Delivery Risks'],
+  Opportunities: ['Delivery Risks'],
 };
 
 export function bodyLinesFor(title, revised = false) {
   const lines = [`${title} overview`];
-  const topicLine = TOPIC_LINE_BY_TITLE[title];
-  if (topicLine) lines.push(topicLine);
+  const topicLines = TOPIC_LINES_BY_TITLE[title];
+  if (topicLines) lines.push(...topicLines);
   if (revised) lines.push(`${title} follow-up`);
   return lines;
 }
@@ -75,6 +77,43 @@ export async function writeDeck(name, titles, revised = false) {
   fs.mkdirSync(TMP, { recursive: true });
   const file = path.join(TMP, `${name}.pptx`);
   fs.writeFileSync(file, await deckBuffer(titles, revised));
+  return file;
+}
+
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Writes a .pptx with PowerPoint sections (`p14:sectionLst`) attached to the
+ * generated slides. `sections` is `[{ name, slideIndexes: [0, 1] }]` using
+ * zero-based slide indexes in presentation order.
+ */
+export async function writeSectionedDeck(name, slides, sections) {
+  fs.mkdirSync(TMP, { recursive: true });
+  const file = path.join(TMP, `${name}.pptx`);
+  const zip = new JSZip();
+  const parts = buildPptxParts(slides);
+  const sectionXml = sections
+    .map(
+      (section, index) =>
+        `<p14:section name="${escapeXml(section.name)}" id="{00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}}"><p14:sldIdLst>${section.slideIndexes
+          .map((slideIndex) => `<p14:sldId id="${256 + slideIndex}"/>`)
+          .join('')}</p14:sldIdLst></p14:section>`,
+    )
+    .join('');
+  parts['ppt/presentation.xml'] = parts['ppt/presentation.xml'].replace(
+    '</p:presentation>',
+    `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">
+      <p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">${sectionXml}</p14:sectionLst>
+    </p:ext></p:extLst></p:presentation>`,
+  );
+  for (const [part, xml] of Object.entries(parts)) zip.file(part, xml);
+  fs.writeFileSync(file, await zip.generateAsync({ type: 'nodebuffer' }));
   return file;
 }
 

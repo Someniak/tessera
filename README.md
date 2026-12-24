@@ -19,12 +19,15 @@ selected Slide ids ──planExport()──► deck ──► .pptx
   it has ever been exported.
 - **SlideRepository** is the flat pool and the source of truth. Imported slides
   are *filed* here, not into a deck.
-- **Tag** is a durable, user-owned vocabulary label for browsing, grouping and
-  search. It implies no order — slides are not chapters of a narrative, they
-  are reusable pieces. Deck/section metadata stays source context, not a tag.
-- **Suggestion** is a proposed tag awaiting a decision. Topic phrases, sections,
-  divider titles, vocabulary and similarity can suggest labels, but new tags are
-  only created by the user or by accepting a suggestion.
+- **Tag** is a durable vocabulary label for browsing, grouping and search. It
+  implies no order — slides are not chapters of a narrative, they are reusable
+  pieces. Deck filename metadata stays source context, while meaningful
+  PowerPoint section names are normalized into tags on import because they are
+  the author's own taxonomy.
+- **Suggestion** is a proposed tag awaiting a decision. Divider titles,
+  vocabulary, similarity, topic phrases and (when section auto-tagging is off)
+  section names can suggest labels, but otherwise new tags are only created by
+  the user or by accepting a suggestion.
 - **Deck** is derived, never stored. `planExport()` resolves a selection into an
   ordered set of slides, and that is the only place a deck exists.
 
@@ -44,9 +47,9 @@ duplicating the slide.
 ### Workspace layout
 
 The dark header stays for library switching, search, file actions, and the
-**Workspace**, **History**, **Import**, **Assistant**, **Settings** and **Export**
-buttons (Assistant and Export carry count/warning badges; History shows the
-trash count). Below it, a sticky library bar groups
+**Workspace**, **History**, **Import**, **Topics**, **Assistant**, **Settings**
+and **Export** buttons (Assistant and Export carry count/warning badges;
+History shows the trash count). Below it, a sticky library bar groups
 controls into three calm clusters: **scope** (All slides / Selected + Clear +
 bulk tag when a selection exists), **filters** (Tag, Type and a **Tags** manager
 button, plus a **Filters** popover with a **Source** group for Deck/Section and
@@ -131,7 +134,8 @@ SharePoint sync runs outside the app, so the offline guarantee is unchanged.
 
 **Browse & select** — the pool grouped by tag (or flattened with
 Grouped/Ungrouped), tag select all/clear, All/Selected scope, tag and type
-filters, a **Filters** popover for Deck/Section/Hide boilerplate with an active
+filters, the header **Topics** explorer with intersecting topic filter chips,
+a **Filters** popover for Deck/Section/Hide boilerplate with an active
 count badge and Reset, search, and grid or list layout. Cards keep the
 thumbnail, title, version/time, a single muted source-context + classification
 meta line, and removable tag chips; hovering a thumbnail shows a larger floating
@@ -206,22 +210,33 @@ unreferenced versions/decks. Size policy is a bounded LRU of 300 entries or
 48 MB (48 hot records and 96 warm object URLs in memory), with all storage
 errors/quota failures falling back to memory-only operation.
 
-**Topic suggestions** — topic extraction is an internal suggestion source, not
-a separate panel, filter or tag-creating feature: there is no Topics tool, topic
-chip bar or topic filter, and topic phrases never create or auto-apply tags.
-The extractor reads current-version slide titles and body text, builds salient
-multi-word phrases with TF-IDF-style scoring (title-weighted), and suppresses
-boilerplate-role slides, repeated template/footer lines (≥60% of slides),
+**Topics explorer** — the header **Topics** tool opens a ranked, clickable
+index of salient phrases computed offline from the library's current slide
+titles and body text, so topics appear immediately after import without any
+tags. The extractor builds unigram/bigram/trigram candidates with TF-IDF-style
+scoring (title-weighted, with a small phrase-length boost), groups surface
+variants by normalized stemmed keys, and suppresses boilerplate-role slides,
+repeated template/footer lines (≥60% of slides), stopwords/pure numbers,
 near-zero-IDF terms and one-off phrases (tiny corpora allow single-slide
-phrases). Single generic words are deliberately excluded to keep suggestions
-readable. Qualifying phrases (at least two words, ≥2 slides or a one-slide
-phrase in a tiny corpus) become low-confidence suggestions capped below the
-auto-apply threshold, with at most 3 topic suggestions per slide. Existing tags
-use their stable id; new labels carry their display phrase and deterministic id.
-Manual tags and dismissals always win, re-runs are idempotent, and suggestions
-from section, divider, vocabulary and similarity signals are preserved when
-topic suggestions merge in. Topic extraction caches per-version tokenized fields
-(line keys, segments) across repeated passes, and the import auto-tag pass stays
+phrases). Single terms whose slide set is identical to a qualifying phrase are
+folded into that phrase. Each topic chip shows its slide count, has a
+hover/focus preview of matching slide titles, and is keyboard accessible with
+pressed state and screen-reader labels. Clicking a chip filters the visible
+library to slides whose current version matches that topic; multiple active
+chips intersect (AND). Active chips appear in a bar above the grid, with
+individual remove/clear-all controls, and compose with search, tag, type,
+scope, deck, section and hide-boilerplate filters (Filters **Reset** clears
+topics too). The panel also offers **Select all visible** (and clear visible
+selection) for the current filtered result. Topic extraction caches
+per-version tokenized fields (line keys, segments) across repeated passes.
+Topic phrases remain an internal tag-suggestion source as well and never create
+or auto-apply tags: qualifying phrases (at least two words, ≥2 slides or a
+one-slide phrase in a tiny corpus) become low-confidence suggestions capped
+below the auto-apply threshold, with at most 3 topic suggestions per slide.
+Existing tags use their stable id; new labels carry their display phrase and
+deterministic id. Manual tags and dismissals always win, re-runs are idempotent,
+and suggestions from section, divider, vocabulary and similarity signals are
+preserved when topic suggestions merge in. The import auto-tag pass stays
 synchronous so `applyImportBatch` can return the exact previous collection for
 atomic Undo and one deterministic snapshot; to keep that path fast it reuses
 per-version weighted text counts, prepared vocabulary-name tokens and a
@@ -263,8 +278,13 @@ the shared tools drawer; its header badge flags non-blocking warnings even while
 (warnings stay live, while more-like-this and coverage/topic work is skipped
 until the panel is open, and the duplicate badge computation is deferred one
 render after repository edits so cards stay immediate). Opening Assistant with
-nothing selected shows compact guidance plus library-wide duplicate suggestions
-rather than empty sections. **More like this** ranks unselected candidates
+nothing selected shows compact guidance plus library-wide **Review suggestions**
+(pending tag suggestions per slide, Needs review slides first, with one-click
+Accept/Create and Dismiss actions and visible signal reasons) and **Duplicates**
+rather than empty sections. Review suggestions stay available with a selection
+too, so accepting or dismissing immediately updates both the Assistant and the
+slide groups (accepting a tag moves a Needs review slide out of that group).
+**More like this** ranks unselected candidates
 by the best title/body similarity to any selected slide (the same deterministic
 Dice comparison used for duplicates, weighted 0.75) combined with Jaccard tag
 overlap (0.25), skipping boilerplate-role candidates by default; each candidate
@@ -341,18 +361,30 @@ Duplicates panel; existing tags are kept when versioning.
 
 Version identity is content-aware: each imported slide stores a fingerprint of its raw slide XML and referenced package parts, and an equivalent existing version is reused instead of appended. When tools rewrite XML/metadata without changing the rendered slide, identical captured preview geometry is treated as equivalent too. Re-importing only advances a version when the slide really changed.
 
-Import also auto-tags slides offline and deterministically, but never creates
-new tags on its own. PowerPoint sections (`p14:sectionLst`) apply an existing
-matching tag or suggest the section name; conservative body-less divider slides
-propagate an existing tag to the slides that follow or suggest an unmatched
-title; tag titles and aliases match slide vocabulary; TF-IDF similarity to
-already-tagged slides applies a clearly dominant existing tag; and a corpus-wide
-topic suggestion pass runs on slides created or versioned by the batch (all
-decks in one import share the pass). New labels from any signal stay as
-suggestions until accepted, and rejected auto tags stay dismissed across
-re-imports. Manual tags always win and are never replaced; auto-tagged chips are
-visibly distinguished on cards. Old libraries without provenance treat their
-existing tags as manual.
+Import also auto-tags slides offline and deterministically. PowerPoint sections
+(`p14:sectionLst`) are the highest-confidence signal when **Auto-tag from
+PowerPoint sections** is on (the default): meaningful section names are
+trimmed, normalized and deduplicated against existing tag titles and aliases
+(creating a deterministic tag id when new), and the resulting tag is applied to
+every slide in that section with `section` provenance and score 1. Ignored
+section names are dropped entirely — no tag and no suggestion — including blank,
+numeric-only and generic numbered placeholders such as `Section 1` or `Slide 1`
+plus the editable ignore list (defaults: `Untitled`, `Untitled Section`,
+`Default Section`). With section auto-tagging turned off in Settings,
+meaningful section names stay non-applied suggestions; manual tags, dismissals
+and re-imports keep their usual precedence and idempotency. Decks without
+sections fall back to the remaining signals. Conservative body-less
+divider slides propagate an existing tag to the slides that follow or suggest
+an unmatched title; tag titles and aliases match slide vocabulary; TF-IDF
+similarity to already-tagged slides applies a clearly dominant existing tag;
+and a corpus-wide topic suggestion pass runs on slides created or versioned by
+the batch (all decks in one import share the pass). Outside section names no
+signal creates a new tag, so deck filenames and title-only tokens cannot cause
+vocabulary explosion: new labels stay as suggestions until accepted. Repeated
+sections reuse one tag, re-importing does not duplicate tags or links, and
+rejected auto tags stay dismissed across re-imports. Manual tags always win and
+are never replaced; auto-tagged chips are visibly distinguished on cards. Old
+libraries without provenance treat their existing tags as manual.
 
 **Slide structure** — every imported version gets deterministic offline
 classification with a confidence and the evidence signals that fired. Roles are
@@ -378,19 +410,23 @@ of tags and search. **Hide boilerplate** (default off) hides slides whose
 resolved role is marked boilerplate (`title`, `agenda`, `divider`, `closing` or
 `legal` by default; `team` is off because team/about slides can carry
 substantive content). The header **Settings** button opens the auto-classifier
-configurator where any role list can be marked/unmarked as boilerplate, with
-Reset defaults; settings persist in the collection and workspace bundles. Boilerplate
-stays searchable while the toggle is off.
+configurator where any role list can be marked/unmarked as boilerplate, plus a
+compact section auto-tagging card with a toggle and comma/newline-separated
+ignored section names; each card has Reset defaults, and all settings persist
+in the collection and workspace bundles. Boilerplate stays searchable while the
+toggle is off.
 
 **Tagging** — tags are library-owned and editable, and there is one tag editor
 everywhere. A new library starts with an empty tag vocabulary; tags grow from
 user actions (tag manager, card and bulk editors, accepting suggestions) and
-section evolution, while existing libraries keep their stored tags. Cards show
-applied tags as chips (click a chip to filter, `×` to remove; auto tags are
-dashed and explain their signal), pending suggestions directly as inline
-one-click Accept/Create and Dismiss chips with a visible signal reason (up to
-the first three; more are available in Tags), plus a single **+ Tag** button
-that carries a badge when suggestions exist. The shared tag popover on cards,
+section evolution, while existing libraries keep their stored tags. Cards stay
+clean: they show applied tags as chips (click a chip to filter, `×` to remove;
+auto tags are dashed and explain their signal) plus a single **+ Tag** button
+that carries a badge when suggestions exist, with no always-visible suggestion
+chips on the card itself. Pending suggestions are reviewed in **Assistant**
+under **Review suggestions** (per slide, with visible signal reasons and
+one-click Accept/Create and Dismiss actions) and remain available in the tag
+popover and Tags drawer. The shared tag popover on cards,
 bulk selection and group headers combines applied tags (with partial states and
 search), quick create-and-add, and up to four suggested tags with
 Accept/Create or Dismiss actions; more suggestions link to the Tags drawer. The
@@ -434,7 +470,7 @@ src/
   App.tsx                    shell: library collection, header, wiring
   components/                SlidePicker, SlideCard, TagPicker, TagManager,
                              FiltersControl, ToolsDrawer, ImportMenu, SelectionOrderPanel,
-                             DuplicatesPanel, SelectionAssistant,
+                             DuplicatesPanel, SelectionAssistant, TopicsPanel,
                              SlideDetailsEditor, SlideThumb, RenderedSlide,
                              HistoryPanel, SettingsPanel, SidePanelHeader,
                              ExportPanel, WorkspacePanel, StorageBanner, SaveStatus,
@@ -461,6 +497,7 @@ src/
     row-heights.ts           bounded LRU persistence + signatures for measured row heights
     toolbar.ts               pure tool-toggle and filter-badge state helpers
     topics.ts                offline deterministic salient-phrase extraction
+    topicFilter.ts           pure active-topic toggle/intersection filter helpers
     topicTags.ts             topic-to-tag policy: promotion, suggestions and Needs review action
     duplicates.ts            near-duplicate similarity, clustering, keep-separate
                              pairs and manual merge helpers
