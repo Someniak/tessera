@@ -1,10 +1,10 @@
 # Tessera sync format (core protocol)
 
-This document specifies the pure, layered, append-only sync core in
-`src/lib/sync/`. The core is deliberately standalone: no browser File System
-Access API, no folder UI, no polling watcher and no network code live here.
-Step 10b wires the existing app to this protocol by emitting operations and
-consuming folded state.
+This document specifies the layered, append-only sync protocol and its browser
+app integration in `src/lib/sync/`. The core fold/writer/formatter modules stay
+standalone and pure (no network code); `fsa-directory.ts`, `client.ts`,
+`collection-sync.ts`, `store.ts` and `folder-workspace.ts` add the File System
+Access adapter, app mutation mapping, folder watcher and local identity state.
 
 ## Folder layout
 
@@ -164,7 +164,8 @@ Multiple snapshots are merged with `joinSyncState` (CRDT join).
 | `library.delete` | `libraryId` (permanent tombstone) |
 | `slides.import` | `libraryId`, `slides[]` with id, visual, imageLabel, classificationOverrides, tagIds/tagLinks, tagSuggestions, dismissedTagIds and initial version (title/body/updatedAt/preview/source/classification/sourceContext) |
 | `slide.delete` | `libraryId`, `slideId` (permanent tombstone) |
-| `slide.version.append` | `libraryId`, `slideId`, version metadata |
+| `slide.version.append` | `libraryId`, `slideId`, version metadata (optional `contentHash`, `sourceBlobHash`) |
+| `slide.version.remove` | `libraryId`, `slideId`, `observedAddIds[]` (observed-remove version delete) |
 | `slide.visual.set` | `libraryId`, `slideId`, `visual` (LWW) |
 | `slide.imageLabel.set` | `libraryId`, `slideId`, `imageLabel` (string or null, LWW) |
 | `slide.classification.override` | `libraryId`, `slideId`, optional `role`/`contentType` (value or null clear, per-field LWW) |
@@ -270,13 +271,18 @@ emitting remove/dismiss/accept ops.
 
 ### Slide versions
 
-Versions are an append-only OR-Set (no removal op). Each dot stores the full
-version metadata: `updatedAt`, `title`, `body`, optional `preview`, `source`,
-`classification` and `sourceContext`. Concurrent appends on different devices
-all survive. Projection sorts live dots by `(HLC, addId)` deterministically and
-assigns contiguous `version` numbers 1..n oldest-first. Imported initial
-versions use content-addressed dot ids (slide id + canonical version content),
-so concurrent/replayed imports of the same slide content dedupe to one version.
+Versions are an OR-Set. Appends add dots and `slide.version.remove` tombstones
+the exact observed add ids (deleting a version never touches concurrent appends
+that were not observed, add-wins). Each dot stores the full version metadata:
+`updatedAt`, `title`, `body`, optional `preview`, `source`, `classification`,
+`sourceContext`, `contentHash` and `sourceBlobHash`. The two additive hash
+fields preserve content identity and the content-addressed deck blob reference
+for cross-client preview/export; older readers ignore them safely in version 1
+layers. Concurrent appends on different devices all survive. Projection sorts
+live dots by `(HLC, addId)` deterministically and assigns contiguous `version`
+numbers 1..n oldest-first. Imported initial versions use content-addressed dot
+ids (slide id + canonical version content), so concurrent/replayed imports of
+the same slide content dedupe to one version.
 
 ### Duplicate exclusions and merge
 
@@ -358,9 +364,65 @@ malformed or unsupported-version files must never be garbage collected.
 `writeBlob`. `InMemorySyncDirectory` enforces create-only writes and supports
 deterministic faults: write failure, crash-after-temp-file, held/batched writes
 with reordered flush, read truncation/hiding, list mutation, and raw seeding of
-partial/junk/conflict files. A real adapter for step 10b should implement the
-same interface with the same immutable semantics; it must not overwrite or lock
+partial/junk/conflict files. `FileSystemSyncDirectory` implements the same
+interface over a browser `FileSystemDirectoryHandle`: safe nested directory
+creation, create-only writes verified by byte comparison, hidden temp staging
+with `FileSystemHandle.move()` (or direct-write fallback), graceful missing
+directories/cloud placeholder read failures, and no overwriting or locking of
 existing layer files.
+
+## Browser app integration and sync scope
+
+`SyncClient` (`client.ts`) is one profile's session over a `SyncDirectory`:
+
+- **Workspace and identity.** `ensureSyncWorkspace` reuses an existing
+  `manifest.json` under `tessera-sync/workspaces/`, or creates a fresh
+  workspace with a deterministic id derived from the folder name. The folder
+  handle is stored in IndexedDB; permission is queried on reload and re-requested
+  through the Workspace panel (**Needs permission**). Browsers without the File
+  System Access API show an **unsupported** fallback while manual workspace
+  bundles remain available. Device ids are per-profile localStorage values,
+  never synced; sequence, HLC watermark and seen filenames persist in
+  localStorage, and the folded CRDT cache persists in IndexedDB. Generated
+  library/slide/deck ids include the local device namespace so offline clients
+  cannot mint colliding ids.
+- **Local mutation mapping.** `collection-sync.ts` diffs the live collection
+  against the last folded state and emits the minimal set of version-1 ops:
+  library create/rename/delete, tag create/rename/aliases/delete, slide imports
+  (initial version plus appended versions), visual/image-label/classification
+  override sets, version append/remove with observed add ids, observed-remove
+  tag link/suggestion/dismissal operations, duplicate exclusions, and
+  `slides.merge` tombstones for local merges (target metadata/version/tag ops
+  carry the merged payload additions). One mutation batch writes one small
+  immutable layer file via `SyncEmitter`/writeLayer. Applying remote state is
+  guarded so it never feeds back into local ops.
+- **Blobs and deck bytes.** Local deck bytes are hashed with SHA-256, written
+  once to `blobs/<sha256>.pptx`, and version `source` pointers are canonicalized
+  to `blob-<hash>` plus `sourceBlobHash`. Remote clients read missing blobs on
+  poll, materialize them as local decks under the same deterministic id, and
+  persist them so previews/lossless export work after merge.
+- **Polling and fault tolerance.** The app polls every few seconds while visible
+  and on window focus/visibilitychange. `SyncClient` lists the ops/snapshots
+  directories, reads only filenames not in the local seen index, ignores
+  junk/temp/lock/conflict/partial/unsupported files, leaves rejected/partial
+  files unseen for retry, tolerates list/read failures and retries next poll,
+  observes remote HLCs into the local clock, folds deterministically and merges
+  projection into the live UI without reload. Local active-library selection is
+  preserved when still valid.
+- **Local-only scope.** The sync model covers libraries, tags, slides, slide
+  versions and their full metadata/preview/classification/source context,
+  tag provenance/suggestions/dismissals, duplicate exclusions and library/tag
+  names/aliases. The following app data stays local-only and is preserved
+  during remote merges rather than lost: per-library Trash payloads, changelog
+  activity and history snapshots, the per-slide current-version pointer,
+  split/return `splitFrom`/`movedOffTo` markers, active library choice and
+  classifier settings, selection/UI state, and local workspace snapshots.
+  Because `slide.delete`, `library.delete` and `slides.merge` tombstones are
+  permanent in the CRDT, a local Undo/Trash restore of a synced delete or merge
+  still works in the local collection but cannot resurrect the tombstoned
+  entity on other clients; version deletions do propagate through
+  `slide.version.remove`. No automatic compaction/GC currently writes
+  snapshots; old layers are retained.
 
 ## Architectural constraint
 

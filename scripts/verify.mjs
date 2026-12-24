@@ -2613,6 +2613,16 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   // library id, then disconnect to simulate offline work.
   await connectSync(pageA);
   await connectSync(pageB);
+  await pageA.getByRole('button', { name: /Workspace and backup/ }).click();
+  await pageA.waitForSelector('#sync-folder-title');
+  const connectedSyncText = await pageA.locator('section[aria-labelledby="sync-folder-title"]').innerText();
+  check(
+    'sync folder shows connected state with last sync info',
+    /Connected/.test(connectedSyncText) && /Last synced at/.test(connectedSyncText),
+    connectedSyncText,
+  );
+  await pageA.keyboard.press('Escape');
+  await pageA.waitForSelector('.drawer', { state: 'detached' });
   await disconnectSync(pageA);
   await disconnectSync(pageB);
   const filesAfterBase = listFilesRecursive(sharedRoot);

@@ -85,7 +85,10 @@ function makeBaseCollection(): LibraryCollection {
     fileName: 'base.pptx',
     deckId: deck.id,
   });
-  const collection = { libraries: [library], activeId: library.id };
+  let withTags = createTagInLibrary(library, 'Planning').repository;
+  withTags = createTagInLibrary(withTags, 'Risk').repository;
+  withTags = createTagInLibrary(withTags, 'Delivery').repository;
+  const collection = { libraries: [withTags], activeId: withTags.id };
   resetDecks();
   return collection;
 }

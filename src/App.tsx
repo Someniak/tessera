@@ -406,9 +406,19 @@ export function App() {
         syncClientRef.current = client;
         await enqueueSync(async () => {
           if (syncTokenRef.current !== token) return;
-          const result = await client.initialize(collectionRef.current);
+          const started = collectionRef.current;
+          const result = await client.initialize(started);
           if (syncTokenRef.current !== token) return;
-          applyRemoteCollection(result.collection);
+          if (collectionRef.current !== started) {
+            const latest = collectionRef.current;
+            await client.syncLocal(latest);
+            lastSyncedLocalRef.current = latest;
+            const merged = await client.poll(latest, { forceCollection: true });
+            if (syncTokenRef.current !== token) return;
+            applyRemoteCollection(merged.collection ?? latest);
+          } else {
+            applyRemoteCollection(result.collection);
+          }
         });
         if (syncTokenRef.current !== token) return;
         setSyncFolder((previous) => ({
@@ -737,37 +747,47 @@ export function App() {
       void enqueueSync(async () => {
         if (syncClientRef.current !== activeClient) return;
         try {
-          const latest = collectionRef.current;
-          if (lastSyncedLocalRef.current !== latest) {
-            const hint = syncHintsRef.current.get(latest);
-            syncHintsRef.current.delete(latest);
-            await activeClient.syncLocal(latest, hint ? { hint } : {});
+          // If a local edit lands while folder reads are in flight, retry the
+          // merge against the newer collection instead of overwriting it.
+          for (let attempt = 0; attempt < 3; attempt += 1) {
             if (syncClientRef.current !== activeClient) return;
-            lastSyncedLocalRef.current = latest;
-          }
-          const result = await activeClient.poll(latest);
-          if (syncClientRef.current !== activeClient) return;
-          if (result.collection) applyRemoteCollection(result.collection);
-          const problem =
-            result.diagnostics.listErrors.length > 0 ||
-            result.diagnostics.readErrors.length > 0;
-          setSyncFolder((previous) => {
-            if (
-              previous.state === 'off' ||
-              previous.state === 'unsupported' ||
-              previous.state === 'needs-permission'
-            ) {
-              return previous;
+            const base = collectionRef.current;
+            if (lastSyncedLocalRef.current !== base) {
+              const hint = syncHintsRef.current.get(base);
+              syncHintsRef.current.delete(base);
+              await activeClient.syncLocal(base, hint ? { hint } : {});
+              if (syncClientRef.current !== activeClient) return;
+              lastSyncedLocalRef.current = base;
             }
-            return {
-              ...previous,
-              state: problem ? 'error' : 'ready',
-              lastError: problem
-                ? 'Some sync files could not be read; retrying on the next check.'
-                : null,
-              lastSyncAt: new Date().toISOString(),
-            };
-          });
+            const result = await activeClient.poll(
+              base,
+              attempt > 0 ? { forceCollection: true } : {},
+            );
+            if (syncClientRef.current !== activeClient) return;
+            if (collectionRef.current !== base) continue;
+            if (result.collection) applyRemoteCollection(result.collection);
+            const problem =
+              result.diagnostics.listErrors.length > 0 ||
+              result.diagnostics.readErrors.length > 0;
+            setSyncFolder((previous) => {
+              if (
+                previous.state === 'off' ||
+                previous.state === 'unsupported' ||
+                previous.state === 'needs-permission'
+              ) {
+                return previous;
+              }
+              return {
+                ...previous,
+                state: problem ? 'error' : 'ready',
+                lastError: problem
+                  ? 'Some sync files could not be read; retrying on the next check.'
+                  : null,
+                lastSyncAt: new Date().toISOString(),
+              };
+            });
+            return;
+          }
         } catch (cause) {
           if (syncClientRef.current !== activeClient) return;
           const message =

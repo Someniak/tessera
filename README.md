@@ -501,6 +501,12 @@ saved in an IndexedDB database named `tessera`:
 - `decks` — the original imported `.pptx` bytes, keyed by deck id, so lossless
   export and previews survive a reload.
 
+When a sync folder is connected, the chosen directory handle is stored in
+IndexedDB under `state/syncHandle` and the folded CRDT cache plus seen-file
+index are kept under `state/syncState:<workspaceId>`. The per-profile device id,
+sequence/HLC watermark and seen filenames live in localStorage only and are
+never written to the shared folder.
+
 Derived thumbnail rasters live in a separate IndexedDB database,
 `tessera-thumbnails` (`thumbnails` store, keyed by cache key including raster
 width/quality/format version, storing `Blob`/mime/dimensions/bytes/timestamps —
@@ -542,7 +548,7 @@ saving. Browser tests use that flag so each run starts empty.
 ### Backup and sharing
 
 IndexedDB survives reloads, but not a cleared browser profile, a different
-browser, or a new machine. Two local-file options cover that; neither adds a
+browser, or a new machine. Three local-file options cover that; none adds a
 network call:
 
 - **Workspace bundle** — the Workspace panel downloads one `.zip` containing
@@ -557,13 +563,25 @@ network call:
   **Saving…**, **Needs permission** or **Write failed**, with **Reconnect** and
   **Choose new file…** recovery. Firefox and Safari fall back to manual
   downloads.
+- **Sync folder** — on a desktop Chromium browser, choose a folder inside
+  OneDrive, Google Drive or Dropbox. Tessera writes small immutable layer files
+  and content-addressed deck blobs under `tessera-sync/workspaces/<id>/` and
+  polls only unseen files while the page is visible and on focus/visibility,
+  merging changes into open windows without a reload. Concurrent offline edits
+  converge by CRDT fold instead of conflict copies; the Workspace panel shows
+  **Syncing…**, **Connected** with the last sync time, **Needs permission**
+  after reload or browser restart, and **Sync error** with Reconnect/Disconnect.
+  Automatic backup remains a whole-file snapshot; use the sync folder for live
+  sharing.
 
 The workspace zip is built in an inline worker, so exporting or backing up a
 large library does not block the UI thread.
 
-SharePoint is file storage here, not a live database. Concurrent editors can
-overwrite each other (OneDrive usually leaves a conflict copy) and there is no
-merge, so treat the bundle as a snapshot: export after a working session.
+Auto-backup and workspace bundles are whole-file snapshots: concurrent editors
+can overwrite each other (OneDrive usually leaves a conflict copy), so export or
+back up after a working session. The **Sync folder** option is the live,
+mergeable option; it still relies on the external cloud client for transport
+and never calls a provider API.
 
 ### Library history is content-addressed
 
@@ -577,18 +595,26 @@ that restore as another snapshot, so history is append-only and undoable. Slide
 version numbers still drive the per-slide diff in the Versions view.
 
 
-### Sync folder protocol (core only, not wired into the UI yet)
+### Sync folder protocol
 
-The pure core in `src/lib/sync/` defines an append-only, layered file protocol
-for a shared folder (for example a OneDrive/SharePoint-synced directory) without
+`src/lib/sync/` implements the canonical append-only, layered file protocol for
+a shared folder (for example a OneDrive/SharePoint-synced directory) without
 locks or whole-state overwrites: immutable per-device op layers under
 `tessera-sync/workspaces/<id>/ops/`, optional compacted CRDT snapshots under
 `snapshots/`, and SHA-256 content-addressed deck blobs under `blobs/`. A
 deterministic HLC/OR-Set/LWW fold converges after reordering, duplication,
 partitions, clock skew, snapshots and partial/conflicting files. Active library
-choice stays local. The app does not connect to a folder yet; the browser
-folder adapter, watcher and UI arrive in step 10b. See
-[docs/sync-format.md](docs/sync-format.md) for the format and merge semantics.
+choice stays local.
+
+The browser app wires this end to end through a File System Access adapter and
+sync client: local mutations emit minimal op layers, imports write deck blobs
+once, polling reads only unseen files tracked locally, and folded remote state
+merges into the live UI while preserving trash, changelog, history snapshots,
+the current-version pointer, split markers and classifier settings as local-only
+data. Per-profile device identity, sequence and HLC state persist locally and
+are never synced. Safari/Firefox fall back clearly to workspace bundles. See
+[docs/sync-format.md](docs/sync-format.md) for the format, op mapping and sync
+scope.
 
 ## CI and releases
 

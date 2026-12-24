@@ -18,7 +18,7 @@ import type { Hlc } from './hlc.ts';
 /**
  * Operation payloads cover every library-model mutation the app can perform.
  * The low-level builders are deliberately plain JSON so they can be emitted by
- * the app in 10b, by tests, or by an importer.
+ * the browser app, tests or any future importer.
  */
 
 export interface VersionInput {

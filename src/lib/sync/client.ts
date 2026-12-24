@@ -27,7 +27,7 @@ import {
   type DeckHashMap,
   type SyncMergeHint,
 } from './collection-sync.ts';
-import type { SyncLocalStore } from './store.ts';
+import type { SyncLocalMeta, SyncLocalStore } from './store.ts';
 
 export interface SyncDeckBridge {
   deckHashes(): DeckHashMap;
@@ -184,6 +184,7 @@ export class SyncClient {
 
   private constructor(
     options: SyncClientOptions,
+    meta: SyncLocalMeta | null,
     state: SyncState,
     hasCachedState: boolean,
     seenOps: Set<string>,
@@ -203,6 +204,8 @@ export class SyncClient {
       deviceId: options.deviceId,
       workspaceId: options.workspaceId,
       ...(options.now ? { now: options.now } : {}),
+      startSeq: meta?.lastSeq ?? 0,
+      ...(meta?.lastHlc ? { initialHlc: meta.lastHlc } : {}),
     });
   }
 
@@ -215,25 +218,14 @@ export class SyncClient {
     const seenSnapshots = new Set<string>(
       hasCachedState ? meta?.seenSnapshots ?? [] : [],
     );
-    const client = new SyncClient(
+    return new SyncClient(
       options,
+      meta,
       state,
       hasCachedState,
       seenOps,
       seenSnapshots,
     );
-    // Reconstruct the emitter with persisted seq/HLC. Assigning through a
-    // fresh emitter keeps the readonly fields while preserving monotonicity.
-    if (meta) {
-      (client as unknown as { emitter: SyncEmitter }).emitter = new SyncEmitter({
-        deviceId: options.deviceId,
-        workspaceId: options.workspaceId,
-        ...(options.now ? { now: options.now } : {}),
-        startSeq: meta.lastSeq,
-        ...(meta.lastHlc ? { initialHlc: meta.lastHlc } : {}),
-      });
-    }
-    return client;
   }
 
   getState(): SyncState {
