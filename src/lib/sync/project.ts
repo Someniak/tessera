@@ -113,6 +113,19 @@ function preferSuggestion(
   return a.addId <= b.addId ? a : b;
 }
 
+/**
+ * Projects one slide from CRDT state even when it is currently tombstoned, so
+ * restore diffing can reconcile content edits made before deletion.
+ */
+export function projectStateSlide(
+  library: LibraryCrdtState,
+  slideId: string,
+): Slide | undefined {
+  const slide = library.slides[slideId];
+  if (!slide) return undefined;
+  return projectSlide(slide, library.tags);
+}
+
 function projectSlide(
   slide: SlideCrdtState,
   tagStates: Record<string, TagCrdtState>,

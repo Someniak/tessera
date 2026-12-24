@@ -22,7 +22,7 @@ import {
   type VersionValue,
 } from './state.ts';
 import type { SyncOpInput, VersionInput } from './ops.ts';
-import { projectCollection } from './project.ts';
+import { projectCollection, projectStateSlide } from './project.ts';
 
 export type DeckHashMap = ReadonlyMap<string, string>;
 
@@ -259,16 +259,19 @@ export function diffCollectionToOps(
     // Slides
     for (const slide of library.slides) {
       const stateSlide = stateLibrary?.slides[slide.id];
+      let projectedSlide = projectedSlides.get(slide.id);
       if (stateSlide && !isSlideLive(stateSlide)) {
         // Local Undo/Trash restore explicitly revives a tombstoned slide; the
-        // CRDT kept its versions/tag data while hidden.
+        // CRDT kept its old data, and the normal field diff below reconciles
+        // any edits made locally before the delete (e.g. offline imports).
         ops.push({
           kind: 'slide.restore',
           payload: { libraryId: library.id, slideId: slide.id },
         });
-        continue;
+        projectedSlide = stateLibrary
+          ? projectStateSlide(stateLibrary, slide.id)
+          : undefined;
       }
-      const projectedSlide = projectedSlides.get(slide.id);
       if (!projectedSlide) {
         const versions = slide.versions;
         if (versions.length === 0) continue;

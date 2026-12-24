@@ -261,7 +261,8 @@ export type ActivityKind =
   | 'restore-slide'
   | 'restore-version'
   | 'empty-trash'
-  | 'merge-slide';
+  | 'merge-slide'
+  | 'sync';
 
 /** Content state captured for changelog revert/forward navigation. */
 export interface HistoryState {

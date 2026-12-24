@@ -430,8 +430,12 @@ existing layer files.
   propagates via `slide.restore` (and target reversals for merge undo); version
   deletions/restores propagate through `slide.version.remove` and append ops.
   Library deletion remains a permanent tombstone (the UI has no library Undo),
-  and current-version pointers/trash/changelog themselves stay local-only. No
-  automatic compaction/GC currently writes snapshots; old layers are retained.
+  and current-version pointers/trash/changelog themselves stay local-only.
+  Remote content changes append local-only `sync` Changelog entries in the
+  receiving window (summarizing added/removed/updated slides and tags) without
+  emitting new sync ops; initial adoption of a remote library records an
+  informational entry. No automatic compaction/GC currently writes snapshots;
+  old layers are retained.
 
 ## Architectural constraint
 

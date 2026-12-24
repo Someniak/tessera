@@ -218,7 +218,12 @@ top when cutting a release — do not edit a released section.
 - Propagate synced Undo actions correctly: slide delete Undo/Trash restore,
   merge undo and split-return undo emit an explicit `slide.restore` op so
   tombstoned slides revive on other clients, with target version/tag/metadata
-  reversals for merge undo and deterministic LWW delete/restore convergence.
+  reversals for merge undo and deterministic LWW delete/restore convergence;
+  restoring a tombstoned slide also reconciles edits made before its delete.
+- Record upstream sync changes in the receiving window's Changelog with a
+  concise server-free summary (slides/tags added, removed, updated, library
+  renames, duplicate decisions and initial remote library adoption) and make
+  received content changes revertible/forwardable through the local changelog.
 - Show the lightbox delete action for single-version slides so deleting the
   only version still moves the slide to Trash.
 - Keep small libraries fully mounted by limiting row virtualization to large
