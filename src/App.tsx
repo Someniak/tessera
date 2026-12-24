@@ -60,7 +60,6 @@ import {
   updateActive,
   type LibraryCollection,
 } from './lib/libraries.ts';
-import { recordSnapshot } from './lib/history.ts';
 import {
   restoreVersion,
   returnSplitVersion,
@@ -905,13 +904,13 @@ export function App() {
 
   /**
    * Applies a change to the active library, keeps the async collection ref in
-   * sync, and records a snapshot when a message is supplied and slides changed.
+   * sync, and records a revertible changelog action when a message is supplied.
    * Returns false when the mutation was a no-op.
    */
   const mutateActiveLibrary = useCallback(
     (
       change: (repository: SlideRepository) => SlideRepository,
-      snapshotMessage?: string,
+      activityMessage?: string,
       activityKind: ActivityKind = 'change',
     ): boolean => {
       const previous = collectionRef.current;
@@ -920,16 +919,13 @@ export function App() {
         const updated = change(library);
         if (updated === library) return library;
         changed = true;
-        if (!snapshotMessage) return updated;
-        const withActivity = recordLibraryAction(
+        if (!activityMessage) return updated;
+        return recordLibraryAction(
           library,
           updated,
-          snapshotMessage,
+          activityMessage,
           activityKind,
         );
-        return updated.slides !== library.slides
-          ? recordSnapshot(withActivity, snapshotMessage)
-          : withActivity;
       });
       if (!changed) return false;
       collectionRef.current = next;
@@ -1112,9 +1108,12 @@ export function App() {
         `suggested tags for ${result.suggestedSlides} slide${result.suggestedSlides === 1 ? '' : 's'}`,
       );
     }
-    const summary = `Suggestions: ${result.taggedSlides} tagged, ${result.suggestedSlides} suggested`;
-    const updated = recordSnapshot(result.repository, summary);
-    const withActivity = recordLibraryAction(library, updated, parts.join('; '), 'tag');
+    const withActivity = recordLibraryAction(
+      library,
+      result.repository,
+      parts.join('; '),
+      'tag',
+    );
     const next = updateActive(previous, () => withActivity);
     collectionRef.current = next;
     setCollection(next);
@@ -1155,7 +1154,7 @@ export function App() {
       const message = `Restored v${versionNumber} of “${restoredFrom.title}” as current`;
       const withActivity = recordLibraryAction(
         library,
-        recordSnapshot(result.repository, `Restore v${versionNumber}: ${restoredFrom.title}`),
+        result.repository,
         message,
         'version',
       );
@@ -1191,7 +1190,7 @@ export function App() {
       const message = `Split v${versionNumber} of “${source.title}” into a new slide`;
       const withActivity = recordLibraryAction(
         library,
-        recordSnapshot(result.repository, message),
+        result.repository,
         message,
         'split',
       );
@@ -1227,7 +1226,7 @@ export function App() {
       const message = `Returned split slide to v${versionNumber}`;
       const withActivity = recordLibraryAction(
         library,
-        recordSnapshot(result.repository, message),
+        result.repository,
         message,
         'split',
       );
@@ -1262,11 +1261,7 @@ export function App() {
       const result = deleteSlidesFromLibrary(library, [slideId]);
       if (result.entries.length === 0) return;
       const entry = result.entries[0]!;
-      const updated = recordSnapshot(
-        result.repository,
-        `Delete slide: ${entry.title}`,
-      );
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => result.repository);
       collectionRef.current = next;
       setCollection(next);
       setSelectedIds((selected) =>
@@ -1290,13 +1285,7 @@ export function App() {
       const library = activeLibrary(previous);
       const result = deleteVersionFromLibrary(library, slideId, versionNumber);
       if (!result.entry || !result.deleted) return;
-      const updated = recordSnapshot(
-        result.repository,
-        result.deleted === 'slide'
-          ? `Delete slide: ${result.title ?? ''}`
-          : `Delete v${versionNumber}: ${result.title ?? ''}`,
-      );
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => result.repository);
       collectionRef.current = next;
       setCollection(next);
       if (result.deleted === 'slide') {
@@ -1333,8 +1322,7 @@ export function App() {
           : restored.asNewSlide
             ? `Restored v${restored.versionNumber ?? 1} of “${restored.title}” as a new slide.`
             : `Restored v${restored.versionNumber ?? ''} of “${restored.title}”.`;
-      const updated = recordSnapshot(result.repository, message);
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => result.repository);
       collectionRef.current = next;
       setCollection(next);
       pushNotice(message, 'success', {
@@ -1418,8 +1406,7 @@ export function App() {
         new Date(),
         library,
       );
-      const updated = recordSnapshot(repositoryWithTrash, `Merge duplicates: ${title}`);
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => repositoryWithTrash);
       syncHintsRef.current.set(next, {
         kind: 'merge',
         libraryId: next.activeId,

@@ -9,6 +9,7 @@ import {
   seedLibrary,
   toolButton,
   writeDeck,
+  writeImageDeck,
   writeImportFolder,
   writeSectionedDeck,
 } from './fixtures.mjs';
@@ -3024,6 +3025,108 @@ check(
 );
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
+
+// Persisted snapshots are never accumulated; preview media is downscaled.
+const storedLibrarySummary = await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ ok: false }), 3000);
+      const open = indexedDB.open('tessera');
+      open.onsuccess = () => {
+        const request = open.result
+          .transaction('state', 'readonly')
+          .objectStore('state')
+          .get('collection');
+        request.onsuccess = () => {
+          clearTimeout(timer);
+          const libraries = request.result?.collection?.libraries ?? [];
+          resolve({
+            ok: true,
+            snapshotCounts: libraries.map((library) => library.snapshots?.length ?? -1),
+            activityCounts: libraries.map((library) => library.activity?.length ?? 0),
+          });
+        };
+        request.onerror = () => {
+          clearTimeout(timer);
+          resolve({ ok: false });
+        };
+      };
+      open.onerror = open.onblocked = () => {
+        clearTimeout(timer);
+        resolve({ ok: false });
+      };
+    }),
+);
+check(
+  'persisted libraries keep legacy snapshots empty while activity history survives',
+  storedLibrarySummary.ok &&
+    storedLibrarySummary.snapshotCounts.length > 0 &&
+    storedLibrarySummary.snapshotCounts.every((count) => count === 0) &&
+    storedLibrarySummary.activityCounts.some((count) => count > 0),
+  JSON.stringify(storedLibrarySummary),
+);
+
+const imageDeck = await writeImageDeck('photo-preview');
+await page.locator('#import-file').setInputFiles(imageDeck.file);
+await page.waitForTimeout(1200);
+const previewSummary = await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ ok: false, reason: 'timeout' }), 4000);
+      const open = indexedDB.open('tessera');
+      open.onsuccess = () => {
+        const tx = open.result.transaction(['state', 'decks'], 'readonly');
+        const collectionRequest = tx.objectStore('state').get('collection');
+        const decksRequest = tx.objectStore('decks').getAll();
+        tx.oncomplete = () => {
+          const libraries = collectionRequest.result?.collection?.libraries ?? [];
+          const shape = libraries
+            .flatMap((library) => library.slides ?? [])
+            .flatMap((slide) => slide.versions ?? [])
+            .flatMap((version) => version.preview?.shapes ?? [])
+            .find((candidate) => candidate.kind === 'image');
+          if (!shape?.src) {
+            clearTimeout(timer);
+            resolve({ ok: false, reason: 'no image shape' });
+            return;
+          }
+          const image = new Image();
+          image.onload = () => {
+            clearTimeout(timer);
+            resolve({
+              ok: true,
+              srcPrefix: shape.src.slice(0, shape.src.indexOf(';')),
+              srcLength: shape.src.length,
+              width: image.naturalWidth,
+              height: image.naturalHeight,
+              decks: (decksRequest.result ?? []).map((deck) => deck.bytes?.byteLength ?? 0),
+              snapshotCounts: libraries.map((library) => library.snapshots?.length ?? -1),
+            });
+          };
+          image.onerror = () => {
+            clearTimeout(timer);
+            resolve({ ok: false, reason: 'image decode failed' });
+          };
+          image.src = shape.src;
+        };
+      };
+      open.onerror = open.onblocked = () => {
+        clearTimeout(timer);
+        resolve({ ok: false, reason: 'indexeddb' });
+      };
+    }),
+);
+check(
+  'preview images are downscaled and bounded while original deck bytes stay intact',
+  previewSummary.ok &&
+    /^data:image\/(webp|jpeg)$/.test(previewSummary.srcPrefix) &&
+    Math.max(previewSummary.width, previewSummary.height) <= 640 &&
+    previewSummary.srcLength < imageDeck.imageBytes * 2 &&
+    previewSummary.srcLength < 250_000 &&
+    previewSummary.decks.some((size) => size > imageDeck.imageBytes) &&
+    previewSummary.snapshotCounts.every((count) => count === 0),
+  JSON.stringify(previewSummary),
+);
 
 // ---------- unreadable stored data ----------
 await page.goto(URL, { waitUntil: 'load' });

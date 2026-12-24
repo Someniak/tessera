@@ -402,7 +402,7 @@ describe('tag vocabulary CRUD', () => {
     expect(setTagAliases(tags, 'unknown', 'Runbook')).toEqual(tags);
   });
 
-  it('deletes a tag and purges links, suggestions, dismissals and snapshot copies', () => {
+  it('deletes a tag and purges links, suggestions and dismissals', () => {
     const repo = sampleRepository();
     const withRisk: Slide = {
       ...repo.slides[0]!,
@@ -419,21 +419,12 @@ describe('tag vocabulary CRUD', () => {
       tagSuggestions: [{ tagId: 'risk', signal: 'vocabulary', score: 0.45 }],
       dismissedTagIds: ['risk', 'metrics'],
     };
-    const snapshotSource: SlideRepository = {
+    const tagged: SlideRepository = {
       ...repo,
       slides: [withRisk, suggested],
-      snapshots: [
-        {
-          id: 'snap-1',
-          hash: 'abc',
-          createdAt: NOW,
-          message: 'Before delete',
-          slides: [withRisk],
-        },
-      ],
     };
 
-    const next = deleteTagFromLibrary(snapshotSource, 'risk');
+    const next = deleteTagFromLibrary(tagged, 'risk');
     expect(next.tags.some((tag) => tag.id === 'risk')).toBe(false);
     const first = next.slides[0]!;
     expect(first.tagIds).toEqual(['planning']);
@@ -445,7 +436,7 @@ describe('tag vocabulary CRUD', () => {
     expect(second.tagIds).toEqual(['delivery']);
     expect(second.tagSuggestions).toBeUndefined();
     expect(second.dismissedTagIds).toEqual(['metrics']);
-    expect(next.snapshots[0]?.slides[0]?.tagIds).toEqual(['planning']);
+    expect(next.snapshots).toEqual([]);
     expect(deleteTagFromLibrary(next, 'risk')).toBe(next);
 
     expect(purgeTagFromSlide(withRisk, 'risk').tagIds).toEqual(['planning']);

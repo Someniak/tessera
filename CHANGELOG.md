@@ -218,6 +218,21 @@ top when cutting a release — do not edit a released section.
 - Structurally share library and trash/changelog history snapshots, bound
   parsed presentation caching with an LRU, and prune unreferenced deck bytes,
   stored deck rows and parsed presentations.
+- Downscale captured preview media before storing it as base64: preview image
+  shapes use a browser-safe `createImageBitmap`/`OffscreenCanvas` path with a
+  DOM canvas fallback to bound raster images to a 640px long edge (WebP with
+  JPEG/PNG fallback, aspect ratio preserved), skip already-small/vector/
+  unsupported images, and fall back verbatim when raster APIs are unavailable.
+  Pure header parsing handles PNG/JPEG/GIF/WebP/BMP dimensions without real
+  canvas in tests; original `.pptx` bytes stay untouched for lossless export
+  and thumbnails, while preview JSON, sync blobs/layers and stored collections
+  shrink.
+- Stop recording unused in-memory `library.snapshots` on app mutations and
+  imports; changelog `activity[].history` plus `historyBase`/`historyCursor`
+  already drive persisted/synced revert/forward. Legacy snapshot arrays stay
+  `[]` across load, workspace and sync normalization, dead snapshot copying is
+  removed, and `snapshot`/`recordSnapshot`/`restoreSnapshot` remain exported
+  only for compatibility/tests.
 
 ### Infrastructure
 

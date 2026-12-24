@@ -4,7 +4,6 @@ import type {
   ActivityEntry,
   ActivityKind,
   HistoryState,
-  LibrarySnapshot,
   Slide,
   SlideRepository,
   SlideVersion,
@@ -346,18 +345,6 @@ export function normalizeSlideForStorage(slide: Slide): Slide {
   };
 }
 
-function normalizeSnapshot(snapshot: LibrarySnapshot): LibrarySnapshot {
-  const slides = snapshot.slides.map((slide) => normalizeSlideForStorage(slide));
-  const validIds = new Set(slides.map((slide) => slide.id));
-  const exclusions = normalizeDuplicateExclusions(snapshot.duplicateExclusions, validIds);
-  const { duplicateExclusions: _raw, ...rest } = snapshot;
-  return {
-    ...rest,
-    slides,
-    ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
-  };
-}
-
 function normalizeLibrary(library: SlideRepository): SlideRepository {
   const tags = library.tags.map((tag: Tag) => normalizeTag(tag));
   const slides = library.slides.map((slide: Slide) => normalizeSlideForStorage(slide));
@@ -399,7 +386,9 @@ function normalizeLibrary(library: SlideRepository): SlideRepository {
     ...(historyCursor !== undefined && historyCursor < activity.length
       ? { historyCursor }
       : {}),
-    snapshots: library.snapshots.map(normalizeSnapshot),
+    // Library snapshots are legacy and never recorded or persisted now;
+    // activity history plus historyBase/cursor cover revert/forward.
+    snapshots: [],
   };
 }
 
