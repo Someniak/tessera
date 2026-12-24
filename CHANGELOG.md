@@ -121,6 +121,9 @@ top when cutting a release — do not edit a released section.
   and avoid scroll-heavy paint work via opaque sticky controls, reduced
   shadows/transforms, passive rAF-throttled scroll tracking, coalesced layout
   measurement and batched rendering.
+- Structurally share library and trash/changelog history snapshots, bound
+  parsed presentation caching with an LRU, and prune unreferenced deck bytes,
+  stored deck rows and parsed presentations.
 
 ### Infrastructure
 

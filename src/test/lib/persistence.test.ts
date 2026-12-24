@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adoptLibraryIds, buildRepository } from '../../data/repository.ts';
-import { adoptDecks, resetDecks, storeDeck } from '../../lib/decks.ts';
+import { adoptDecks, getAllDecks, pruneDecks, resetDecks, storeDeck } from '../../lib/decks.ts';
 import { adoptSlideIds, fileImportedSlides } from '../../lib/import.ts';
 import { loadPersistedState } from '../../lib/persistence.ts';
 
@@ -34,6 +34,17 @@ describe('persistence id adoption', () => {
       { id: 'deck-nope', name: 'y.pptx', bytes: new ArrayBuffer(0), importedAt: '2026-01-01' },
     ]);
     expect(storeDeck('z.pptx', new ArrayBuffer(0)).id).toBe('deck-1');
+  });
+});
+
+describe('deck pruning', () => {
+  it('removes decks no state references and keeps referenced ones', () => {
+    resetDecks();
+    const keep = storeDeck('keep.pptx', new ArrayBuffer(4));
+    const drop = storeDeck('drop.pptx', new ArrayBuffer(4));
+    const removed = pruneDecks(new Set([keep.id]));
+    expect(removed.map((deck) => deck.id)).toEqual([drop.id]);
+    expect(getAllDecks().map((deck) => deck.id)).toEqual([keep.id]);
   });
 });
 

@@ -42,12 +42,14 @@ export function activityOf(repository: SlideRepository): ActivityEntry[] {
 }
 
 function contentSnapshot(repository: SlideRepository): HistoryState {
-  const snapshot: HistoryState = { slides: clone(repository.slides) };
+  // Slides and trash entries are immutable values across library updates, so
+  // shallow array copies give structural sharing without cloning previews.
+  const snapshot: HistoryState = { slides: [...repository.slides] };
   if (repository.duplicateExclusions && repository.duplicateExclusions.length > 0) {
-    snapshot.duplicateExclusions = clone(repository.duplicateExclusions);
+    snapshot.duplicateExclusions = repository.duplicateExclusions.map((pair) => ({ ...pair }));
   }
   if (repository.trash && repository.trash.length > 0) {
-    snapshot.trash = clone(repository.trash);
+    snapshot.trash = [...repository.trash];
   }
   return snapshot;
 }
@@ -187,7 +189,6 @@ function applyHistoryState(
   now: Date,
 ): SlideRepository | null {
   if (!state) return null;
-  const copy = clone(state);
   const {
     slides: _slides,
     duplicateExclusions: _exclusions,
@@ -199,11 +200,11 @@ function applyHistoryState(
   const entries = activityOf(repository);
   return {
     ...rest,
-    slides: copy.slides,
-    ...(copy.duplicateExclusions !== undefined
-      ? { duplicateExclusions: copy.duplicateExclusions }
+    slides: [...state.slides],
+    ...(state.duplicateExclusions !== undefined
+      ? { duplicateExclusions: state.duplicateExclusions.map((pair) => ({ ...pair })) }
       : {}),
-    ...(copy.trash !== undefined ? { trash: copy.trash } : {}),
+    ...(state.trash !== undefined ? { trash: [...state.trash] } : {}),
     updatedAt: now.toISOString(),
     ...(cursor < entries.length ? { historyCursor: cursor } : {}),
   };

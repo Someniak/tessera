@@ -13,34 +13,88 @@ import { getDeck } from './decks.ts';
  * no upload and no extra native dependency.
  */
 
+/** Parsed decks retained in memory; least-recently-used entries are evicted. */
+export const MAX_CACHED_PRESENTATIONS = 6;
+
 const presentations = new Map<string, Promise<PresentationData | null>>();
 const loadedPresentations = new Map<string, PresentationData>();
 
-export function loadPresentation(deckId: string): Promise<PresentationData | null> {
-  let pending = presentations.get(deckId);
-  if (!pending) {
-    pending = (async () => {
-      const deck = getDeck(deckId);
-      if (!deck) return null;
-      try {
-        // Lazy media keeps image bytes indexed instead of decoded up front;
-        // lazy slides defers shape/table/chart parsing until a slide renders.
-        const files = await parseZipLazyMedia(deck.bytes);
-        const presentation = buildPresentation(files, { lazySlides: true });
-        loadedPresentations.set(deckId, presentation);
-        return presentation;
-      } catch {
-        return null;
-      }
-    })();
-    presentations.set(deckId, pending);
+function evictOldestPresentations(): void {
+  while (loadedPresentations.size > MAX_CACHED_PRESENTATIONS) {
+    const oldest = loadedPresentations.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    loadedPresentations.delete(oldest);
+    presentations.delete(oldest);
   }
+}
+
+function cacheLoadedPresentation(deckId: string, presentation: PresentationData): void {
+  loadedPresentations.delete(deckId);
+  loadedPresentations.set(deckId, presentation);
+  evictOldestPresentations();
+}
+
+function touchLoadedPresentation(deckId: string, presentation: PresentationData): void {
+  loadedPresentations.delete(deckId);
+  loadedPresentations.set(deckId, presentation);
+}
+
+export function loadPresentation(deckId: string): Promise<PresentationData | null> {
+  const loaded = loadedPresentations.get(deckId);
+  if (loaded) {
+    touchLoadedPresentation(deckId, loaded);
+    return Promise.resolve(loaded);
+  }
+  const existing = presentations.get(deckId);
+  if (existing) {
+    presentations.delete(deckId);
+    presentations.set(deckId, existing);
+    return existing;
+  }
+  const pending = (async () => {
+    const deck = getDeck(deckId);
+    if (!deck) return null;
+    try {
+      // Lazy media keeps image bytes indexed instead of decoded up front;
+      // lazy slides defers shape/table/chart parsing until a slide renders.
+      const files = await parseZipLazyMedia(deck.bytes);
+      const presentation = buildPresentation(files, { lazySlides: true });
+      cacheLoadedPresentation(deckId, presentation);
+      return presentation;
+    } catch {
+      return null;
+    }
+  })();
+  presentations.set(deckId, pending);
+  void pending.then((result) => {
+    if (result === null && presentations.get(deckId) === pending) {
+      presentations.delete(deckId);
+    }
+  });
   return pending;
 }
 
 /** Already-parsed presentation, so re-entering the viewport renders without a flash. */
 export function getCachedPresentation(deckId: string): PresentationData | null {
-  return loadedPresentations.get(deckId) ?? null;
+  const loaded = loadedPresentations.get(deckId);
+  if (!loaded) return null;
+  touchLoadedPresentation(deckId, loaded);
+  return loaded;
+}
+
+/** Drop parsed presentations for deck ids no longer referenced by any slide. */
+export function prunePresentationCache(referencedDeckIds: ReadonlySet<string>): void {
+  for (const deckId of [...presentations.keys()]) {
+    if (referencedDeckIds.has(deckId)) continue;
+    presentations.delete(deckId);
+    loadedPresentations.delete(deckId);
+  }
+}
+
+/** Test helper: forget every parsed presentation. */
+export function resetPresentationCache(): void {
+  presentations.clear();
+  loadedPresentations.clear();
 }
 
 export function renderThumbnail(

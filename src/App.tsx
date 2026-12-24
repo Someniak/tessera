@@ -88,12 +88,13 @@ import {
   type ClassificationOverrideUpdate,
   type ClassifierSettings,
 } from './lib/classify.ts';
-import { adoptDecks, getAllDecks, storeDeck } from './lib/decks.ts';
+import { adoptDecks, getAllDecks, pruneDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
 import {
   clearBackupHandle,
   clearPersistedCollection,
   loadBackupHandle,
+  deletePersistedDecks,
   loadPersistedState,
   saveBackupHandle,
   saveCollection,
@@ -108,6 +109,8 @@ import {
   type BackupState,
 } from './lib/file-system.ts';
 import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
+import { referencedDeckIds } from './lib/workspace-format.ts';
+import { prunePresentationCache } from './lib/render.ts';
 import { createLazySearchIndex, type SlideSearchResult } from './lib/search.ts';
 import {
   pruneThumbnailsForCollection,
@@ -279,6 +282,22 @@ export function App() {
     const timer = setTimeout(() => {
       void pruneThumbnailsForCollection(collection).catch(() => {});
     }, 1500);
+    return () => clearTimeout(timer);
+  }, [collection, hydrated, persistenceOff, storageIssue]);
+
+  // Release original deck bytes and parsed presentations that no current
+  // slide, trash payload or history state references any more. Debounced so
+  // edit/undo flows settle first.
+  useEffect(() => {
+    if (!hydrated || storageIssue) return;
+    const timer = setTimeout(() => {
+      const referenced = referencedDeckIds(collection);
+      prunePresentationCache(referenced);
+      const removed = pruneDecks(referenced);
+      if (!persistenceOff && removed.length > 0) {
+        void deletePersistedDecks(removed.map((deck) => deck.id)).catch(() => {});
+      }
+    }, 2000);
     return () => clearTimeout(timer);
   }, [collection, hydrated, persistenceOff, storageIssue]);
 

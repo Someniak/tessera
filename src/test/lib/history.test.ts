@@ -34,25 +34,40 @@ describe('hashSlides', () => {
 });
 
 describe('snapshot', () => {
-  it('captures the current hash and a deep copy of the slides', () => {
+  it('captures the current hash and structurally shares immutable slides', () => {
     const repo = sampleRepository();
     const entry = snapshot(repo, 'first', NOW);
     expect(entry.hash).toBe(hashSlides(repo.slides));
     expect(entry.slides).toEqual(repo.slides);
     expect(entry.slides).not.toBe(repo.slides);
+    expect(entry.slides[0]).toBe(repo.slides[0]);
     expect(entry.createdAt).toBe(NOW.toISOString());
     expect(entry.message).toBe('first');
   });
 
-  it('does not alias later edits back into the snapshot', () => {
+  it('does not alias later immutable edits back into the snapshot', () => {
     const repo = sampleRepository();
     const entry = snapshot(repo, 'first', NOW);
-    repo.slides[0]?.versions.push({
-      version: 9,
-      updatedAt: NOW.toISOString(),
-      title: 'later',
-      body: ['later'],
-    });
+    const next = {
+      ...repo,
+      slides: repo.slides.map((slide, index) =>
+        index === 0
+          ? {
+              ...slide,
+              versions: [
+                ...slide.versions,
+                {
+                  version: 9,
+                  updatedAt: NOW.toISOString(),
+                  title: 'later',
+                  body: ['later'],
+                },
+              ],
+            }
+          : slide,
+      ),
+    };
+    expect(next.slides[0]?.versions.at(-1)?.title).toBe('later');
     expect(entry.slides[0]?.versions.at(-1)?.title).not.toBe('later');
   });
 });
@@ -85,6 +100,7 @@ describe('restoreSnapshot', () => {
     expect(restored?.id).toBe(target.id);
     expect(repository.slides).toEqual(target.slides);
     expect(repository.slides).not.toBe(target.slides);
+    expect(repository.slides[0]).toBe(target.slides[0]);
     expect(repository.snapshots).toHaveLength(emptied.snapshots.length + 1);
   });
 

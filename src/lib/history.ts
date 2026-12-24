@@ -9,13 +9,10 @@ function nextSnapshotId(now: Date): string {
   return `snapshot-${now.getTime().toString(36)}-${counter}`;
 }
 
-function cloneSlides(repository: SlideRepository) {
-  return JSON.parse(JSON.stringify(repository.slides)) as SlideRepository['slides'];
-}
-
 /**
  * Captures the current slides as a snapshot without mutating the library.
- * The slides are deep-copied so later edits cannot rewrite history.
+ * Slide objects are immutable across library updates, so the snapshot shares
+ * them structurally instead of cloning preview images and base64 media.
  */
 export function snapshot(
   repository: SlideRepository,
@@ -31,7 +28,7 @@ export function snapshot(
     hash: hashSlides(repository.slides, exclusions),
     createdAt: now.toISOString(),
     message,
-    slides: cloneSlides(repository),
+    slides: [...repository.slides],
     ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
   };
 }
@@ -77,7 +74,7 @@ export function restoreSnapshot(
   const target = repository.snapshots.find((entry) => entry.id === snapshotId);
   if (!target) return { repository, restored: null };
 
-  const restored = JSON.parse(JSON.stringify(target.slides)) as SlideRepository['slides'];
+  const restored = [...target.slides];
   const validIds = new Set(restored.map((slide) => slide.id));
   const exclusions = normalizeDuplicateExclusions(target.duplicateExclusions, validIds);
   const { duplicateExclusions: _previous, ...rest } = repository;

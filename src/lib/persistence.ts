@@ -140,6 +140,17 @@ export async function saveDeck(deck: StoredDeck): Promise<void> {
   await transactionDone(transaction);
 }
 
+/** Deletes specific stored deck rows once no library state references them. */
+export async function deletePersistedDecks(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await openDatabase();
+  if (!db) return;
+  const transaction = db.transaction(DECK_STORE, 'readwrite');
+  const store = transaction.objectStore(DECK_STORE);
+  for (const id of ids) store.delete(id);
+  await transactionDone(transaction);
+}
+
 /**
  * Removes only the stored collection record. Deck rows are left intact so a
  * recovery session that imported new decks does not lose them.
