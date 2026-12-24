@@ -45,6 +45,19 @@ top when cutting a release — do not edit a released section.
   accessible headers, replacing the old import dialog with the header Import
   menu.
 
+### Fixes
+
+- Show the lightbox delete action for single-version slides so deleting the
+  only version still moves the slide to Trash.
+- Keep small libraries fully mounted by limiting row virtualization to large
+  libraries, and tighten the 900px header layout to prevent horizontal
+  overflow.
+
+### Tests
+
+- Repair browser verification expectations for split, import, tag, trash, and
+  revert/forward flows.
+
 ## v0.1.4 — 2026-12-11
 
 ### Features
