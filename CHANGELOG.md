@@ -15,23 +15,39 @@ top when cutting a release — do not edit a released section.
 - Add durable per-library Trash and Changelog with slide/version deletion,
   restore, permanent Empty trash, and Revert/Forward navigation that stops at
   permanent-deletion boundaries.
-- Add a slide lightbox with library paging, a version history strip,
-  compare-versions diff highlighting, and restore, split, and return-split
-  version actions.
+- Add immediate Undo actions for imports, merges, tag suggestions,
+  split/return, restores and deletions, so each flow can be rolled back from
+  its toast.
+- Add a slide lightbox with library paging, a version history strip, deck
+  history, compare-versions geometry and text diff highlighting, and restore,
+  split, and return-split version actions.
 - Add duplicate review and merge inside Assistant with persistent keep-separate
-  decisions, plus selection warnings, more-like-this suggestions, coverage
-  ideas, and ordered export composition.
+  decisions, plus selection warnings for near-duplicates, boilerplate and mixed
+  page sizes, more-like-this suggestions, and tag-coverage ideas.
+- Make selection and export composition one ordered working set, with
+  drag-and-drop and keyboard reordering, removal, clearing, and session-only
+  order separate from pool numbering.
 - Add a unified tag manager with Tags and aggregated Suggestions tabs, a shared
-  tag popover, tag aliases, bulk tagging, and a suggest-tags pass for untagged
-  slides.
-- Add offline role/content classification with evidence, manual Details
-  overrides, Deck/Section filtering, a Hide-boilerplate filter, and configurable
-  boilerplate roles in Settings.
-- Add zero-question folder and multi-file import, strict content-aware version
-  reuse, and deterministic auto-tagging and topic suggestion passes.
-- Add lazy full-text BM25 search, IndexedDB raster thumbnail caching with
-  pre-warming and eviction, and virtualized card rendering with remembered row
-  heights.
+  tag popover for cards/groups/bulk selection, tag aliases, bulk tagging, and a
+  suggest-tags pass for untagged slides.
+- Add offline role/content classification with confidence evidence, manual
+  Details overrides, source deck/section context, Deck/Section and
+  Hide-boilerplate filters, and a configurable boilerplate-role Settings
+  panel.
+- Add zero-question Files and Folder import with recursive folder scanning,
+  strict content-aware version reuse, and deterministic auto-tagging and topic
+  suggestion passes.
+- Add lazy full-text BM25 search with ranked snippets.
+- Add virtualized card rendering for large libraries with measured row heights,
+  a bounded localStorage height cache, and a paged fallback when observers are
+  unavailable.
+- Add two-tier thumbnails: lazy rendered previews plus a disposable per-device
+  IndexedDB raster cache (`tessera-thumbnails`) keyed by source or content and
+  raster settings, with bounded memory/object-URL LRUs, eviction, and idle
+  pre-warming.
+- Persist trash, changelog/revert-forward history, keep-separate decisions,
+  classifier settings and tag provenance through local storage and workspace
+  bundles, remapping trash, history snapshots and deck references on import.
 
 ### Infrastructure
 
@@ -55,8 +71,12 @@ top when cutting a release — do not edit a released section.
 
 ### Tests
 
-- Repair browser verification expectations for split, import, tag, trash, and
-  revert/forward flows.
+- Add unit coverage for history trash/revert, duplicates, classification,
+  tagging, search, import, thumbnails, virtualization, row heights, and sync
+  CRDT semantics.
+- Expand browser verification across lightbox/split, ordered export, import,
+  tagging, filtering, duplicates, trash/revert/forward, assistant, workspace,
+  virtualization, and persistence flows.
 
 ## v0.1.4 — 2026-12-11
 
