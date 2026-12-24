@@ -1491,7 +1491,8 @@ check(
   (await reviewGroup.locator('.card').count()) === 1 &&
     (await reviewGroup.locator('.card__tag').count()) === 0 &&
     (await reviewGroup.locator('.card__suggestions').count()) === 0 &&
-    (await reviewGroup.locator('.tag-picker__trigger-count').innerText()) === '2',
+    (await reviewGroup.locator('.group__head .tag-picker__trigger-count').innerText()) ===
+      '2',
 );
 await reviewGroup.getByRole('button', { name: 'Select all' }).click();
 check('Untagged select-all selects its slides', (await pressed()) === 1);
