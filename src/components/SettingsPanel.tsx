@@ -92,9 +92,8 @@ export function SettingsPanel({
               Auto classifier
             </h3>
             <p className="settings-card__hint">
-              Slides are classified automatically on import from layout, position, text and
-              content cues. Per-slide role and content-type overrides stay available from
-              each card’s Details button.
+              Classified on import from layout, position, text and cues. Per-slide overrides
+              stay on each card’s Details button.
             </p>
           </div>
         </div>
@@ -102,12 +101,11 @@ export function SettingsPanel({
         <fieldset className="settings-roles">
           <legend className="settings-roles__legend">Boilerplate roles</legend>
           <p className="settings-roles__hint">
-            Roles treated as boilerplate by Hide boilerplate, duplicate review exclusions,
-            topic extraction and selection warnings.
+            Hidden by Hide boilerplate and excluded from review, topics and warnings.
           </p>
           <div className="settings-roles__list">
             {SLIDE_ROLES.map((role) => (
-              <label className="settings-role" key={role}>
+              <label className="settings-role" key={role} title={ROLE_DETAILS[role]}>
                 <input
                   type="checkbox"
                   checked={selected.has(role)}
@@ -115,7 +113,7 @@ export function SettingsPanel({
                 />
                 <span className="settings-role__text">
                   <strong>{ROLE_LABELS[role]}</strong>
-                  <span>{ROLE_DETAILS[role]}</span>
+                  <span className="sr-only">{ROLE_DETAILS[role]}</span>
                 </span>
               </label>
             ))}
@@ -148,8 +146,7 @@ export function SettingsPanel({
               Section auto-tagging
             </h3>
             <p className="settings-card__hint">
-              PowerPoint section names can create library tags on import. Manual tags and
-              dismissed suggestions always take precedence.
+              Section names create library tags on import; manual tags and dismissals win.
             </p>
           </div>
         </div>
@@ -169,7 +166,7 @@ export function SettingsPanel({
             />
             <span className="settings-role__text">
               <strong>Auto-tag from PowerPoint sections</strong>
-              <span>
+              <span className="sr-only">
                 When off, meaningful section names stay suggestions instead of creating or
                 applying tags.
               </span>
@@ -180,13 +177,13 @@ export function SettingsPanel({
         <label className="settings-field">
           <span className="settings-roles__legend">Ignored section names</span>
           <span className="settings-roles__hint">
-            Comma or newline separated. Matching names are skipped entirely — no tag and no
-            suggestion. Numbered placeholders such as Section 1 or Slide 1 are always ignored.
+            Comma or newline separated; matching names are dropped. Section 1 / Slide 1 are
+            always ignored.
           </span>
           <textarea
             className="settings-field__input"
             aria-label="Ignored section names"
-            rows={3}
+            rows={2}
             value={ignoredText}
             onChange={(event) => handleIgnoredChange(event.target.value)}
           />
