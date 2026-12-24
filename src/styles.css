@@ -7247,6 +7247,10 @@ select {
   background: var(--green-600);
 }
 
+.history-activity__item[data-activity-kind='sync'] .history-activity__dot {
+  background: var(--accent);
+}
+
 .history-activity__body {
   display: grid;
   gap: 2px;

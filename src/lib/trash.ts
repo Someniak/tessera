@@ -276,6 +276,58 @@ export function historyStatusOf(repository: SlideRepository): HistoryStatus {
   };
 }
 
+/**
+ * Records a remote sync batch in the local changelog. Existing local history is
+ * preserved; a revertible entry is appended with a snapshot of the merged
+ * content, while a newly adopted remote library gets an informational entry.
+ */
+export function recordSyncedChange(
+  previous: SlideRepository | undefined,
+  next: SlideRepository,
+  message: string,
+  now: Date = new Date(),
+): SlideRepository {
+  const at = now.toISOString();
+  if (!previous) {
+    const usedActivity = idsOf(next).activity;
+    const entry: ActivityEntry = {
+      id: nextId('activity', now, usedActivity),
+      at,
+      kind: 'sync',
+      message,
+    };
+    return replaceActivity(next, appendActivity(next, entry));
+  }
+  const prepared = prepareHistoryForAction(previous);
+  const {
+    activity: _oldActivity,
+    historyBase: _oldBase,
+    historyCursor: _oldCursor,
+    ...rest
+  } = next;
+  const working: SlideRepository = {
+    ...rest,
+    ...(prepared.repository.activity !== undefined
+      ? { activity: prepared.repository.activity }
+      : {}),
+    ...(prepared.repository.historyBase !== undefined
+      ? { historyBase: prepared.repository.historyBase }
+      : {}),
+    ...(prepared.repository.historyCursor !== undefined
+      ? { historyCursor: prepared.repository.historyCursor }
+      : {}),
+  };
+  const usedActivity = idsOf(working).activity;
+  const entry: ActivityEntry = {
+    id: nextId('activity', now, usedActivity),
+    at,
+    kind: 'sync',
+    message,
+  };
+  const result = replaceActivity(working, [...activityOf(working), entry]);
+  return finishActionHistory(result, prepared);
+}
+
 export interface HistoryNavigationOutcome {
   repository: SlideRepository;
   changed: boolean;

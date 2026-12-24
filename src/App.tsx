@@ -122,6 +122,7 @@ import {
   querySyncPermission,
   requestSyncPermission,
   supportsSyncFolder,
+  summarizeUpstreamChange,
   SyncClient,
   type SyncMergeHint,
 } from './lib/sync/index.ts';
@@ -142,6 +143,7 @@ import {
   emptyTrashInLibrary,
   forwardLibraryHistory,
   historyStatusOf,
+  recordSyncedChange,
   restoreTrashEntryInLibrary,
   revertLibraryHistory,
   trashMergedSlides,
@@ -371,10 +373,21 @@ export function App() {
   }, []);
 
   const applyRemoteCollection = useCallback((next: LibraryCollection): void => {
-    lastSyncedLocalRef.current = next;
-    remoteAppliedRef.current = next;
-    collectionRef.current = next;
-    setCollection(next);
+    const previous = collectionRef.current;
+    const previousById = new Map(previous.libraries.map((library) => [library.id, library]));
+    const now = new Date();
+    let changed = false;
+    const libraries = next.libraries.map((library) => {
+      const message = summarizeUpstreamChange(previousById.get(library.id), library);
+      if (!message) return library;
+      changed = true;
+      return recordSyncedChange(previousById.get(library.id), library, message, now);
+    });
+    const enriched: LibraryCollection = changed ? { ...next, libraries } : next;
+    lastSyncedLocalRef.current = enriched;
+    remoteAppliedRef.current = enriched;
+    collectionRef.current = enriched;
+    setCollection(enriched);
   }, []);
 
   const connectSyncFolder = useCallback(

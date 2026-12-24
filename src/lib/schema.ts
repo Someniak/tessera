@@ -98,6 +98,7 @@ const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'restore-version',
   'empty-trash',
   'merge-slide',
+  'sync',
 ];
 
 function isActivityKind(value: unknown): value is ActivityKind {

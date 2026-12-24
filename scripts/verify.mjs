@@ -3232,6 +3232,26 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     (await pageA.locator('.card__tag', { hasText: 'SyncLive' }).count()) === 1,
   );
 
+  // Remote changes are recorded in the receiving window's Changelog.
+  await pageA.locator('.header__history').click();
+  await pageA.waitForSelector('#history-title');
+  await pageA.getByRole('tab', { name: /Changelog/ }).click();
+  const syncChangelog = await pageA
+    .locator('.history-activity__item[data-activity-kind="sync"]')
+    .allInnerTexts();
+  check(
+    'upstream sync changes appear in the local changelog',
+    syncChangelog.some(
+      (text) =>
+        /Synced from another window or device/.test(text) &&
+        /tag added/.test(text) &&
+        /slide updated/.test(text),
+    ),
+    syncChangelog.join(' | '),
+  );
+  await pageA.locator('.dialog__close').click();
+  await pageA.waitForSelector('.drawer', { state: 'detached' });
+
   // Delete then Undo on B propagates both the tombstone and the restore to A.
   const titleCards = (p, title) =>
     p.locator('.card').filter({
