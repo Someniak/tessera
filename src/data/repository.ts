@@ -1,17 +1,6 @@
 import { BRAND } from '../brand.ts';
-import type { SlideRepository, Tag } from '../lib/types.ts';
+import type { SlideRepository } from '../lib/types.ts';
 import { generatedId, numericSuffix } from '../lib/ids.ts';
-
-/**
- * Topic tags available for filing slides. These are library configuration, not
- * sample content: a fresh library has the buckets but no slides in them.
- */
-export const DEFAULT_TAGS: readonly Tag[] = [
-  { id: 'planning', title: 'Planning' },
-  { id: 'metrics', title: 'Metrics' },
-  { id: 'risk', title: 'Risk' },
-  { id: 'delivery', title: 'Delivery' },
-];
 
 let counter = 0;
 
@@ -26,15 +15,16 @@ export function createLibraryId(): string {
 }
 
 /**
- * A brand-new, empty library. The default tags are configuration, not content;
- * slides arrive by import or workspace import.
+ * A brand-new, empty library with an empty tag vocabulary. Tags grow from user
+ * actions, accepted suggestions and section evolution; slides arrive by import
+ * or workspace import. Existing libraries keep whatever tags they stored.
  */
 export function buildRepository(now: Date = new Date(), name: string = BRAND.libraryName): SlideRepository {
   return {
     id: createLibraryId(),
     name,
     updatedAt: now.toISOString(),
-    tags: DEFAULT_TAGS.map((tag) => ({ ...tag })),
+    tags: [],
     slides: [],
     snapshots: [],
   };

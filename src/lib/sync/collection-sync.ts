@@ -1,5 +1,4 @@
 import { BRAND } from '../../brand.ts';
-import { DEFAULT_TAGS } from '../../data/repository.ts';
 import type { LibraryCollection } from '../libraries.ts';
 import { normalizeClassificationOverrides } from '../classify.ts';
 import { normalizeDuplicateExclusions } from '../duplicates.ts';
@@ -680,11 +679,7 @@ export function isPristineEmptyCollection(collection: LibraryCollection): boolea
   if ((library.activity?.length ?? 0) > 0) return false;
   if (library.historyBase !== undefined) return false;
   if (library.snapshots.length > 0) return false;
-  if (library.tags.length !== DEFAULT_TAGS.length) return false;
-  return DEFAULT_TAGS.every((tag) => {
-    const match = library.tags.find((entry) => entry.id === tag.id);
-    return match !== undefined && match.title.trim() === tag.title.trim();
-  });
+  return library.tags.length === 0;
 }
 
 function findMatchingLocalVersion(
