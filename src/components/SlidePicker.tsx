@@ -55,6 +55,14 @@ import {
   selectionWarnings,
 } from '../lib/assistant.ts';
 import type { ToolId } from '../lib/toolbar.ts';
+import { extractTopics } from '../lib/topics.ts';
+import {
+  clearActiveTopics,
+  filterSearchResultsByTopics,
+  resolveActiveTopics,
+  toggleActiveTopic,
+  topicFilterSignature,
+} from '../lib/topicFilter.ts';
 import { SlideCard } from './SlideCard.tsx';
 import { TagPicker } from './TagPicker.tsx';
 import { SelectionAssistant } from './SelectionAssistant.tsx';
@@ -63,10 +71,12 @@ import { splitReturnInfo } from '../lib/versions.ts';
 import { SlideLightbox } from './SlidePreviewOverlay.tsx';
 import { FiltersControl } from './FiltersControl.tsx';
 import { ToolsDrawer } from './ToolsDrawer.tsx';
+import { TopicsPanel } from './TopicsPanel.tsx';
 import { useIsNarrow } from './Drawer.tsx';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  CloseIcon,
   GridIcon,
   ImportIcon,
   ListIcon,
@@ -226,6 +236,7 @@ export function SlidePicker({
   const [deck, setDeck] = useState('all');
   const [section, setSection] = useState('all');
   const [hideBoilerplate, setHideBoilerplate] = useState(false);
+  const [activeTopicIds, setActiveTopicIds] = useState<readonly string[]>(() => []);
   const [grouped, setGrouped] = useState(true);
   const [previewSlideId, setPreviewSlideId] = useState<string | null>(null);
   const [previewStartCompare, setPreviewStartCompare] = useState(false);
@@ -251,6 +262,7 @@ export function SlidePicker({
     deck,
     section,
     hideBoilerplate ? '1' : '0',
+    topicFilterSignature(activeTopicIds),
     grouped ? 'grouped' : 'flat',
     layout,
   ].join('\u0000');
@@ -387,6 +399,31 @@ export function SlidePicker({
     };
   }, [canVirtualize, measureViewport, syncVirtualWindow]);
 
+  const topicsOpen = activeTool === 'topics';
+  const topicsComputed = topicsOpen || activeTopicIds.length > 0;
+  const topics = useMemo(
+    () => (topicsComputed ? extractTopics(repository.slides) : []),
+    [topicsComputed, repository.slides, classifierSettings],
+  );
+  const activeTopics = useMemo(
+    () => resolveActiveTopics(topics, activeTopicIds),
+    [topics, activeTopicIds],
+  );
+  useEffect(() => {
+    if (!topicsComputed) return;
+    setActiveTopicIds((previous) => {
+      const valid = new Set(topics.map((topic) => topic.id));
+      const next = previous.filter((id) => valid.has(id));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [topics, topicsComputed]);
+  const handleToggleTopic = useCallback((topicId: string) => {
+    setActiveTopicIds((previous) => toggleActiveTopic(previous, topicId));
+  }, []);
+  const handleClearTopics = useCallback(() => {
+    setActiveTopicIds(clearActiveTopics());
+  }, []);
+
   const assistantOpen = activeTool === 'assistant';
   // More-like-this and coverage ideas are only visible while the assistant
   // tool is open; skip their library-wide work when the panel is closed.
@@ -493,13 +530,28 @@ export function SlidePicker({
       section: section === 'all' ? undefined : section,
       hideBoilerplate,
     });
-    return tag === UNTAGGED_FILTER
-      ? filteredResults.filter((result) => result.slide.tagIds.length === 0)
-      : filteredResults;
-  }, [results, tag, contentType, deck, section, hideBoilerplate, classifierSettings]);
+    const tagFiltered =
+      tag === UNTAGGED_FILTER
+        ? filteredResults.filter((result) => result.slide.tagIds.length === 0)
+        : filteredResults;
+    return filterSearchResultsByTopics(tagFiltered, activeTopics);
+  }, [
+    results,
+    tag,
+    contentType,
+    deck,
+    section,
+    hideBoilerplate,
+    classifierSettings,
+    activeTopics,
+  ]);
 
   const virtualActive = canVirtualize && visible.length > DEFAULT_PAGE_SIZE;
   const visibleSlides = useMemo(() => visible.map((result) => result.slide), [visible]);
+  const visibleSlideIds = useMemo(
+    () => visibleSlides.map((slide) => slide.id),
+    [visibleSlides],
+  );
   const groups = useMemo(
     () => groupByTag(repository, visibleSlides),
     [repository, visibleSlides],
@@ -838,6 +890,7 @@ export function SlidePicker({
     deck !== 'all' ||
     section !== 'all' ||
     hideBoilerplate ||
+    activeTopics.length > 0 ||
     searching;
 
   const toggleCollapsed = (id: string) => {
@@ -855,6 +908,7 @@ export function SlidePicker({
     setDeck('all');
     setSection('all');
     setHideBoilerplate(false);
+    setActiveTopicIds(clearActiveTopics());
     onFilterChange('all');
     onClearQuery();
   };
@@ -1218,6 +1272,36 @@ export function SlidePicker({
         ) : null}
       </div>
 
+      {activeTopics.length > 0 ? (
+        <div className="topics-active" role="region" aria-label="Active topic filters">
+          <span className="topics-active__label">Topics</span>
+          <ul className="topics-active__list">
+            {activeTopics.map((topic) => (
+              <li key={topic.id}>
+                <button
+                  type="button"
+                  className="topic-chip topic-chip--active"
+                  data-topic-id={topic.id}
+                  aria-label={`Remove topic ${topic.phrase}`}
+                  onClick={() => handleToggleTopic(topic.id)}
+                >
+                  <span className="topic-chip__phrase">{topic.phrase}</span>
+                  <CloseIcon size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="text-btn topics-active__clear"
+            aria-label="Clear all active topic filters"
+            onClick={handleClearTopics}
+          >
+            Clear all
+          </button>
+        </div>
+      ) : null}
+
       <div
         className={`library-body${activeTool ? ' library-body--tools' : ''}`}
         data-tools-open={activeTool ? 'true' : 'false'}
@@ -1351,12 +1435,26 @@ export function SlidePicker({
           <ToolsDrawer
             activeTool={activeTool}
             counts={{
+              topics: topics.length,
               assistantWarnings: warnings.length,
               shortlist: selected.size,
             }}
             onSelect={(tool) => onActiveToolChange(tool)}
             onClose={() => onActiveToolChange(null)}
           >
+            {activeTool === 'topics' ? (
+              <TopicsPanel
+                topics={topics}
+                activeTopicIds={activeTopicIds}
+                onToggleTopic={handleToggleTopic}
+                onClearTopics={handleClearTopics}
+                visibleIds={visibleSlideIds}
+                selected={selected}
+                onSelectVisible={onAddToSelection}
+                onDeselectVisible={onDeselectSlides}
+                onClose={panelClose}
+              />
+            ) : null}
             {activeTool === 'assistant' ? (
               <SelectionAssistant
                 selectedCount={selected.size}

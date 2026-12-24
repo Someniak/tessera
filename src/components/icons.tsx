@@ -219,6 +219,17 @@ export function SplitIcon(props: IconProps) {
   );
 }
 
+export function HashIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="M10 3 8 21" />
+      <path d="m16 3-2 18" />
+      <path d="M4 9h17" />
+      <path d="M3 15h17" />
+    </svg>
+  );
+}
+
 export function SparkleIcon(props: IconProps) {
   return (
     <svg {...svgProps(props)}>

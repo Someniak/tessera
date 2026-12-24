@@ -13,6 +13,7 @@ const FOCUSABLE =
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface ToolCounts {
+  topics: number;
   assistantWarnings: number;
   shortlist: number;
 }
@@ -26,16 +27,19 @@ interface ToolsDrawerProps {
 }
 
 const TOOL_LABELS: Record<ToolId, string> = {
+  topics: 'Topics',
   assistant: 'Assistant',
   shortlist: 'Export',
 };
 
 function toolOrder(): readonly ToolId[] {
-  return ['assistant', 'shortlist'];
+  return ['topics', 'assistant', 'shortlist'];
 }
 
 function countFor(tool: ToolId, counts: ToolCounts): number {
   switch (tool) {
+    case 'topics':
+      return counts.topics;
     case 'assistant':
       return counts.assistantWarnings;
     case 'shortlist':
@@ -50,6 +54,17 @@ function ariaFor(tool: ToolId, counts: ToolCounts): string {
       : 'Assistant';
   }
   return `${TOOL_LABELS[tool]} (${countFor(tool, counts)})`;
+}
+
+function panelIdFor(tool: ToolId): string {
+  switch (tool) {
+    case 'topics':
+      return 'topics-panel';
+    case 'assistant':
+      return 'selection-assistant';
+    case 'shortlist':
+      return 'selection-order';
+  }
 }
 
 /**
@@ -144,9 +159,7 @@ export function ToolsDrawer({
                     role="tab"
                     className={`tools-tab${active ? ' is-active' : ''}`}
                     aria-selected={active}
-                    aria-controls={
-                      tool === 'assistant' ? 'selection-assistant' : 'selection-order'
-                    }
+                    aria-controls={panelIdFor(tool)}
                     aria-label={ariaFor(tool, counts)}
                     data-tool-tab={tool}
                     onClick={() => onSelect(tool)}

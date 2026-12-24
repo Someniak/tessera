@@ -29,6 +29,7 @@ import {
   CheckIcon,
   CloseIcon,
   ExportIcon,
+  HashIcon,
   HistoryIcon,
   PlusIcon,
   PptxGlyph,
@@ -1646,6 +1647,21 @@ export function App() {
             onImportFiles={openImport}
             onImportFolder={handleChooseFolder}
           />
+
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm header__topics"
+            data-tool="topics"
+            aria-label="Topics"
+            title="Explore salient topic phrases from slide text"
+            aria-pressed={activeTool === 'topics'}
+            aria-expanded={activeTool === 'topics'}
+            aria-controls="tools-panel"
+            onClick={() => selectHeaderTool('topics')}
+          >
+            <HashIcon size={16} />
+            <span className="btn__label">Topics</span>
+          </button>
 
           <button
             type="button"

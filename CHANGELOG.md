@@ -12,6 +12,15 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Add the **Topics explorer**: a header Tools panel that ranks salient phrases
+  from current slide titles/body text immediately after import with no tags;
+  ranked chips show slide counts, hover/focus previews of matching slides,
+  pressed/active state and screen-reader labels. Clicking toggles topic filters
+  that intersect with AND semantics, appear as individually clearable active
+  chips with clear-all, compose with search/tag/type/scope/deck/section/hide-
+  boilerplate filters and Reset, and offer **Select all visible** for the
+  current result. Extraction/ranking stays offline, deterministic and
+  boilerplate-suppressed, while topic-to-tag suggestions remain internal.
 - Add durable per-library **Trash** and **Changelog**: deleting a slide (or its
   only version) moves the full slide into Trash with an immediate Undo toast;
   deleting one version moves the current pointer to the nearest active version;
@@ -87,7 +96,7 @@ top when cutting a release — do not edit a released section.
 - Add lazy full-text **search** with a cached BM25 index, stopword-only/blank
   query fast paths, ranked snippets, deferred query input, per-object tokenized
   text caching and highlights.
-- Add topic extraction as an internal suggestion source: title-weighted
+- Add topic extraction and internal tag-suggestion source: title-weighted
   TF-IDF salient phrases cached per version, boilerplate/repeated-template
   suppression, deterministic idempotent suggestions capped per slide, and
   preservation alongside section/divider/vocabulary/similarity suggestions.
