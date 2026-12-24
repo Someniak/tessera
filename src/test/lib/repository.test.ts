@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { SAMPLE_SELECTION, sampleRepository } from '../fixtures/repository.ts';
 import { planExport } from '../../lib/selection.ts';
 import { fileImportedSlides } from '../../lib/import.ts';
-import { NEEDS_REVIEW, groupByTag, primaryTag } from '../../lib/grouping.ts';
+import { NEEDS_REVIEW, groupByTag, needsReview, primaryTag } from '../../lib/grouping.ts';
+import { createTagInLibrary } from '../../lib/tags.ts';
+import { buildRepository } from '../../data/repository.ts';
 
 /**
  * These tests pin the model: slides form one flat pool, grouped for browsing by
@@ -50,7 +52,7 @@ describe('slides form a flat pool grouped by topic, not sections', () => {
     expect(filtered.some((s) => s.id === 'slide-1')).toBe(true);
   });
 
-  it('groups are ordered with Untagged first, then tag declaration', () => {
+  it('groups are ordered with Needs review first, then tag declaration', () => {
     const repo = sampleRepository();
     const groups = groupByTag(repo, repo.slides);
     expect(groups.map((g) => g.id)).toEqual([
@@ -60,18 +62,19 @@ describe('slides form a flat pool grouped by topic, not sections', () => {
       'risk',
       'delivery',
     ]);
-    expect(groups[0]?.title).toBe('Untagged');
+    expect(groups[0]?.title).toBe('Needs review');
   });
 
-  it('keeps untagged slides reachable in the leading Untagged group', () => {
+  it('keeps untagged slides reachable in the leading Needs review group', () => {
     const repo = sampleRepository();
     const groups = groupByTag(repo, repo.slides);
     const first = groups[0]!;
     expect(first.id).toBe(NEEDS_REVIEW);
     expect(first.slides.map((s) => s.id)).toEqual(['slide-5']);
+    expect(needsReview(repo.slides[4]!)).toBe(true);
   });
 
-  it('keeps suggested-but-untagged slides in Untagged first', () => {
+  it('keeps suggestion-only low-confidence slides in Needs review first', () => {
     const repo = sampleRepository();
     repo.slides[4] = {
       ...repo.slides[4]!,
@@ -81,8 +84,20 @@ describe('slides form a flat pool grouped by topic, not sections', () => {
     };
     const groups = groupByTag(repo, repo.slides);
     expect(groups[0]?.id).toBe(NEEDS_REVIEW);
-    expect(groups[0]?.title).toBe('Untagged');
+    expect(groups[0]?.title).toBe('Needs review');
     expect(groups[0]?.slides.map((s) => s.id)).toEqual(['slide-5']);
+    expect(groups.slice(1).flatMap((group) => group.slides.map((s) => s.id))).not.toContain(
+      'slide-5',
+    );
+  });
+
+  it('starts a new library with an empty tag vocabulary that grows from user actions', () => {
+    const repo = buildRepository(new Date('2026-01-01T00:00:00Z'));
+    expect(repo.tags).toEqual([]);
+    const created = createTagInLibrary(repo, 'Planning');
+    expect(created.created).toBe(true);
+    expect(created.tag).toEqual({ id: 'planning', title: 'Planning' });
+    expect(created.repository.tags).toEqual([{ id: 'planning', title: 'Planning' }]);
   });
 
   it('exporting a subset does not alter the slides left out', () => {

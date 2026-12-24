@@ -690,7 +690,7 @@ export function App() {
       pushNotice(
         result.untaggedCount === 0
           ? 'Every slide already has a tag.'
-          : 'No new tags or suggestions were found for untagged slides.',
+          : 'No new tags or suggestions were found for slides needing review.',
       );
       return;
     }

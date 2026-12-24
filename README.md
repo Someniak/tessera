@@ -31,9 +31,10 @@ selected Slide ids ──planExport()──► deck ──► .pptx
 Each slide is listed once, under its primary (first manual, otherwise strongest
 auto) tag, so the pool reads as distinct slides rather than duplicates. A
 slide's other tags stay visible on the card and still match the tag filter.
-Slides with no applied tag appear first under **Untagged**, which is also
-available from the tag filter. The **Grouped / Ungrouped** toggle flattens the
-pool entirely when you would rather scan it as one list.
+Slides with no applied tag (including slides that only carry pending
+suggestions) appear first under **Needs review**, which is also available from
+the tag filter. The **Grouped / Ungrouped** toggle flattens the pool entirely
+when you would rather scan it as one list.
 
 Consequences worth knowing: exporting a subset never removes or rewrites the
 slides left out; the same slide can appear in any number of exported decks; and
@@ -136,8 +137,9 @@ thumbnail, title, version/time, a single muted source-context + classification
 meta line, and removable tag chips; hovering a thumbnail shows a larger floating
 preview beside the card, and clicking the picture opens a lightbox dialog with
 arrow-key and subtle previous/next buttons to page through the current library
-order (click the title/meta area or checkbox to select); the primary tag group header is the only
-place that says **Untagged**. Large libraries use row-based card
+order (click the title/meta area or checkbox to select). Slides without applied
+tags collect under the leading **Needs review** group, also available from the
+tag filter. Large libraries use row-based card
 virtualization: only cards in the viewport plus adaptive overscan (70% of
 viewport height, clamped to 400–800px) stay mounted (grouped, ungrouped and
 ranked search; grid and list rows), with measured row heights keyed by layout,
@@ -381,22 +383,27 @@ Reset defaults; settings persist in the collection and workspace bundles. Boiler
 stays searchable while the toggle is off.
 
 **Tagging** — tags are library-owned and editable, and there is one tag editor
-everywhere. Cards show applied tags as chips (click a chip to filter, `×` to
-remove; auto tags are dashed and explain their signal) plus a single **+ Tag**
-button that carries a badge when suggestions exist. The shared tag popover on
-cards, bulk selection and group headers combines applied tags (with partial
-states and search), quick create-and-add, and up to four suggested tags with
+everywhere. A new library starts with an empty tag vocabulary; tags grow from
+user actions (tag manager, card and bulk editors, accepting suggestions) and
+section evolution, while existing libraries keep their stored tags. Cards show
+applied tags as chips (click a chip to filter, `×` to remove; auto tags are
+dashed and explain their signal), pending suggestions directly as inline
+one-click Accept/Create and Dismiss chips with a visible signal reason (up to
+the first three; more are available in Tags), plus a single **+ Tag** button
+that carries a badge when suggestions exist. The shared tag popover on cards,
+bulk selection and group headers combines applied tags (with partial states and
+search), quick create-and-add, and up to four suggested tags with
 Accept/Create or Dismiss actions; more suggestions link to the Tags drawer. The
 **Tags** button beside the Tag filter opens one manager with two tabs: **Tags**
 for create, rename, aliases and delete (purging slides, suggestions and
 dismissals), and **Suggestions** for the aggregated review inbox with slide
 counts, signal/score tooltips, Accept/Create and Dismiss. A **Suggest tags for
-untagged slides** action runs vocabulary/similarity plus the topic pass on
-slides with no applied tags, records a snapshot and offers Undo; it only
+slides needing review** action runs vocabulary/similarity plus the topic pass
+on slides with no applied tags, records a snapshot and offers Undo; it only
 applies existing matching tags and stores everything else as suggestions. Bulk
 tag actions work on the current selection and on any group header (including
-**Untagged**). All tag vocabulary and slide provenance changes persist locally
-and round-trip through workspace bundles.
+**Needs review**). All tag vocabulary and slide provenance changes persist
+locally and round-trip through workspace bundles.
 
 One toast summarizes the batch (files, slides added, versions appended, skipped
 files) and offers **Undo**, which restores the exact pre-import collection
@@ -432,7 +439,7 @@ src/
                              HistoryPanel, SettingsPanel, SidePanelHeader,
                              ExportPanel, WorkspacePanel, StorageBanner, SaveStatus,
                              icons
-  data/repository.ts         empty library factory + default topic tags
+  data/repository.ts         empty library factory (empty tag vocabulary)
   lib/
     types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
     libraries.ts             independent library collection (switch, add, update)
@@ -454,7 +461,7 @@ src/
     row-heights.ts           bounded LRU persistence + signatures for measured row heights
     toolbar.ts               pure tool-toggle and filter-badge state helpers
     topics.ts                offline deterministic salient-phrase extraction
-    topicTags.ts             topic-to-tag policy: promotion, suggestions and untagged action
+    topicTags.ts             topic-to-tag policy: promotion, suggestions and Needs review action
     duplicates.ts            near-duplicate similarity, clustering, keep-separate
                              pairs and manual merge helpers
     tags.ts                  tag CRUD, aliases, provenance, suggestions, dismissals
