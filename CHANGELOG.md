@@ -8,7 +8,7 @@ The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
 publishes a GitHub Release from that section's body. Add a new section at the
 top when cutting a release — do not edit a released section.
 
-## Unreleased
+## v0.2.0 — 2026-12-24
 
 ### Features
 
