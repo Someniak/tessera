@@ -54,9 +54,30 @@ const cardWithTitle = (title) =>
   page.locator('.card').filter({
     has: page.locator('.card__name', { hasText: new RegExp(`^${title}$`) }),
   });
-const importFiles = async (files) => {
-  await page.locator('#import-file').setInputFiles(files);
-  await page.waitForTimeout(500);
+const confirmImportReview = async (target = page, options = {}) => {
+  await target.waitForSelector('.import-review', { timeout: 15_000 });
+  if (options.uncheckSkip) {
+    const checkbox = target.locator('.import-review__toggle input');
+    if (await checkbox.isEnabled()) await checkbox.uncheck();
+  }
+  const primary = target.locator('.import-review__actions .btn--primary');
+  if (await primary.isDisabled()) {
+    await target.locator('.import-review__actions .btn--ghost').click();
+  } else {
+    await primary.click();
+  }
+  await target.waitForSelector('.import-review', { state: 'detached' });
+  await target.waitForTimeout(450);
+};
+const importFiles = async (files, options = {}) => {
+  const target = options.target ?? page;
+  await target.locator('#import-file').setInputFiles(files);
+  await target.waitForSelector('.import-review, .toast--error', { timeout: 15_000 });
+  if ((await target.locator('.import-review').count()) > 0) {
+    await confirmImportReview(target, options);
+  } else {
+    await target.waitForTimeout(300);
+  }
 };
 const openExportPanel = async () => {
   await page.getByRole('button', { name: 'Export', exact: true }).first().click();
@@ -692,6 +713,23 @@ await page.locator('.import-menu__popover').getByRole('menuitem', { name: /Files
 const chooser = await chooserPromise;
 check('Import opens a multi-file picker directly', await chooser.isMultiple(), 'multiple not set');
 await chooser.setFiles(allRevisedPath);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
+check(
+  'import review opens with changed slides before applying',
+  (await page.locator('.import-review__stat[data-status="new"] strong').innerText()) === '0' &&
+    (await page.locator('.import-review__stat[data-status="changed"] strong').innerText()) === '9' &&
+    (await page.locator('.import-review__stat[data-status="unchanged"] strong').innerText()) === '0',
+  await page.locator('.import-review__summary').innerText(),
+);
+check(
+  'import review shows side-by-side existing and incoming previews for changed slides',
+  (await page.locator('.import-review__slide--changed').count()) === 9 &&
+    (await page.locator('.import-review__slide--changed .import-review__shot').count()) === 18 &&
+    (await page.locator('.import-review__actions .btn--primary').innerText()).includes('Import 9 slides'),
+  `${await page.locator('.import-review__slide--changed').count()} changed · ${await page.locator('.import-review__shot').count()} previews`,
+);
+await page.screenshot({ path: path.join(OUT, 'import-review.png') });
+await confirmImportReview(page);
 await page.waitForSelector('.toast__text', { timeout: 15_000 });
 await page.waitForTimeout(400);
 await page.screenshot({ path: path.join(OUT, 'import.png') });
@@ -751,13 +789,14 @@ const importWorkers = [];
 const onImportWorker = (worker) => importWorkers.push(worker.url());
 page.on('worker', onImportWorker);
 await page.locator('#import-file').setInputFiles([twoPath, allRevisedPath]);
-await page.waitForTimeout(900);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
 page.off('worker', onImportWorker);
 check(
   'import parsing runs in a worker',
   importWorkers.some((url) => url.startsWith('blob:')),
   importWorkers.join(','),
 );
+await confirmImportReview(page);
 const batchSummary = await page.locator('.toast__text').innerText();
 check(
   'multi-file summary counts added slides and appended versions',
@@ -798,7 +837,17 @@ const sectionedPath = await writeSectionedDeck(
     { name: 'Section 1', slideIndexes: [3] },
   ],
 );
-await importFiles(sectionedPath);
+await page.locator('#import-file').setInputFiles(sectionedPath);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
+const reviewTags = await page.locator('.import-review__tag').allInnerTexts();
+check(
+  'import review lists tags to add and omits ignored section names',
+  reviewTags.some((tag) => /Executive Summary/.test(tag)) &&
+    reviewTags.some((tag) => /^Risk/.test(tag)) &&
+    !reviewTags.some((tag) => /Section 1/.test(tag)),
+  reviewTags.join('|'),
+);
+await confirmImportReview(page);
 check(
   'importing a sectioned deck creates a normalized tag for the new section',
   (await page.locator('.group__title').allTextContents()).includes('Executive Summary'),
@@ -875,7 +924,23 @@ check(
 );
 await toolsButton('assistant').click();
 await page.waitForSelector('#selection-assistant', { state: 'detached' });
-await importFiles(sectionedPath);
+await page.locator('#import-file').setInputFiles(sectionedPath);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
+check(
+  're-import review marks unchanged slides and skips them by default',
+  (await page.locator('.import-review__slide--unchanged').count()) === 4 &&
+    (await page.locator('.import-review__toggle input').isChecked()) &&
+    (await page.locator('.import-review__actions .btn--primary').isDisabled()),
+  `${await page.locator('.import-review__slide--unchanged').count()} unchanged · ${await page.locator('.import-review__actions .btn--primary').innerText()}`,
+);
+await page.locator('.import-review__toggle input').uncheck();
+check(
+  'including unchanged slides re-enables the import action',
+  (await page.locator('.import-review__actions .btn--primary').innerText()).includes(
+    'Import 4 slides',
+  ),
+);
+await confirmImportReview(page);
 check(
   're-importing a sectioned deck does not duplicate tags or slides',
   (await cards()) === 13 &&
@@ -903,7 +968,13 @@ await emptyError.waitFor({ timeout: 5000 });
 check('rejects pptx without slides', /No slides found/.test(await emptyError.innerText()));
 
 await page.locator('#import-file').setInputFiles([twoPath, junk]);
-await page.waitForTimeout(900);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
+check(
+  'import review reports skipped files alongside valid ones',
+  /junk\.txt/.test(await page.locator('.import-review__failures').innerText()),
+  await page.locator('.import-review__failures').innerText(),
+);
+await confirmImportReview(page);
 const mixedSummary = await page.locator('.toast__text').innerText();
 check(
   'one bad file does not block valid files',
@@ -939,7 +1010,8 @@ check(
 );
 await page.keyboard.press('Escape');
 await page.locator('#import-folder').setInputFiles(folderPath);
-await page.waitForTimeout(1200);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
+await confirmImportReview(page);
 const folderSummary = await page.locator('.toast__text').innerText();
 check(
   'folder import scans nested decks in sorted order and ignores junk',
@@ -2896,7 +2968,7 @@ await page.evaluate(
     }),
 );
 await page.goto(BASE, { waitUntil: 'load' });
-await page.locator('#import-file').setInputFiles(twoPath);
+await importFiles(twoPath);
 await page.waitForSelector('.toast__text', { timeout: 15_000 });
 await page.waitForTimeout(800);
 await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -3094,7 +3166,7 @@ check(
 );
 
 const imageDeck = await writeImageDeck('photo-preview');
-await page.locator('#import-file').setInputFiles(imageDeck.file);
+await importFiles(imageDeck.file);
 await page.waitForTimeout(1200);
 const previewSummary = await page.evaluate(
   () =>
@@ -3355,9 +3427,9 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   );
 
   // Offline edits on both sides while disconnected.
-  await pageA.locator('#import-file').setInputFiles(twoPath);
+  await importFiles(twoPath, { target: pageA });
   await waitForCards(pageA, ['New Topic', 'Second Topic']);
-  await pageB.locator('#import-file').setInputFiles(syncBPath);
+  await importFiles(syncBPath, { target: pageB });
   await waitForCards(pageB, ['Alpha', 'Beta']);
   const tagCard = async (p, title, tagName) => {
     const card = p.locator('.card').filter({
@@ -3499,7 +3571,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   await pageB.waitForSelector('.drawer', { state: 'detached' });
 
   // Explicit default-version changes propagate as currentVersion ops.
-  await pageA.locator('#import-file').setInputFiles(twoRevisedPath);
+  await importFiles(twoRevisedPath, { target: pageA });
   await pageA.waitForFunction(
     () => {
       const card = [...document.querySelectorAll('.card')].find(

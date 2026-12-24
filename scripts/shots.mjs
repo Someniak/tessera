@@ -66,9 +66,12 @@ await page.goto(URL, { waitUntil: 'load' });
 await page.waitForSelector('.empty');
 await shot('06-empty-library');
 
-// 6 — zero-question import summary with Undo
+// 6 — import review and summary with Undo
 const samplePath = await writeDeck('sample-deck', ['Sample Deck', 'Second Slide']);
 await page.locator('#import-file').setInputFiles(samplePath);
+await page.waitForSelector('.import-review', { timeout: 10_000 });
+await shot('07a-import-review');
+await page.locator('.import-review__actions .btn--primary').click();
 await page.waitForSelector('.toast__text', { timeout: 10_000 });
 await page.waitForTimeout(250);
 await shot('07-import-summary');

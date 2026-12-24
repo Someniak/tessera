@@ -479,9 +479,17 @@ export async function writeWorkspaceSeed({
   return file;
 }
 
-/** Imports one or more presentations through the zero-question file input. */
+/** Imports one or more presentations, confirming the import review drawer. */
 export async function importDeck(page, files) {
   await page.locator('#import-file').setInputFiles(files);
+  await page.waitForSelector('.import-review', { timeout: 15_000 });
+  const primary = page.locator('.import-review__actions .btn--primary');
+  if (await primary.isDisabled()) {
+    await page.locator('.import-review__actions .btn--ghost').click();
+  } else {
+    await primary.click();
+  }
+  await page.waitForSelector('.import-review', { state: 'detached' });
   await page.waitForTimeout(500);
 }
 

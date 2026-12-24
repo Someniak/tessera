@@ -8,6 +8,19 @@ The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
 publishes a GitHub Release from that section's body. Add a new section at the
 top when cutting a release — do not edit a released section.
 
+## Unreleased
+
+### Features
+
+- Add an **Import review** dry-run drawer before applying picked, dropped or
+  folder-scanned decks. It shows new/changed/unchanged counts, side-by-side
+  existing/incoming previews for changed slides, tags that will be added
+  (marking new vocabulary tags), and skipped files; users can confirm or cancel,
+  and **Skip unchanged slides** is checked by default so unchanged matches leave
+  versions and explicit version pointers untouched. The dry run reuses the
+  shared import matching/equivalence pipeline without mutating the library or
+  consuming slide IDs, and cancellation leaves no deck bytes or changelog entry.
+
 ## v0.2.0 — 2026-12-24
 
 ### Features

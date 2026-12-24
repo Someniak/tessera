@@ -9,6 +9,7 @@ import {
   fileImportedSlides,
   findMatchingSlide,
   normalizeTitle,
+  previewImportBatch,
   type ImportRequest,
 } from '../../lib/import.ts';
 import {
@@ -554,5 +555,140 @@ describe('applyImportBatch', () => {
     expect(forwarded.changed).toBe(true);
     expect(forwarded.repository.slides).toHaveLength(library.slides.length + 2);
     expect(forwarded.repository.snapshots).toEqual([]);
+  });
+
+  it('leaves unchanged matches untouched when skipUnchanged is enabled', () => {
+    const imported = fileImportedSlides(sampleRepository(), {
+      fileName: 'pointer-original.pptx',
+      slides: [{ title: 'Pointer Test', body: ['Alpha', 'Beta'] }],
+    });
+    const created = imported.slides.at(-1)!;
+    const version = created.versions[0]!;
+    const library = {
+      ...imported,
+      slides: imported.slides.map((slide) =>
+        slide.id === created.id
+          ? {
+              ...slide,
+              versions: [
+                version,
+                { ...version, version: 2, updatedAt: '2026-02-01T00:00:00.000Z' },
+              ],
+            }
+          : slide,
+      ),
+    };
+    const collection = { libraries: [library], activeId: library.id };
+    const plan: ImportRequest[] = [
+      {
+        fileName: 'pointer-again.pptx',
+        slides: [{ title: 'Pointer Test', body: ['Alpha', 'Beta'] }],
+      },
+    ];
+
+    const skipped = applyImportBatch(collection, plan, { skipUnchanged: true });
+    const skippedPlan = skipped.collection.libraries[0]!.slides.find(
+      (slide) => slide.id === created.id,
+    )!;
+    expect(skipped.summary.versionsAppended).toBe(0);
+    expect(skippedPlan.currentVersionNumber).toBeUndefined();
+    expect(skippedPlan.versions).toHaveLength(2);
+
+    const applied = applyImportBatch(collection, plan);
+    const appliedPlan = applied.collection.libraries[0]!.slides.find(
+      (slide) => slide.id === created.id,
+    )!;
+    expect(appliedPlan.currentVersionNumber).toBe(1);
+    expect(appliedPlan.versions).toHaveLength(2);
+  });
+});
+
+describe('previewImportBatch', () => {
+  it('classifies new, changed and unchanged slides without mutating the library', () => {
+    const preview = {
+      width: 1000,
+      height: 500,
+      background: '#ffffff',
+      shapes: [],
+    };
+    const changedPreview = { ...preview, background: '#f0f0f0' };
+    const base = fileImportedSlides(sampleRepository(), {
+      fileName: 'base.pptx',
+      slides: [
+        {
+          title: 'Quarterly Roadmap',
+          body: ['Same body'],
+          preview,
+          contentHash: 'hash-same',
+        },
+        {
+          title: 'Town Hall Notes',
+          body: ['Original body'],
+          preview,
+          contentHash: 'hash-old',
+        },
+      ],
+    });
+    const collection = { libraries: [base], activeId: base.id };
+    const before = JSON.stringify(collection);
+    const review = previewImportBatch(collection, [
+      {
+        fileName: 'next.pptx',
+        slides: [
+          {
+            title: 'Quarterly Roadmap',
+            body: ['Same body'],
+            preview,
+            contentHash: 'hash-same',
+          },
+          {
+            title: 'Town Hall Notes',
+            body: ['Original body'],
+            preview: changedPreview,
+            contentHash: 'hash-new',
+            section: 'Executive Summary',
+          },
+          {
+            title: 'Fresh Topic',
+            body: ['New body'],
+            preview,
+            section: 'Executive Summary',
+          },
+        ],
+      },
+    ]);
+
+    expect(JSON.stringify(collection)).toBe(before);
+    expect(review.counts).toEqual({
+      total: 3,
+      new: 1,
+      changed: 1,
+      unchanged: 1,
+    });
+    const file = review.files[0]!;
+    expect(file.counts).toEqual({ new: 1, changed: 1, unchanged: 1 });
+    expect(file.slides.map((slide) => slide.status)).toEqual([
+      'unchanged',
+      'changed',
+      'new',
+    ]);
+    expect(file.slides[1]).toMatchObject({
+      existingTitle: 'Town Hall Notes',
+      existingVersionNumber: 1,
+      nextVersionNumber: 2,
+      existingPreview: preview,
+      preview: changedPreview,
+    });
+    expect(file.slides[0]?.existingVersionNumber).toBe(1);
+    expect(file.tagsAdded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: 'Executive Summary', created: true }),
+      ]),
+    );
+    expect(review.tagsAdded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: 'Executive Summary', created: true }),
+      ]),
+    );
   });
 });

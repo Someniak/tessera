@@ -344,20 +344,26 @@ deck. The file name is editable and downloads straight to the browser. Deck
 assembly (lossless splicing and zip generation) runs in an inline Web Worker,
 with a main-thread fallback, so exporting large decks does not block the UI.
 
-**Import** — zero-question ingest. The single header **Import** menu offers
-**Files** to pick one or several `.pptx`/`.pptm` files and **Folder** to scan a
-chosen folder and its subfolders (using `showDirectoryPicker()` where available,
-with a `webkitdirectory` picker fallback), or drop files anywhere on the page;
-parsing starts immediately with no options dialog. Each batch is parsed in an
-inline Web Worker (one worker for all valid files, preserving input order and
-isolating per-file failures), with a main-thread fallback when Workers are
-unavailable or fail; original bytes are copied for the worker and kept intact
-for persistence/export. Folder scans collect only `.pptx`
-and `.pptm` files in sorted path order and skip hidden/system folders, non-
-presentations and Office temp files such as `~$deck.pptx`. Slide order is
-resolved through `presentation.xml` relationships, and the original package is
-stored in IndexedDB and rehydrated on load, so thumbnails and export both work
-from the real slide rather than a reconstruction.
+**Import** — review-before-filing ingest. The single header **Import** menu
+offers **Files** to pick one or several `.pptx`/`.pptm` files and **Folder** to
+scan a chosen folder and its subfolders (using `showDirectoryPicker()` where
+available, with a `webkitdirectory` picker fallback), or drop files anywhere on
+the page. Parsing starts immediately and opens an **Import review** drawer
+before anything is filed: it summarises new, changed and unchanged slides, shows
+existing/incoming previews side by side for changed slides, lists tags that will
+be added, and reports skipped files. Confirm to import or cancel to leave the
+library untouched; **Skip unchanged slides** is on by default so unchanged
+matches stay completely untouched (including explicit version pointers), and
+can be unchecked to include them. Each batch is parsed in an inline Web Worker
+(one worker for all valid files, preserving input order and isolating per-file
+failures), with a main-thread fallback when Workers are unavailable or fail;
+original bytes are copied for the worker and kept intact for persistence/export.
+Folder scans collect only `.pptx` and `.pptm` files in sorted path order and
+skip hidden/system folders, non-presentations and Office temp files such as
+`~$deck.pptx`. Slide order is resolved through `presentation.xml`
+relationships, and the original package is stored in IndexedDB and rehydrated
+on load, so thumbnails and export both work from the real slide rather than a
+reconstruction.
 
 Versioning is automatic. The same similarity engine used by duplicate review
 scores normalised title and body together (title-weighted, deck-aware). An

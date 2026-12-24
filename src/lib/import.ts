@@ -1,6 +1,7 @@
 import type {
   ImportedSlide,
   Slide,
+  SlidePreview,
   SlideRepository,
   SlideVersion,
   Tag,
@@ -82,6 +83,53 @@ export interface ImportBatchApplication {
   previous: LibraryCollection;
   collection: LibraryCollection;
   summary: ImportBatchSummary;
+}
+
+export type ImportReviewStatus = 'new' | 'changed' | 'unchanged';
+
+export interface ImportReviewTag {
+  id: string;
+  title: string;
+  /** True when this tag does not yet exist in the library vocabulary. */
+  created: boolean;
+}
+
+export interface ImportReviewSlide {
+  /** Zero-based position in the imported deck. */
+  slideIndex: number;
+  title: string;
+  status: ImportReviewStatus;
+  preview?: SlidePreview | undefined;
+  /** Current/compared version preview for a matched existing slide. */
+  existingPreview?: SlidePreview | undefined;
+  existingTitle?: string | undefined;
+  existingVersionNumber?: number | undefined;
+  /** Version number the incoming slide would append when changed. */
+  nextVersionNumber?: number | undefined;
+}
+
+export interface ImportReviewFile {
+  fileName: string;
+  slides: ImportReviewSlide[];
+  counts: { new: number; changed: number; unchanged: number };
+  /** Tags that the import would add to this file's slides. */
+  tagsAdded: ImportReviewTag[];
+}
+
+export interface ImportReview {
+  files: ImportReviewFile[];
+  counts: {
+    total: number;
+    new: number;
+    changed: number;
+    unchanged: number;
+  };
+  tagsAdded: ImportReviewTag[];
+}
+
+export interface ApplyImportOptions {
+  /** Leave unchanged matches completely untouched (including version pointer). */
+  skipUnchanged?: boolean | undefined;
 }
 
 let counter = 0;
@@ -191,11 +239,33 @@ export function findMatchingSlide(
   return best.index;
 }
 
+interface ImportPlanItem {
+  slideIndex: number;
+  title: string;
+  status: ImportReviewStatus;
+  slideId: string;
+  preview?: SlidePreview | undefined;
+  existingPreview?: SlidePreview | undefined;
+  existingTitle?: string | undefined;
+  existingVersionNumber?: number | undefined;
+  nextVersionNumber?: number | undefined;
+}
+
+interface ImportRequestPlan {
+  request: ImportRequest;
+  items: ImportPlanItem[];
+}
+
+interface ImportBatchPlanResult extends ImportBatchResult {
+  files: ImportRequestPlan[];
+}
+
 function applyRequest(
   repo: SlideRepository,
   request: ImportRequest,
   at: string,
-): ImportBatchResult {
+  options: ApplyImportOptions = {},
+): ImportBatchPlanResult {
   const slides: Slide[] = [...repo.slides];
   // Matching keeps the original semantics: slides created earlier in this
   // deck are not candidates until the next deck, while similarity tagging can
@@ -206,6 +276,7 @@ function applyRequest(
   let slidesAdded = 0;
   let versionsAppended = 0;
   const touchedSlideIds: string[] = [];
+  const items: ImportPlanItem[] = [];
   const touch = (slideId: string) => {
     if (!touchedSlideIds.includes(slideId)) touchedSlideIds.push(slideId);
   };
@@ -228,10 +299,12 @@ function applyRequest(
     });
     let targetIndex: number;
     let targetSlide: Slide;
+    let item: ImportPlanItem;
 
     if (matchIndex !== -1) {
       const match = slides[matchIndex];
       if (!match) continue;
+      const current = resolveCurrentVersion(match);
       const candidateVersion: SlideVersion = {
         version: nextVersionNumber(match),
         updatedAt: at,
@@ -246,11 +319,28 @@ function applyRequest(
       const equivalent = match.versions.find((existing) =>
         versionsHaveEquivalentContent(existing, candidateVersion),
       );
+      const referenceVersion = equivalent ?? current;
+      item = {
+        slideIndex: index,
+        title: imported.title,
+        status: equivalent ? 'unchanged' : 'changed',
+        slideId: match.id,
+        ...(imported.preview ? { preview: imported.preview } : {}),
+        ...(referenceVersion?.preview ? { existingPreview: referenceVersion.preview } : {}),
+        ...(referenceVersion?.title !== undefined
+          ? { existingTitle: referenceVersion.title }
+          : {}),
+        ...(referenceVersion ? { existingVersionNumber: referenceVersion.version } : {}),
+        ...(equivalent ? {} : { nextVersionNumber: candidateVersion.version }),
+      };
       if (equivalent) {
         // Same content already exists in this slide's history. Do not add a
         // duplicate version; if the current pointer was on another version
         // (for example after a restore), point it at this existing match.
-        if (resolveCurrentVersion(match)?.version !== equivalent.version) {
+        if (
+          !options.skipUnchanged &&
+          resolveCurrentVersion(match)?.version !== equivalent.version
+        ) {
           targetSlide = { ...match, currentVersionNumber: equivalent.version };
           slides[matchIndex] = targetSlide;
           const matchingMatch = matchingSlides[matchIndex];
@@ -262,6 +352,7 @@ function applyRequest(
           }
           touch(targetSlide.id);
         }
+        items.push(item);
         continue;
       }
       const version = candidateVersion;
@@ -312,6 +403,13 @@ function applyRequest(
       targetIndex = slides.length - 1;
       slidesAdded += 1;
       touch(targetSlide.id);
+      item = {
+        slideIndex: index,
+        title: imported.title,
+        status: 'new',
+        slideId: targetSlide.id,
+        ...(imported.preview ? { preview: imported.preview } : {}),
+      };
     }
 
     // Meaningful PowerPoint section names are the author's own taxonomy:
@@ -338,6 +436,7 @@ function applyRequest(
       },
     );
     slides[targetIndex] = applyTagCandidates(slides[targetIndex]!, candidates);
+    items.push(item);
   }
 
   return {
@@ -349,6 +448,7 @@ function applyRequest(
     },
     summary: { filesImported: 1, slidesAdded, versionsAppended },
     touchedSlideIds,
+    files: [{ request, items }],
   };
 }
 
@@ -374,10 +474,11 @@ export function fileImportedSlides(repo: SlideRepository, request: ImportRequest
  * replaying state changes. Instead the synchronous path reuses cached
  * per-version tokenization, weighted counts and prepared similarity vectors.
  */
-export function fileImportedBatch(
+function runImportBatch(
   repo: SlideRepository,
   requests: readonly ImportRequest[],
-): ImportBatchResult {
+  options: ApplyImportOptions = {},
+): ImportBatchPlanResult {
   const at = new Date().toISOString();
   let current = repo;
   const summary: ImportBatchSummary = {
@@ -386,17 +487,19 @@ export function fileImportedBatch(
     versionsAppended: 0,
   };
   const touched: string[] = [];
+  const files: ImportRequestPlan[] = [];
   const touch = (slideId: string) => {
     if (!touched.includes(slideId)) touched.push(slideId);
   };
 
   for (const request of requests) {
-    const result = applyRequest(current, request, at);
+    const result = applyRequest(current, request, at, options);
     current = result.repository;
     summary.filesImported += 1;
     summary.slidesAdded += result.summary.slidesAdded;
     summary.versionsAppended += result.summary.versionsAppended;
     for (const slideId of result.touchedSlideIds) touch(slideId);
+    files.push(...result.files);
   }
 
   if (touched.length > 0) {
@@ -404,7 +507,110 @@ export function fileImportedBatch(
     current = topicResult.repository;
   }
 
-  return { repository: current, summary, touchedSlideIds: touched };
+  return { repository: current, summary, touchedSlideIds: touched, files };
+}
+
+export function fileImportedBatch(
+  repo: SlideRepository,
+  requests: readonly ImportRequest[],
+  options: ApplyImportOptions = {},
+): ImportBatchResult {
+  const result = runImportBatch(repo, requests, options);
+  return {
+    repository: result.repository,
+    summary: result.summary,
+    touchedSlideIds: result.touchedSlideIds,
+  };
+}
+
+/**
+ * Builds a read-only preview of what importing these requests would do against
+ * the active library: new/changed/unchanged slides with previews for review,
+ * plus the tags that would be added to slides. No IDs or library state persist.
+ */
+export function previewImportBatch(
+  collection: LibraryCollection,
+  requests: readonly ImportRequest[],
+): ImportReview {
+  const before = activeLibrary(collection);
+  const savedCounter = counter;
+  let plan: ImportBatchPlanResult;
+  try {
+    plan = runImportBatch(before, requests);
+  } finally {
+    counter = savedCounter;
+  }
+  const after = plan.repository;
+  const beforeSlides = new Map(before.slides.map((slide) => [slide.id, slide]));
+  const afterSlides = new Map(after.slides.map((slide) => [slide.id, slide]));
+  const beforeTagIds = new Set(before.tags.map((tag) => tag.id));
+  const tagById = new Map(after.tags.map((tag) => [tag.id, tag]));
+  const allTags = new Map<string, ImportReviewTag>();
+  let total = 0;
+  let totalNew = 0;
+  let totalChanged = 0;
+  let totalUnchanged = 0;
+
+  const files: ImportReviewFile[] = plan.files.map(({ request, items }) => {
+    const fileTags = new Map<string, ImportReviewTag>();
+    const slides: ImportReviewSlide[] = items.map((item) => {
+      const beforeSlide = beforeSlides.get(item.slideId);
+      const afterSlide = afterSlides.get(item.slideId);
+      const existingTagIds = new Set(beforeSlide?.tagIds ?? []);
+      for (const tagId of afterSlide?.tagIds ?? []) {
+        if (existingTagIds.has(tagId)) continue;
+        const tag = tagById.get(tagId);
+        if (!tag) continue;
+        const entry: ImportReviewTag = {
+          id: tag.id,
+          title: tag.title,
+          created: !beforeTagIds.has(tagId),
+        };
+        if (!fileTags.has(tagId)) fileTags.set(tagId, entry);
+        if (!allTags.has(tagId)) allTags.set(tagId, entry);
+      }
+      total += 1;
+      if (item.status === 'new') totalNew += 1;
+      else if (item.status === 'changed') totalChanged += 1;
+      else totalUnchanged += 1;
+      return {
+        slideIndex: item.slideIndex,
+        title: item.title,
+        status: item.status,
+        ...(item.preview ? { preview: item.preview } : {}),
+        ...(item.existingPreview ? { existingPreview: item.existingPreview } : {}),
+        ...(item.existingTitle !== undefined ? { existingTitle: item.existingTitle } : {}),
+        ...(item.existingVersionNumber !== undefined
+          ? { existingVersionNumber: item.existingVersionNumber }
+          : {}),
+        ...(item.nextVersionNumber !== undefined
+          ? { nextVersionNumber: item.nextVersionNumber }
+          : {}),
+      };
+    });
+    const counts = {
+      new: slides.filter((slide) => slide.status === 'new').length,
+      changed: slides.filter((slide) => slide.status === 'changed').length,
+      unchanged: slides.filter((slide) => slide.status === 'unchanged').length,
+    };
+    return {
+      fileName: request.fileName,
+      slides,
+      counts,
+      tagsAdded: [...fileTags.values()],
+    };
+  });
+
+  return {
+    files,
+    counts: {
+      total,
+      new: totalNew,
+      changed: totalChanged,
+      unchanged: totalUnchanged,
+    },
+    tagsAdded: [...allTags.values()],
+  };
 }
 
 /**
@@ -415,9 +621,10 @@ export function fileImportedBatch(
 export function applyImportBatch(
   collection: LibraryCollection,
   requests: readonly ImportRequest[],
+  options: ApplyImportOptions = {},
 ): ImportBatchApplication {
   const previous = collection;
-  const result = fileImportedBatch(activeLibrary(collection), requests);
+  const result = fileImportedBatch(activeLibrary(collection), requests, options);
   return {
     previous,
     collection: updateActive(collection, () => result.repository),
