@@ -32,6 +32,9 @@ top when cutting a release — do not edit a released section.
 - Add lazy full-text BM25 search, IndexedDB raster thumbnail caching with
   pre-warming and eviction, and virtualized card rendering with remembered row
   heights.
+- Structurally share library and trash/changelog history snapshots, bound
+  parsed presentation caching with an LRU, and prune unreferenced deck bytes,
+  stored deck rows and parsed presentations.
 
 ### Infrastructure
 
