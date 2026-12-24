@@ -271,6 +271,10 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Condense the Settings drawer: boilerplate roles render in a compact
+  two-column checkbox grid with descriptions moved to tooltips/screen-reader
+  text, shorter hints, tighter card spacing and a smaller ignored-names field,
+  keeping settings reachable without scrolling through tall cards.
 - Propagate synced Undo actions correctly: slide delete Undo/Trash restore,
   merge undo and split-return undo emit an explicit `slide.restore` op so
   tombstoned slides revive on other clients, with target version/tag/metadata

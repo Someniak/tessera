@@ -4840,13 +4840,13 @@ select {
 
 .settings-panel {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .settings-card {
   display: grid;
-  gap: 16px;
-  padding: 15px;
+  gap: 10px;
+  padding: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -4855,31 +4855,31 @@ select {
 .settings-card__head {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
 }
 
 .settings-card__icon {
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border-radius: 8px;
+  border-radius: 7px;
 }
 
 .settings-card__title {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .settings-card__hint {
-  margin: 3px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text-muted);
 }
 
@@ -4893,7 +4893,7 @@ select {
 .settings-roles__legend {
   padding: 0;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -4901,22 +4901,24 @@ select {
 }
 
 .settings-roles__hint {
-  margin: 4px 0 9px;
-  font-size: 11.5px;
-  line-height: 1.45;
+  margin: 3px 0 7px;
+  font-size: 11px;
+  line-height: 1.35;
   color: var(--text-faint);
 }
 
 .settings-roles__list {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
 
 .settings-role {
   display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 8px 9px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 7px;
   cursor: pointer;
   background: var(--surface-soft);
   border: 1px solid var(--border);
@@ -4934,24 +4936,28 @@ select {
 
 .settings-role input {
   flex: none;
-  width: 15px;
-  height: 15px;
-  margin: 2px 0 0;
+  width: 14px;
+  height: 14px;
+  margin: 0;
   accent-color: var(--accent);
 }
 
 .settings-role__text {
-  display: grid;
-  gap: 1px;
+  display: flex;
+  align-items: center;
   min-width: 0;
 }
 
 .settings-role__text strong {
-  font-size: 12.5px;
+  overflow: hidden;
+  font-size: 12px;
   font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.settings-role__text span {
+.settings-role__text > span:not(.sr-only) {
   font-size: 11px;
   line-height: 1.35;
   color: var(--text-muted);
@@ -4962,13 +4968,13 @@ select {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 12px;
+  gap: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
 }
 
 .settings-card__summary {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-faint);
 }
 
@@ -4979,21 +4985,21 @@ select {
 
 .settings-field {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 
 .settings-field .settings-roles__hint {
-  margin: 0 0 5px;
+  margin: 0 0 4px;
 }
 
 .settings-field__input {
   width: 100%;
-  min-height: 66px;
-  padding: 8px 9px;
+  min-height: 48px;
+  padding: 6px 8px;
   font: inherit;
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.35;
   color: inherit;
   resize: vertical;
   background: var(--surface-soft);

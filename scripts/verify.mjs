@@ -1696,6 +1696,15 @@ check(
     (await classifierCard.locator('.settings-role input:checked').count()) === 5,
   `${await roleBoxes.count()} roles, ${await classifierCard.locator('.settings-role input:checked').count()} checked`,
 );
+const settingsRoleColumns = await classifierCard
+  .locator('.settings-roles__list')
+  .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
+check(
+  'Settings condenses boilerplate roles into a compact two-column grid',
+  settingsRoleColumns === 2 &&
+    (await classifierCard.locator('.settings-role__text span:not(.sr-only)').count()) === 0,
+  String(settingsRoleColumns),
+);
 const titleRoleBox = classifierCard.locator('.settings-role input').first();
 check(
   'Project Plan is classified as a boilerplate title by default',
