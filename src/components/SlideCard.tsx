@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import type { Slide, Tag } from '../lib/types.ts';
 import type { TextRange } from '../lib/text.ts';
 import { currentVersion } from '../lib/selection.ts';
 import { formatUpdatedAt } from '../lib/format.ts';
-import { collectSlideTagSuggestions, tagLinkOf, tagSignalLabel } from '../lib/tags.ts';
+import { tagLinkOf, tagSignalLabel } from '../lib/tags.ts';
 import {
   CONTENT_TYPE_LABELS,
   ROLE_LABELS,
@@ -33,8 +33,6 @@ export interface CardMatch {
   snippet: string;
   snippetRanges: readonly TextRange[];
 }
-
-const CARD_SUGGESTION_LIMIT = 3;
 
 interface SlideCardProps {
   slide: Slide;
@@ -136,12 +134,6 @@ function SlideCardView({
   const context = sourceContextOf(slide);
   const contextLabel = context ? sourceContextLabel(context) : '';
   const contextTooltip = context ? sourceContextTooltip(context) : '';
-  const suggestions = useMemo(
-    () => collectSlideTagSuggestions(vocabulary, [slide]),
-    [vocabulary, slide],
-  );
-  const visibleSuggestions = suggestions.slice(0, CARD_SUGGESTION_LIMIT);
-  const hiddenSuggestionCount = suggestions.length - visibleSuggestions.length;
   const [hoverAnchor, setHoverAnchor] = useState<DOMRect | null>(null);
 
   useEffect(() => {
@@ -361,65 +353,6 @@ function SlideCardView({
           />
         </div>
       </div>
-      {visibleSuggestions.length > 0 || hiddenSuggestionCount > 0 ? (
-        <div className="card__suggestions" role="group" aria-label="Suggested tags">
-          <span className="card__suggestions-label">Suggestions</span>
-          {visibleSuggestions.map((group) => {
-            const percent = Math.round(group.score * 100);
-            const reason = tagSignalLabel(group.signal).replace(
-              'Auto-tagged from',
-              'Suggested from',
-            );
-            const action = group.createsTag ? 'Create tag and apply' : 'Apply';
-            const tooltip = `${reason} (${percent}%) · ${action}`;
-            return (
-              <span
-                className="suggestion"
-                data-tag-id={group.tagId}
-                data-tag-signal={group.signal}
-                title={tooltip}
-                key={group.tagId}
-              >
-                <button
-                  type="button"
-                  className="suggestion__accept"
-                  aria-label={`Accept suggestion ${group.label}`}
-                  title={tooltip}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onAcceptSuggestions(
-                      group.slideIds,
-                      group.tagId,
-                      group.createsTag ? group.label : undefined,
-                    );
-                  }}
-                >
-                  <CheckIcon size={10} strokeWidth={2.4} />
-                  <span className="suggestion__label">{group.label}</span>
-                  <span className="suggestion__reason">{reason}</span>
-                </button>
-                <button
-                  type="button"
-                  className="suggestion__button suggestion__button--dismiss"
-                  aria-label={`Dismiss suggestion ${group.label}`}
-                  title={`${tooltip}. Dismiss`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onDismissSuggestions(group.slideIds, group.tagId);
-                  }}
-                >
-                  <CloseIcon size={10} strokeWidth={2.2} />
-                </button>
-              </span>
-            );
-          })}
-          {hiddenSuggestionCount > 0 ? (
-            <span className="card__suggestions-more">
-              +{hiddenSuggestionCount} more in Tags
-            </span>
-          ) : null}
-        </div>
-      ) : null}
       {hoverAnchor ? <SlideHoverPreview slide={slide} anchor={hoverAnchor} /> : null}
     </article>
   );

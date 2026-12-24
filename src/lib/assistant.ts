@@ -3,6 +3,7 @@ import type {
   SlideRepository,
   SlideRole,
   SlideVersion,
+  Tag,
 } from './types.ts';
 import {
   buildTitleTokenIndex,
@@ -18,7 +19,12 @@ import {
   resolvedRole,
 } from './classify.ts';
 import { extractTopics, type Topic } from './topics.ts';
-import { normalizeTagKey } from './tags.ts';
+import {
+  collectSlideTagSuggestions,
+  normalizeTagKey,
+  type TagSuggestionGroup,
+} from './tags.ts';
+import { needsReview } from './grouping.ts';
 import { resolveCurrentVersion } from './selection.ts';
 
 /**
@@ -554,6 +560,45 @@ export function coverageHints(
   }
 
   return hints;
+}
+
+/* --------------------------------------------------------------------------
+ * Pending tag suggestion review (Assistant)
+ * ------------------------------------------------------------------------ */
+
+export interface SlideReviewSuggestions {
+  slide: Slide;
+  title: string;
+  needsReview: boolean;
+  suggestions: TagSuggestionGroup[];
+}
+
+/**
+ * Slides carrying at least one pending tag suggestion, with Needs review
+ * slides first in pool order, so Assistant can review them library-wide.
+ * Each slide keeps its own suggestion groups so one-click accept/dismiss acts
+ * on exactly the row the user sees.
+ */
+export function reviewSuggestionSlides(
+  tags: readonly Tag[],
+  slides: readonly Slide[],
+): SlideReviewSuggestions[] {
+  const entries: SlideReviewSuggestions[] = [];
+  for (const slide of slides) {
+    const suggestions = collectSlideTagSuggestions(tags, [slide]);
+    if (suggestions.length === 0) continue;
+    entries.push({
+      slide,
+      title: slideTitle(slide),
+      needsReview: needsReview(slide),
+      suggestions,
+    });
+  }
+  return entries.toSorted(
+    (a, b) =>
+      Number(b.needsReview) - Number(a.needsReview) ||
+      poolOrder(a.slide, b.slide),
+  );
 }
 
 /* --------------------------------------------------------------------------

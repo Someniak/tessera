@@ -13,6 +13,7 @@ import {
   coverageHints as selectionCoverageHints,
   moveShortlistId,
   moveShortlistItem,
+  reviewSuggestionSlides,
   selectionWarnings,
 } from './lib/assistant.ts';
 import type { SlideRepository } from './lib/types.ts';
@@ -29,6 +30,7 @@ import {
   CheckIcon,
   CloseIcon,
   ExportIcon,
+  HashIcon,
   HistoryIcon,
   PlusIcon,
   PptxGlyph,
@@ -205,6 +207,13 @@ export function App() {
   const suggestedTagGroups = useMemo(
     () => collectTagSuggestions(repository),
     [repository],
+  );
+  const assistantSuggestionSlides = useMemo(
+    () =>
+      activeTool === 'assistant'
+        ? reviewSuggestionSlides(repository.tags, repository.slides)
+        : [],
+    [activeTool, repository],
   );
   const historyStatus = useMemo(() => historyStatusOf(repository), [repository]);
 
@@ -1665,6 +1674,21 @@ export function App() {
 
           <button
             type="button"
+            className="btn btn--ghost btn--sm header__topics"
+            data-tool="topics"
+            aria-label="Topics"
+            title="Explore salient topic phrases from slide text"
+            aria-pressed={activeTool === 'topics'}
+            aria-expanded={activeTool === 'topics'}
+            aria-controls="tools-panel"
+            onClick={() => selectHeaderTool('topics')}
+          >
+            <HashIcon size={16} />
+            <span className="btn__label">Topics</span>
+          </button>
+
+          <button
+            type="button"
             className="btn btn--ghost btn--sm header__assistant"
             data-tool="assistant"
             aria-label={
@@ -1754,6 +1778,7 @@ export function App() {
             onCreateAndAddTag={handleCreateAndAddTag}
             onAcceptSuggestions={handleAcceptSuggestions}
             onDismissSuggestions={handleDismissSuggestions}
+            suggestionSlides={assistantSuggestionSlides}
             onSetClassification={handleSetClassification}
             onDeleteSlide={handleDeleteSlide}
             onDeleteVersion={handleDeleteVersion}

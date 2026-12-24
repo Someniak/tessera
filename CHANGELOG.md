@@ -12,6 +12,15 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Add the **Topics explorer**: a header Tools panel that ranks salient phrases
+  from current slide titles/body text immediately after import with no tags;
+  ranked chips show slide counts, hover/focus previews of matching slides,
+  pressed/active state and screen-reader labels. Clicking toggles topic filters
+  that intersect with AND semantics, appear as individually clearable active
+  chips with clear-all, compose with search/tag/type/scope/deck/section/hide-
+  boilerplate filters and Reset, and offer **Select all visible** for the
+  current result. Extraction/ranking stays offline, deterministic and
+  boilerplate-suppressed, while topic-to-tag suggestions remain internal.
 - Auto-create normalized, deduplicated library tags from meaningful PowerPoint
   section names on import and apply each section's tag to every slide in that
   section with `section` provenance and score 1; ignored/placeholder names
@@ -23,14 +32,17 @@ top when cutting a release — do not edit a released section.
   the existing signals. Settings adds a section auto-tagging toggle (default
   on; when off section names stay suggestions) and an editable ignored-names
   list, persisted locally and round-tripped through workspace bundles.
-- Add a **Needs review** review inbox and inline suggestion chips: slides with
-  no applied tag (including slides carrying only low-confidence suggestions)
-  lead under **Needs review** and in the tag filter instead of "Untagged", while
-  tagged slides still list once under their primary tag. Slide cards show their
-  pending suggestions directly as one-click Accept/Create and Dismiss chips with
-  a visible signal reason, keyboard accessible and no longer hidden behind the
-  tag popover; accepting still creates a proposed tag when needed and both
-  actions record snapshots and keep dismissals across re-imports.
+- Add a **Needs review** review inbox and a **Review suggestions** section in
+  Assistant: slides with no applied tag (including slides carrying only
+  low-confidence suggestions) lead under **Needs review** and in the tag filter
+  instead of "Untagged", while tagged slides still list once under their primary
+  tag. Pending tag suggestions live in Assistant (library-wide, Needs review
+  slides first) with slide thumbnails/titles, visible signal reasons and
+  one-click Accept/Create and Dismiss actions, keyboard accessible; cards stay
+  clean with no inline suggestion chips. Accepting still creates a proposed tag
+  when needed, both actions update Assistant and slide groups immediately, and
+  snapshots/dismissals persist across re-imports. The tag popover and Tags
+  drawer suggestion inbox continue to work as before.
 - Start new libraries with an **empty tag vocabulary** instead of four
   hardcoded default tags; vocabulary grows from user actions, accepted
   suggestions and section evolution. Existing libraries keep their stored tags
@@ -111,7 +123,7 @@ top when cutting a release — do not edit a released section.
 - Add lazy full-text **search** with a cached BM25 index, stopword-only/blank
   query fast paths, ranked snippets, deferred query input, per-object tokenized
   text caching and highlights.
-- Add topic extraction as an internal suggestion source: title-weighted
+- Add topic extraction and internal tag-suggestion source: title-weighted
   TF-IDF salient phrases cached per version, boilerplate/repeated-template
   suppression, deterministic idempotent suggestions capped per slide, and
   preservation alongside section/divider/vocabulary/similarity suggestions.
