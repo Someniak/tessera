@@ -95,9 +95,17 @@ describe('workspace bundle', () => {
     const { deck, collection } = seed();
     const library = collection.libraries[0]!;
     const deleted = deleteSlidesFromLibrary(library, [library.slides[0]!.id], new Date(NOW));
+    const labeled = {
+      ...deleted.repository,
+      activity: (deleted.repository.activity ?? []).map((entry) => ({
+        ...entry,
+        originDeviceId: 'd1234567890abcdef',
+        originDeviceLabel: 'Blue Fox 42',
+      })),
+    };
     const withTrash = {
       ...collection,
-      libraries: [deleted.repository],
+      libraries: [labeled],
     };
     const zip = await buildWorkspaceZip(withTrash);
     const contents = await readWorkspaceBundle(zip);
@@ -105,6 +113,9 @@ describe('workspace bundle', () => {
     expect(contents.decks[0]?.id).toBe(deck.id);
     expect(contents.collection.libraries[0]?.trash).toHaveLength(1);
     expect(contents.collection.libraries[0]?.activity?.[0]?.kind).toBe('delete-slide');
+    expect(contents.collection.libraries[0]?.activity?.[0]?.originDeviceLabel).toBe(
+      'Blue Fox 42',
+    );
 
     const merged = mergeWorkspace(collection, contents);
     const imported = merged.collection.libraries[1]!;
@@ -115,6 +126,8 @@ describe('workspace bundle', () => {
     expect(trashSlide?.versions[0]?.source?.deckId).not.toBe(deck.id);
     expect(getDeck(trashSlide!.versions[0]!.source!.deckId)).toBeDefined();
     expect(imported.activity?.[0]?.slideId).toBe(trashSlide?.id);
+    expect(imported.activity?.[0]?.originDeviceId).toBe('d1234567890abcdef');
+    expect(imported.activity?.[0]?.originDeviceLabel).toBe('Blue Fox 42');
 
     const restored = restoreTrashEntryInLibrary(
       imported,

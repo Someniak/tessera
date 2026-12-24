@@ -17,6 +17,7 @@ export function numericSuffix(id: string, prefix: string): number {
 }
 
 let idNamespace: string | undefined;
+let syncDeviceLabel: string | undefined;
 
 /**
  * Optional per-profile namespace for generated ids. The browser app sets this
@@ -31,6 +32,19 @@ export function setIdNamespace(namespace: string | undefined): void {
 
 export function currentIdNamespace(): string | undefined {
   return idNamespace;
+}
+
+/**
+ * Friendly label paired with the local id namespace for shared Changelog
+ * entries. Display only; never used for identity matching.
+ */
+export function setSyncDeviceLabel(label: string | undefined): void {
+  const trimmed = label?.trim();
+  syncDeviceLabel = trimmed ? trimmed : undefined;
+}
+
+export function currentSyncDeviceLabel(): string | undefined {
+  return syncDeviceLabel;
 }
 
 export function generatedId(prefix: string, counter: number): string {

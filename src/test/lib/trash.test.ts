@@ -247,6 +247,40 @@ describe('empty trash, merge trash and normalization', () => {
   });
 });
 
+describe('changelog origin labels', () => {
+  it('normalizes friendly origin labels on persisted activity', () => {
+    const repo = sampleRepository();
+    const normalized = normalizeLibraryCollection({
+      libraries: [
+        {
+          ...repo,
+          activity: [
+            {
+              id: 'labeled',
+              at: NOW.toISOString(),
+              kind: 'tag',
+              message: 'Tag added: Risk',
+              originDeviceId: 'd1234567890abcdef',
+              originDeviceLabel: '  Blue Fox 42  ',
+            },
+            {
+              id: 'blank-label',
+              at: NOW.toISOString(),
+              kind: 'tag',
+              message: 'Tag added: Risk',
+              originDeviceId: 'd1234567890abcdef',
+              originDeviceLabel: '   ',
+            },
+          ],
+        },
+      ],
+      activeId: repo.id,
+    } as unknown as LibraryCollection).libraries[0]!;
+    expect(normalized.activity?.[0]?.originDeviceLabel).toBe('Blue Fox 42');
+    expect(normalized.activity?.[1]?.originDeviceLabel).toBeUndefined();
+  });
+});
+
 describe('changelog revert and forward', () => {
   it('reverts and forwards a slide deletion while keeping the changelog', () => {
     const repo = sampleRepository();
