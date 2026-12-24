@@ -210,6 +210,9 @@ function normaliseActivitySyncValue(raw: unknown): ActivitySyncValue | undefined
     at: value.at,
     kind: value.kind as ActivitySyncValue['kind'],
     message: value.message,
+    ...(typeof value.originDeviceId === 'string' && value.originDeviceId.trim() !== ''
+      ? { originDeviceId: value.originDeviceId }
+      : {}),
     ...(typeof value.slideId === 'string' ? { slideId: value.slideId } : {}),
     ...(typeof value.versionNumber === 'number' && Number.isFinite(value.versionNumber)
       ? { versionNumber: value.versionNumber }

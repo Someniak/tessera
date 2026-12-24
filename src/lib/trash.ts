@@ -40,6 +40,11 @@ function nextId(prefix: string, now: Date, used: Set<string>): string {
   return candidate;
 }
 
+function activityOrigin(): { originDeviceId?: string } {
+  const namespace = currentIdNamespace();
+  return namespace ? { originDeviceId: namespace } : {};
+}
+
 export function trashOf(repository: SlideRepository): TrashEntry[] {
   return repository.trash ?? [];
 }
@@ -318,6 +323,7 @@ export function recordLibraryAction(
   const entry: ActivityEntry = {
     id: nextId('activity', now, usedActivity),
     at: now.toISOString(),
+    ...activityOrigin(),
     kind,
     message,
   };
@@ -616,6 +622,7 @@ export function deleteSlidesFromLibrary(
     activities.push({
       id: nextId('activity', now, usedActivity),
       at: now.toISOString(),
+      ...activityOrigin(),
       kind: 'delete-slide',
       message: `Deleted slide “${entry.title}” (#${slide.number})`,
       slideId: slide.id,
@@ -734,6 +741,7 @@ export function deleteVersionFromLibrary(
   const activity: ActivityEntry = {
     id: nextId('activity', now, usedActivity),
     at: now.toISOString(),
+    ...activityOrigin(),
     kind: 'delete-version',
     message: `Deleted v${source.version} of “${title}”`,
     slideId: slide.id,
@@ -812,6 +820,7 @@ export function restoreTrashEntryInLibrary(
     const activity: ActivityEntry = {
       id: nextId('activity', now, usedActivity),
       at,
+      ...activityOrigin(),
       kind: 'restore-slide',
       message: `Restored slide “${entry.title}”`,
       slideId: restoredSlide.id,
@@ -864,6 +873,7 @@ export function restoreTrashEntryInLibrary(
     const activity: ActivityEntry = {
       id: nextId('activity', now, usedActivity),
       at,
+      ...activityOrigin(),
       kind: 'restore-version',
       message:
         targetNumber === entry.versionNumber
@@ -926,6 +936,7 @@ export function restoreTrashEntryInLibrary(
   const activity: ActivityEntry = {
     id: nextId('activity', now, usedActivity),
     at,
+    ...activityOrigin(),
     kind: 'restore-version',
     message: `Restored v${entry.versionNumber} of “${entry.sourceSlideTitle}” as a new slide`,
     slideId: newSlideId,
@@ -968,6 +979,7 @@ export function emptyTrashInLibrary(
   const activity: ActivityEntry = {
     id: nextId('activity', now, usedActivity),
     at,
+    ...activityOrigin(),
     kind: 'empty-trash',
     message: `Emptied trash (${trash.length} item${trash.length === 1 ? '' : 's'} permanently deleted)`,
   };
@@ -1031,6 +1043,7 @@ export function trashMergedSlides(
     activities.push({
       id: nextId('activity', now, usedActivity),
       at: now.toISOString(),
+      ...activityOrigin(),
       kind: 'merge-slide',
       message: `Merged slide “${title}” into “${targetTitle}”`,
       slideId: item.slide.id,

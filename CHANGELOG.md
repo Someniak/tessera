@@ -235,9 +235,10 @@ top when cutting a release — do not edit a released section.
   appends), split/return `splitFrom`/`movedOffTo` markers, classifier and
   auto-tag settings, per-library Trash payloads, the Revert/Forward cursor and
   Changelog activity entries. Actions performed in one window appear with their
-  real message/kind in other windows' Changelogs and remain
-  revertible/forwardable; local Undo removes the synced entry and restores
-  content, Trash and cursor state consistently.
+  real message/kind in other windows' Changelogs marked with an **Upstream**
+  badge (tracked by origin device id), and remain revertible/forwardable; local
+  Undo removes the synced entry and restores content, Trash and cursor state
+  consistently.
 - Show the lightbox delete action for single-version slides so deleting the
   only version still moves the slide to Trash.
 - Keep small libraries fully mounted by limiting row virtualization to large

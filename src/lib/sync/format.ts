@@ -819,6 +819,12 @@ function isActivitySyncValue(value: unknown): boolean {
   if (!isNonEmptyString(value.at)) return false;
   if (!isNonEmptyString(value.kind)) return false;
   if (!isNonEmptyString(value.message)) return false;
+  if (
+    value.originDeviceId !== undefined &&
+    (typeof value.originDeviceId !== 'string' || value.originDeviceId.trim() === '')
+  ) {
+    return false;
+  }
   if (value.slideId !== undefined && typeof value.slideId !== 'string') return false;
   if (
     value.versionNumber !== undefined &&

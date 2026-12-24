@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ActivityEntry, TrashEntry } from '../lib/types.ts';
 import { resolveCurrentVersion } from '../lib/selection.ts';
 import { formatUpdatedAt } from '../lib/format.ts';
+import { currentIdNamespace } from '../lib/ids.ts';
 import { slideForTrashEntry, type HistoryStatus } from '../lib/trash.ts';
 import { SlideThumb } from './SlideThumb.tsx';
 import {
@@ -67,6 +68,7 @@ export function HistoryPanel({
   const recentActivity = activity
     .map((entry, index) => ({ entry, index }))
     .reverse();
+  const localDeviceId = currentIdNamespace();
 
   return (
     <div className="history-panel">
@@ -257,11 +259,22 @@ export function HistoryPanel({
             <ol className="history-activity">
               {recentActivity.map(({ entry, index }) => {
                 const applied = index < historyStatus.cursor;
+                const upstream =
+                  entry.originDeviceId !== undefined &&
+                  localDeviceId !== undefined &&
+                  entry.originDeviceId !== localDeviceId;
                 return (
                   <li
                     className={`history-activity__item${applied ? '' : ' is-undone'}`}
                     data-activity-kind={entry.kind}
                     data-history-state={applied ? 'applied' : 'undone'}
+                    data-activity-origin={
+                      upstream
+                        ? 'upstream'
+                        : entry.originDeviceId !== undefined
+                          ? 'local'
+                          : undefined
+                    }
                     key={entry.id}
                   >
                     <span className="history-activity__dot" aria-hidden />
@@ -271,6 +284,14 @@ export function HistoryPanel({
                         {formatUpdatedAt(entry.at)}
                       </span>
                     </span>
+                    {upstream ? (
+                      <span
+                        className="history-activity__badge history-activity__badge--upstream"
+                        title={`Created in another window or device (${entry.originDeviceId})`}
+                      >
+                        Upstream
+                      </span>
+                    ) : null}
                     {!applied ? (
                       <span className="history-activity__badge">Undone</span>
                     ) : null}

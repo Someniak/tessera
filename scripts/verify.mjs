@@ -3252,13 +3252,16 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   await pageA.locator('.header__history').click();
   await pageA.waitForSelector('#history-title');
   await pageA.getByRole('tab', { name: /Changelog/ }).click();
-  const syncChangelog = await pageA
+  const upstreamEntry = pageA
     .locator('.history-activity__item[data-activity-kind="tag"]')
-    .allInnerTexts();
+    .filter({ hasText: /Tag created: SyncLive/ });
   check(
-    'actions from another window appear in the shared changelog',
-    syncChangelog.some((text) => /Tag created: SyncLive/.test(text)),
-    syncChangelog.join(' | '),
+    'actions from another window appear in the shared changelog marked upstream',
+    (await upstreamEntry.count()) === 1 &&
+      (await upstreamEntry.getAttribute('data-activity-origin')) === 'upstream' &&
+      (await upstreamEntry.locator('.history-activity__badge--upstream').innerText()) ===
+        'Upstream',
+    `${await upstreamEntry.count()} entries`,
   );
   await pageA.locator('.dialog__close').click();
   await pageA.waitForSelector('.drawer', { state: 'detached' });

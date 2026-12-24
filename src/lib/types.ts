@@ -283,6 +283,8 @@ export interface ActivityEntry {
   at: string;
   kind: ActivityKind;
   message: string;
+  /** Per-profile device id that created this entry; absent for legacy entries. */
+  originDeviceId?: string | undefined;
   slideId?: string | undefined;
   versionNumber?: number | undefined;
   trashEntryId?: string | undefined;
