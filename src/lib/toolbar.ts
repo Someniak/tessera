@@ -1,4 +1,4 @@
-export type ToolId = 'assistant' | 'shortlist';
+export type ToolId = 'topics' | 'assistant' | 'shortlist';
 
 /** Toolbar tools behave like toggles: the active tool closes on a second click. */
 export function toggleTool(current: ToolId | null, next: ToolId): ToolId | null {

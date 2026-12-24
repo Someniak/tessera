@@ -35,22 +35,24 @@ export const ALL_TITLES = LIBRARY_GROUPS.flatMap((group) => group.titles);
 
 /**
  * Shared salient phrases on content slides so the seeded browser fixture feeds
- * deterministic topic tag suggestions (each phrase appears on two content
- * slides, below the auto-promotion threshold).
+ * deterministic topic tag suggestions and the topic explorer (each phrase
+ * appears on two content slides, below the auto-promotion threshold).
+ * "Launch Readiness" overlaps Context and Current state so combining it with
+ * "Rollout Milestones" narrows the result to one slide via AND semantics.
  */
-const TOPIC_LINE_BY_TITLE = {
-  Context: 'Rollout Milestones',
-  Roadmap: 'Rollout Milestones',
-  'Current state': 'Retention Metrics',
-  'Key findings': 'Retention Metrics',
-  Risks: 'Delivery Risks',
-  Opportunities: 'Delivery Risks',
+const TOPIC_LINES_BY_TITLE = {
+  Context: ['Rollout Milestones', 'Launch Readiness'],
+  Roadmap: ['Rollout Milestones'],
+  'Current state': ['Retention Metrics', 'Launch Readiness'],
+  'Key findings': ['Retention Metrics'],
+  Risks: ['Delivery Risks'],
+  Opportunities: ['Delivery Risks'],
 };
 
 export function bodyLinesFor(title, revised = false) {
   const lines = [`${title} overview`];
-  const topicLine = TOPIC_LINE_BY_TITLE[title];
-  if (topicLine) lines.push(topicLine);
+  const topicLines = TOPIC_LINES_BY_TITLE[title];
+  if (topicLines) lines.push(...topicLines);
   if (revised) lines.push(`${title} follow-up`);
   return lines;
 }

@@ -44,9 +44,9 @@ duplicating the slide.
 ### Workspace layout
 
 The dark header stays for library switching, search, file actions, and the
-**Workspace**, **History**, **Import**, **Assistant**, **Settings** and **Export**
-buttons (Assistant and Export carry count/warning badges; History shows the
-trash count). Below it, a sticky library bar groups
+**Workspace**, **History**, **Import**, **Topics**, **Assistant**, **Settings**
+and **Export** buttons (Assistant and Export carry count/warning badges;
+History shows the trash count). Below it, a sticky library bar groups
 controls into three calm clusters: **scope** (All slides / Selected + Clear +
 bulk tag when a selection exists), **filters** (Tag, Type and a **Tags** manager
 button, plus a **Filters** popover with a **Source** group for Deck/Section and
@@ -131,7 +131,8 @@ SharePoint sync runs outside the app, so the offline guarantee is unchanged.
 
 **Browse & select** — the pool grouped by tag (or flattened with
 Grouped/Ungrouped), tag select all/clear, All/Selected scope, tag and type
-filters, a **Filters** popover for Deck/Section/Hide boilerplate with an active
+filters, the header **Topics** explorer with intersecting topic filter chips,
+a **Filters** popover for Deck/Section/Hide boilerplate with an active
 count badge and Reset, search, and grid or list layout. Cards keep the
 thumbnail, title, version/time, a single muted source-context + classification
 meta line, and removable tag chips; hovering a thumbnail shows a larger floating
@@ -206,22 +207,33 @@ unreferenced versions/decks. Size policy is a bounded LRU of 300 entries or
 48 MB (48 hot records and 96 warm object URLs in memory), with all storage
 errors/quota failures falling back to memory-only operation.
 
-**Topic suggestions** — topic extraction is an internal suggestion source, not
-a separate panel, filter or tag-creating feature: there is no Topics tool, topic
-chip bar or topic filter, and topic phrases never create or auto-apply tags.
-The extractor reads current-version slide titles and body text, builds salient
-multi-word phrases with TF-IDF-style scoring (title-weighted), and suppresses
-boilerplate-role slides, repeated template/footer lines (≥60% of slides),
+**Topics explorer** — the header **Topics** tool opens a ranked, clickable
+index of salient phrases computed offline from the library's current slide
+titles and body text, so topics appear immediately after import without any
+tags. The extractor builds unigram/bigram/trigram candidates with TF-IDF-style
+scoring (title-weighted, with a small phrase-length boost), groups surface
+variants by normalized stemmed keys, and suppresses boilerplate-role slides,
+repeated template/footer lines (≥60% of slides), stopwords/pure numbers,
 near-zero-IDF terms and one-off phrases (tiny corpora allow single-slide
-phrases). Single generic words are deliberately excluded to keep suggestions
-readable. Qualifying phrases (at least two words, ≥2 slides or a one-slide
-phrase in a tiny corpus) become low-confidence suggestions capped below the
-auto-apply threshold, with at most 3 topic suggestions per slide. Existing tags
-use their stable id; new labels carry their display phrase and deterministic id.
-Manual tags and dismissals always win, re-runs are idempotent, and suggestions
-from section, divider, vocabulary and similarity signals are preserved when
-topic suggestions merge in. Topic extraction caches per-version tokenized fields
-(line keys, segments) across repeated passes, and the import auto-tag pass stays
+phrases). Single terms whose slide set is identical to a qualifying phrase are
+folded into that phrase. Each topic chip shows its slide count, has a
+hover/focus preview of matching slide titles, and is keyboard accessible with
+pressed state and screen-reader labels. Clicking a chip filters the visible
+library to slides whose current version matches that topic; multiple active
+chips intersect (AND). Active chips appear in a bar above the grid, with
+individual remove/clear-all controls, and compose with search, tag, type,
+scope, deck, section and hide-boilerplate filters (Filters **Reset** clears
+topics too). The panel also offers **Select all visible** (and clear visible
+selection) for the current filtered result. Topic extraction caches
+per-version tokenized fields (line keys, segments) across repeated passes.
+Topic phrases remain an internal tag-suggestion source as well and never create
+or auto-apply tags: qualifying phrases (at least two words, ≥2 slides or a
+one-slide phrase in a tiny corpus) become low-confidence suggestions capped
+below the auto-apply threshold, with at most 3 topic suggestions per slide.
+Existing tags use their stable id; new labels carry their display phrase and
+deterministic id. Manual tags and dismissals always win, re-runs are idempotent,
+and suggestions from section, divider, vocabulary and similarity signals are
+preserved when topic suggestions merge in. The import auto-tag pass stays
 synchronous so `applyImportBatch` can return the exact previous collection for
 atomic Undo and one deterministic snapshot; to keep that path fast it reuses
 per-version weighted text counts, prepared vocabulary-name tokens and a
@@ -441,7 +453,7 @@ src/
   App.tsx                    shell: library collection, header, wiring
   components/                SlidePicker, SlideCard, TagPicker, TagManager,
                              FiltersControl, ToolsDrawer, ImportMenu, SelectionOrderPanel,
-                             DuplicatesPanel, SelectionAssistant,
+                             DuplicatesPanel, SelectionAssistant, TopicsPanel,
                              SlideDetailsEditor, SlideThumb, RenderedSlide,
                              HistoryPanel, SettingsPanel, SidePanelHeader,
                              ExportPanel, WorkspacePanel, StorageBanner, SaveStatus,
@@ -468,6 +480,7 @@ src/
     row-heights.ts           bounded LRU persistence + signatures for measured row heights
     toolbar.ts               pure tool-toggle and filter-badge state helpers
     topics.ts                offline deterministic salient-phrase extraction
+    topicFilter.ts           pure active-topic toggle/intersection filter helpers
     topicTags.ts             topic-to-tag policy: promotion, suggestions and Needs review action
     duplicates.ts            near-duplicate similarity, clustering, keep-separate
                              pairs and manual merge helpers
