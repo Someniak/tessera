@@ -31,6 +31,13 @@ import {
 const NOW = '2026-01-01T00:00:00.000Z';
 const NOW_DATE = new Date(NOW);
 
+const TEST_TAGS: readonly Tag[] = [
+  { id: 'planning', title: 'Planning' },
+  { id: 'metrics', title: 'Metrics' },
+  { id: 'risk', title: 'Risk' },
+  { id: 'delivery', title: 'Delivery' },
+];
+
 function slide(
   id: string,
   number: number,
@@ -50,7 +57,7 @@ function slide(
 
 function repoWith(
   slides: Slide[],
-  tags: Tag[] = buildRepository(NOW_DATE).tags,
+  tags: readonly Tag[] = TEST_TAGS,
 ): SlideRepository {
   return {
     ...buildRepository(NOW_DATE),
@@ -142,7 +149,7 @@ describe('topic-to-tag policy', () => {
 
   it('maps topic phrases to existing tags as suggestions without applying them', () => {
     const tags: Tag[] = [
-      ...buildRepository(NOW_DATE).tags,
+      ...TEST_TAGS,
       { id: 'runbook-check', title: 'Operations', aliases: ['Runbook Check'] },
     ];
     const repo = repoWith(

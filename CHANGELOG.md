@@ -12,6 +12,18 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Add a **Needs review** review inbox and inline suggestion chips: slides with
+  no applied tag (including slides carrying only low-confidence suggestions)
+  lead under **Needs review** and in the tag filter instead of "Untagged", while
+  tagged slides still list once under their primary tag. Slide cards show their
+  pending suggestions directly as one-click Accept/Create and Dismiss chips with
+  a visible signal reason, keyboard accessible and no longer hidden behind the
+  tag popover; accepting still creates a proposed tag when needed and both
+  actions record snapshots and keep dismissals across re-imports.
+- Start new libraries with an **empty tag vocabulary** instead of four
+  hardcoded default tags; vocabulary grows from user actions, accepted
+  suggestions and section evolution. Existing libraries keep their stored tags
+  and workspace/schema compatibility is unchanged.
 - Add durable per-library **Trash** and **Changelog**: deleting a slide (or its
   only version) moves the full slide into Trash with an immediate Undo toast;
   deleting one version moves the current pointer to the nearest active version;
@@ -60,8 +72,8 @@ top when cutting a release — do not edit a released section.
   shared tag popover on cards, group headers and bulk selection supports search,
   partial states, quick create-and-add and up to four suggestions; cards show
   removable chips (manual vs dashed auto provenance with signal tooltip), bulk
-  and group actions work across selection/groups including Untagged, and
-  Suggest tags for untagged slides runs vocabulary/similarity/topic signals
+  and group actions work across selection/groups including Needs review, and
+  Suggest tags for slides needing review runs vocabulary/similarity/topic signals
   with Undo. All tag vocabulary and provenance persists.
 - Add deterministic offline **slide classification and source context**:
   version roles (title/agenda/divider/content/closing/legal/team) and content

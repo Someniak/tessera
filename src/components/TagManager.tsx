@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Slide, Tag } from '../lib/types.ts';
+import { needsReview } from '../lib/grouping.ts';
 import {
   tagAliasesOf,
   tagSignalLabel,
@@ -165,8 +166,8 @@ function TagRow({ tag, slideCount, onRename, onSetAliases, onDelete }: TagRowPro
  * the tag id stable so slide links and suggestions stay attached. Deleting a
  * tag that is in use asks for confirmation before purging every reference.
  * Pending suggestions are aggregated here so a proposed tag can be accepted
- * or dismissed across every matching slide at once, and untagged slides can be
- * auto-tagged on demand.
+ * or dismissed across every matching slide at once, and slides in Needs review
+ * can be auto-tagged on demand.
  */
 export function TagManager({
   tags,
@@ -182,7 +183,7 @@ export function TagManager({
 }: TagManagerProps) {
   const [newTitle, setNewTitle] = useState('');
   const [tab, setTab] = useState<'tags' | 'suggestions'>('tags');
-  const untaggedCount = slides.filter((slide) => slide.tagIds.length === 0).length;
+  const untaggedCount = slides.filter(needsReview).length;
 
   const slideCountFor = (tagId: string) =>
     slides.filter((slide) => slide.tagIds.includes(tagId)).length;
@@ -297,15 +298,15 @@ export function TagManager({
               title={
                 untaggedCount === 0
                   ? 'Every slide already has a tag'
-                  : `Find suggested tags for ${untaggedCount} untagged slide${
-                      untaggedCount === 1 ? '' : 's'
+                  : `Find suggested tags for ${untaggedCount} slide${
+                      untaggedCount === 1 ? ' needing review' : 's needing review'
                     }`
               }
             >
-              Suggest tags for untagged slides
+              Suggest tags for slides needing review
             </button>
             <span className="tag-manager__auto-count">
-              {untaggedCount} untagged
+              {untaggedCount} in Needs review
             </span>
           </div>
           {suggestions.length === 0 ? (
