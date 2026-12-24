@@ -3,6 +3,7 @@ import type {
   Slide,
   SlidePreview,
   SlideRepository,
+  SlideSource,
   SlideVersion,
   Tag,
 } from './types.ts';
@@ -102,6 +103,8 @@ export interface ImportReviewSlide {
   preview?: SlidePreview | undefined;
   /** Current/compared version preview for a matched existing slide. */
   existingPreview?: SlidePreview | undefined;
+  /** Original deck pointer for the existing version, when its bytes exist. */
+  existingSource?: SlideSource | undefined;
   existingTitle?: string | undefined;
   existingVersionNumber?: number | undefined;
   /** Version number the incoming slide would append when changed. */
@@ -246,6 +249,7 @@ interface ImportPlanItem {
   slideId: string;
   preview?: SlidePreview | undefined;
   existingPreview?: SlidePreview | undefined;
+  existingSource?: SlideSource | undefined;
   existingTitle?: string | undefined;
   existingVersionNumber?: number | undefined;
   nextVersionNumber?: number | undefined;
@@ -327,6 +331,7 @@ function applyRequest(
         slideId: match.id,
         ...(imported.preview ? { preview: imported.preview } : {}),
         ...(referenceVersion?.preview ? { existingPreview: referenceVersion.preview } : {}),
+        ...(referenceVersion?.source ? { existingSource: referenceVersion.source } : {}),
         ...(referenceVersion?.title !== undefined
           ? { existingTitle: referenceVersion.title }
           : {}),
@@ -579,6 +584,7 @@ export function previewImportBatch(
         status: item.status,
         ...(item.preview ? { preview: item.preview } : {}),
         ...(item.existingPreview ? { existingPreview: item.existingPreview } : {}),
+        ...(item.existingSource ? { existingSource: item.existingSource } : {}),
         ...(item.existingTitle !== undefined ? { existingTitle: item.existingTitle } : {}),
         ...(item.existingVersionNumber !== undefined
           ? { existingVersionNumber: item.existingVersionNumber }

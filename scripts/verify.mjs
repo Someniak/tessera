@@ -714,6 +714,33 @@ const chooser = await chooserPromise;
 check('Import opens a multi-file picker directly', await chooser.isMultiple(), 'multiple not set');
 await chooser.setFiles(allRevisedPath);
 await page.waitForSelector('.import-review', { timeout: 15_000 });
+await page.waitForFunction(
+  () => {
+    const first = document.querySelector('.import-review__slide--changed');
+    if (!first) return false;
+    return (
+      [...first.querySelectorAll('.rendered-slide__stage')].filter(
+        (stage) => stage.childElementCount > 0,
+      ).length === 2
+    );
+  },
+  undefined,
+  { timeout: 15_000 },
+);
+const renderedReviewPreviews = await page
+  .locator('.import-review__shot-frame .rendered-slide__stage')
+  .evaluateAll((stages) => stages.filter((stage) => stage.childElementCount > 0).length);
+const firstReviewSlide = page.locator('.import-review__slide--changed').first();
+const firstReviewRendered = await firstReviewSlide
+  .locator('.rendered-slide__stage')
+  .evaluateAll((stages) => stages.filter((stage) => stage.childElementCount > 0).length);
+check(
+  'import review previews render the real slide package on both sides',
+  renderedReviewPreviews >= 2 &&
+    firstReviewRendered === 2 &&
+    (await firstReviewSlide.locator('.import-review__shot-fallback').count()) === 0,
+  `${renderedReviewPreviews} rendered · first slide ${firstReviewRendered}`,
+);
 check(
   'import review opens with changed slides before applying',
   (await page.locator('.import-review__stat[data-status="new"] strong').innerText()) === '0' &&

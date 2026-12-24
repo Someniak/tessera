@@ -5390,9 +5390,10 @@ select {
 
 .import-review__shot {
   display: grid;
-  flex: 0 1 170px;
+  flex: 1 1 150px;
   gap: 3px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .import-review__shot-frame {
@@ -5400,7 +5401,7 @@ select {
   display: block;
   width: 100%;
   overflow: hidden;
-  background: var(--surface-sunken);
+  background: #fff;
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   aspect-ratio: 16 / 9;

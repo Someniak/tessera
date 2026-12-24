@@ -15,9 +15,26 @@ import { getDeck } from './decks.ts';
 
 /** Parsed decks retained in memory; least-recently-used entries are evicted. */
 export const MAX_CACHED_PRESENTATIONS = 6;
+/** Parsed review-only packages retained in memory, separate from saved decks. */
+export const MAX_CACHED_PREVIEW_PRESENTATIONS = 4;
 
 const presentations = new Map<string, Promise<PresentationData | null>>();
 const loadedPresentations = new Map<string, PresentationData>();
+const previewPresentations = new Map<string, Promise<PresentationData | null>>();
+const loadedPreviewPresentations = new Map<string, PresentationData>();
+
+async function parsePresentationBytes(
+  bytes: ArrayBuffer,
+): Promise<PresentationData | null> {
+  try {
+    // Lazy media keeps image bytes indexed instead of decoded up front;
+    // lazy slides defers shape/table/chart parsing until a slide renders.
+    const files = await parseZipLazyMedia(bytes);
+    return buildPresentation(files, { lazySlides: true });
+  } catch {
+    return null;
+  }
+}
 
 function evictOldestPresentations(): void {
   while (loadedPresentations.size > MAX_CACHED_PRESENTATIONS) {
@@ -54,16 +71,9 @@ export function loadPresentation(deckId: string): Promise<PresentationData | nul
   const pending = (async () => {
     const deck = getDeck(deckId);
     if (!deck) return null;
-    try {
-      // Lazy media keeps image bytes indexed instead of decoded up front;
-      // lazy slides defers shape/table/chart parsing until a slide renders.
-      const files = await parseZipLazyMedia(deck.bytes);
-      const presentation = buildPresentation(files, { lazySlides: true });
-      cacheLoadedPresentation(deckId, presentation);
-      return presentation;
-    } catch {
-      return null;
-    }
+    const presentation = await parsePresentationBytes(deck.bytes);
+    if (presentation) cacheLoadedPresentation(deckId, presentation);
+    return presentation;
   })();
   presentations.set(deckId, pending);
   void pending.then((result) => {
@@ -82,6 +92,66 @@ export function getCachedPresentation(deckId: string): PresentationData | null {
   return loaded;
 }
 
+function evictOldestPreviewPresentations(): void {
+  while (loadedPreviewPresentations.size > MAX_CACHED_PREVIEW_PRESENTATIONS) {
+    const oldest = loadedPreviewPresentations.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    loadedPreviewPresentations.delete(oldest);
+    previewPresentations.delete(oldest);
+  }
+}
+
+/**
+ * Parses an in-memory package for review previews without registering it as a
+ * stored deck. Keyed separately so pending bytes never appear in exports and
+ * can be cleared when the review closes.
+ */
+export function loadPreviewPresentation(
+  key: string,
+  bytes: ArrayBuffer,
+): Promise<PresentationData | null> {
+  const loaded = loadedPreviewPresentations.get(key);
+  if (loaded) {
+    loadedPreviewPresentations.delete(key);
+    loadedPreviewPresentations.set(key, loaded);
+    return Promise.resolve(loaded);
+  }
+  const existing = previewPresentations.get(key);
+  if (existing) {
+    previewPresentations.delete(key);
+    previewPresentations.set(key, existing);
+    return existing;
+  }
+  const pending = (async () => {
+    const presentation = await parsePresentationBytes(bytes);
+    if (presentation) {
+      loadedPreviewPresentations.set(key, presentation);
+      evictOldestPreviewPresentations();
+    }
+    return presentation;
+  })();
+  previewPresentations.set(key, pending);
+  void pending.then((result) => {
+    if (result === null && previewPresentations.get(key) === pending) {
+      previewPresentations.delete(key);
+    }
+  });
+  return pending;
+}
+
+export function getCachedPreviewPresentation(key: string): PresentationData | null {
+  const loaded = loadedPreviewPresentations.get(key);
+  if (!loaded) return null;
+  loadedPreviewPresentations.delete(key);
+  loadedPreviewPresentations.set(key, loaded);
+  return loaded;
+}
+
+export function clearPreviewPresentations(): void {
+  previewPresentations.clear();
+  loadedPreviewPresentations.clear();
+}
+
 /** Drop parsed presentations for deck ids no longer referenced by any slide. */
 export function prunePresentationCache(referencedDeckIds: ReadonlySet<string>): void {
   for (const deckId of [...presentations.keys()]) {
@@ -95,6 +165,7 @@ export function prunePresentationCache(referencedDeckIds: ReadonlySet<string>): 
 export function resetPresentationCache(): void {
   presentations.clear();
   loadedPresentations.clear();
+  clearPreviewPresentations();
 }
 
 export function renderThumbnail(

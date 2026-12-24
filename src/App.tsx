@@ -119,7 +119,7 @@ import {
 } from './lib/persistence.ts';
 import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
 import { referencedDeckIds } from './lib/workspace-format.ts';
-import { prunePresentationCache } from './lib/render.ts';
+import { clearPreviewPresentations, prunePresentationCache } from './lib/render.ts';
 import { setIdNamespace, setSyncDeviceLabel } from './lib/ids.ts';
 import {
   asSyncDirectoryHandle,
@@ -177,6 +177,7 @@ interface Notice {
 }
 
 interface PendingImportReview {
+  token: number;
   requests: ImportRequest[];
   failures: IngestFailure[];
   review: ImportReview;
@@ -237,6 +238,7 @@ export function App() {
   const importReviewResolveRef = useRef<((decision: ImportReviewDecision) => void) | null>(
     null,
   );
+  const importReviewIdRef = useRef(0);
   const noticeIdRef = useRef(0);
 
   const repository = activeLibrary(collection);
@@ -1531,12 +1533,15 @@ export function App() {
       setHistoryOpen(false);
       setActiveTool(null);
       setSkipUnchanged(true);
+      importReviewIdRef.current += 1;
+      const token = importReviewIdRef.current;
       const decision = await new Promise<ImportReviewDecision>((resolve) => {
         importReviewResolveRef.current = resolve;
-        setPendingImport({ requests, failures, review });
+        setPendingImport({ token, requests, failures, review });
       });
       importReviewResolveRef.current = null;
       setPendingImport(null);
+      clearPreviewPresentations();
       if (!decision.apply) return;
       if (
         decision.skipUnchanged &&
@@ -2290,6 +2295,8 @@ export function App() {
             {pendingImport ? (
               <ImportReviewPanel
                 review={pendingImport.review}
+                requests={pendingImport.requests}
+                reviewKey={String(pendingImport.token)}
                 failures={pendingImport.failures}
                 skipUnchanged={skipUnchanged}
                 onSkipUnchangedChange={setSkipUnchanged}

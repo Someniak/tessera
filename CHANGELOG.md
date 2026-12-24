@@ -21,6 +21,14 @@ top when cutting a release — do not edit a released section.
   shared import matching/equivalence pipeline without mutating the library or
   consuming slide IDs, and cancellation leaves no deck bytes or changelog entry.
 
+### Fixes
+
+- Render **Import review** previews from the real slide package (stored deck
+  bytes for existing versions, pending import bytes for incoming slides) instead
+  of the simplified geometry fallback, so themes, backgrounds, images, charts
+  and tables match the library thumbnails. Pending preview presentations live
+  in a separate in-memory cache and are discarded when the review closes.
+
 ## v0.2.0 — 2026-12-24
 
 ### Features

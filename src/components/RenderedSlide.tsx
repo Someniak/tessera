@@ -2,7 +2,9 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import type { PresentationData, SlideHandle } from '@aiden0z/pptx-renderer';
 import {
   getCachedPresentation,
+  getCachedPreviewPresentation,
   loadPresentation,
+  loadPreviewPresentation,
   renderThumbnail,
   scheduleRenderTask,
   setRenderTaskPriority,
@@ -24,6 +26,11 @@ import {
 
 interface RenderedSlideProps {
   source: SlideSource;
+  /**
+   * Pending package bytes for review previews. Kept in a separate in-memory
+   * cache instead of the stored-deck store, so cancelling leaves no deck.
+   */
+  bytes?: ArrayBuffer | undefined;
   /** Stable cache key for the current slide version and raster profile. */
   cacheKey: string;
   /** Output raster width from the active DPR-aware profile. */
@@ -154,6 +161,7 @@ function CachedSlideImage({ record, onLoaded, onFailed }: CachedSlideImageProps)
  */
 export const RenderedSlide = memo(function RenderedSlide({
   source,
+  bytes,
   cacheKey,
   rasterWidth,
   rasterQuality,
@@ -174,7 +182,7 @@ export const RenderedSlide = memo(function RenderedSlide({
   const [cachedLoadedFor, setCachedLoadedFor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<{
     data: PresentationData;
-    deckId: string;
+    presentationKey: string;
   } | null>(null);
   const [width, setWidth] = useState(0);
   const priorityRef = useRef<RenderPriority>(priority);
@@ -231,7 +239,8 @@ export const RenderedSlide = memo(function RenderedSlide({
   }, [cacheKey, cacheActive]);
 
   const phase = cacheState !== null && cacheState.key === cacheKey ? cacheState : null;
-  const shouldLive = active && phase?.status === 'miss';
+  // Preview-only renders skip the raster cache, so a null phase means live.
+  const shouldLive = active && (phase === null || phase.status === 'miss');
   const cachedRecord =
     cacheActive && phase?.status === 'hit' ? phase.record : null;
 
@@ -270,30 +279,35 @@ export const RenderedSlide = memo(function RenderedSlide({
       setLoaded((previous) => (previous === null ? previous : null));
       return;
     }
-    const cached = getCachedPresentation(source.deckId);
+    const cached = bytes
+      ? getCachedPreviewPresentation(source.deckId)
+      : getCachedPresentation(source.deckId);
     if (cached) {
       clearRendered();
       setLoaded((previous) =>
-        previous?.data === cached && previous.deckId === source.deckId
+        previous?.data === cached && previous.presentationKey === source.deckId
           ? previous
-          : { data: cached, deckId: source.deckId },
+          : { data: cached, presentationKey: source.deckId },
       );
       return;
     }
     let cancelled = false;
     clearRendered();
     setLoaded((previous) => (previous === null ? previous : null));
-    void loadPresentation(source.deckId).then((data) => {
+    const load = bytes
+      ? loadPreviewPresentation(source.deckId, bytes)
+      : loadPresentation(source.deckId);
+    void load.then((data) => {
       if (cancelled || !data) return;
-      setLoaded({ data, deckId: source.deckId });
+      setLoaded({ data, presentationKey: source.deckId });
     });
     return () => {
       cancelled = true;
     };
-  }, [source.deckId, shouldLive]);
+  }, [bytes, source.deckId, shouldLive]);
 
   const presentation =
-    shouldLive && loaded !== null && loaded.deckId === source.deckId
+    shouldLive && loaded !== null && loaded.presentationKey === source.deckId
       ? loaded.data
       : null;
 
@@ -382,7 +396,7 @@ export const RenderedSlide = memo(function RenderedSlide({
   // handle stays mounted while capture runs; leaving cancels queued work (or
   // suppresses storing a capture that was already past the clone step).
   useEffect(() => {
-    if (!active || !rendered || width <= 0 || !presentation) {
+    if (!cacheActive || !active || !rendered || width <= 0 || !presentation) {
       capturedKeyRef.current = null;
       return;
     }
@@ -418,6 +432,7 @@ export const RenderedSlide = memo(function RenderedSlide({
       cancelQueued();
     };
   }, [
+    cacheActive,
     active,
     rendered,
     width,
@@ -431,7 +446,7 @@ export const RenderedSlide = memo(function RenderedSlide({
 
   const cachedReady = cachedRecord !== null && cachedLoadedFor === cacheKey;
   const liveReady = active && rendered && width > 0;
-  const displayReady = cacheActive && (cachedReady || liveReady);
+  const displayReady = cacheActive ? cachedReady || liveReady : liveReady;
 
   useEffect(() => {
     if (!displayReady) return;
