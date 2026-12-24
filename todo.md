@@ -48,5 +48,9 @@ images ≈ 111 KB.
   unrecognised or no-canvas contexts. Original `.pptx` bytes stay untouched
   for lossless export and thumbnails; preview JSON, sync blobs/layers and
   persisted collections shrink accordingly.
-- [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then
-  re-measure after the changes above.
+- [x] Benchmark import and snapshot cost with a large, image-heavy deck, then
+  re-measure after the changes above. `npm run benchmark` generates a
+  10-slide 1600×900 shared-JPEG deck (618 KB `.pptx`, 620 KB image) and runs
+  three browser iterations: preview JSON 8.27 MB → 197 KB (−97.6%), in-memory
+  collection JSON 16.55 MB → 201 KB (−98.8%), snapshots 1 → 0; parse median
+  145 ms → 371 ms (in-browser canvas downscaling), import after parse ~0.5 ms.
