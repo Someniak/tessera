@@ -240,6 +240,11 @@ top when cutting a release — do not edit a released section.
   `[]` across load, workspace and sync normalization, dead snapshot copying is
   removed, and `snapshot`/`recordSnapshot`/`restoreSnapshot` remain exported
   only for compatibility/tests.
+- Add `npm run benchmark` (`scripts/benchmark.mjs`) and a large image-heavy
+  deck baseline: on a generated 10-slide/1600×900 shared-JPEG deck, preview
+  JSON fell 8.27 MB → 197 KB (−97.6%), in-memory collection JSON 16.55 MB →
+  201 KB (−98.8%), snapshots 1 → 0, with parse time 145 ms → 371 ms from
+  in-browser preview downscaling (import after parse ~0.5 ms).
 
 ### Infrastructure
 

@@ -91,6 +91,7 @@ Requires Node 20+. No backend and no config. Data stays in the browser.
 | `npm run check:bundle` | Fail if `dist/index.html` can reach the network |
 | `npm run verify:ui` | End-to-end checks against `npm run preview` (Playwright) |
 | `npm run verify:offline` | Full browser suite inside a loopback-only network namespace |
+| `npm run benchmark` | Browser benchmark for a generated 10-slide image-heavy deck (parse/import time and stored size) |
 
 `verify:ui` accepts `PREVIEW_URL` to target a different port.
 
@@ -648,6 +649,14 @@ vector, unsupported or no-canvas cases stay verbatim). The original `.pptx`
 bytes remain untouched for lossless export and thumbnails. Legacy in-memory
 `library.snapshots` are no longer recorded, stay `[]` for compatibility, and
 the snapshot helpers remain exported only for older callers and tests.
+
+`npm run benchmark` generates a 10-slide deck sharing one 1600×900 JPEG
+(618 KB `.pptx`, 620 KB image) and measures three browser runs through the Vite
+dev server. Median before the performance pass (`9f7ce88`): parse 145 ms,
+import 0.6 ms, preview JSON 8.27 MB, in-memory collection JSON 16.55 MB,
+1 recorded snapshot. After it (`63b51d5`): parse 371 ms (in-browser canvas
+downscaling of 10 embedded images), import 0.5 ms, preview JSON 197 KB
+(−97.6%), collection JSON 201 KB (−98.8%), 0 snapshots.
 
 
 ### Sync folder protocol
