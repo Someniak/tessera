@@ -271,6 +271,12 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Resolve each slide's theme colours and master colour map through its
+  layout → master → theme relationships instead of picking the first theme and
+  master in zip entry order. Re-saving or renaming a deck can reorder zip
+  entries (as in the `aptia` deck pair), which previously gave unchanged slides
+  different resolved colours and appended duplicate versions while slides with
+  real text or geometry edits still created versions as expected.
 - Treat previews that differ only in text-run splitting or default style/color
   normalization as equivalent when XML hashes differ, so re-importing a
   renamed/resaved deck does not append duplicate versions for unchanged slides
