@@ -12,7 +12,7 @@ import type {
   TrashVersionEntry,
 } from './types.ts';
 import { createSlideId } from './import.ts';
-import { currentIdNamespace } from './ids.ts';
+import { currentIdNamespace, currentSyncDeviceLabel } from './ids.ts';
 import { normalizeDuplicateExclusions } from './duplicates.ts';
 import { compareActivityOrder } from './sync/activity.ts';
 import { resolveCurrentVersion } from './selection.ts';
@@ -40,9 +40,14 @@ function nextId(prefix: string, now: Date, used: Set<string>): string {
   return candidate;
 }
 
-function activityOrigin(): { originDeviceId?: string } {
+function activityOrigin(): { originDeviceId?: string; originDeviceLabel?: string } {
   const namespace = currentIdNamespace();
-  return namespace ? { originDeviceId: namespace } : {};
+  if (!namespace) return {};
+  const label = currentSyncDeviceLabel();
+  return {
+    originDeviceId: namespace,
+    ...(label ? { originDeviceLabel: label } : {}),
+  };
 }
 
 export function trashOf(repository: SlideRepository): TrashEntry[] {

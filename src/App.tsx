@@ -113,13 +113,14 @@ import {
 import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
 import { referencedDeckIds } from './lib/workspace-format.ts';
 import { prunePresentationCache } from './lib/render.ts';
-import { setIdNamespace } from './lib/ids.ts';
+import { setIdNamespace, setSyncDeviceLabel } from './lib/ids.ts';
 import {
   asSyncDirectoryHandle,
   createBrowserSyncStore,
   ensureSyncWorkspace,
   FileSystemSyncDirectory,
   getOrCreateDeviceId,
+  getOrCreateDeviceLabel,
   pickSyncFolder,
   querySyncPermission,
   requestSyncPermission,
@@ -151,7 +152,9 @@ import {
 } from './lib/trash.ts';
 
 const SYNC_DEVICE_ID = getOrCreateDeviceId();
+const SYNC_DEVICE_LABEL = getOrCreateDeviceLabel();
 setIdNamespace(SYNC_DEVICE_ID);
+setSyncDeviceLabel(SYNC_DEVICE_LABEL);
 
 interface NoticeAction {
   label: string;
@@ -520,6 +523,86 @@ export function App() {
     });
     pushNotice('Sync folder disconnected.');
   }, [pushNotice]);
+
+  const handleSyncNow = useCallback(() => {
+    const activeClient = syncClientRef.current;
+    if (!activeClient) {
+      pushNotice('Reconnect the sync folder to sync now.', 'error');
+      return;
+    }
+    setSyncFolder((previous) =>
+      previous.state === 'off' ||
+      previous.state === 'unsupported' ||
+      previous.state === 'needs-permission'
+        ? previous
+        : { ...previous, state: 'syncing', lastError: null },
+    );
+    void enqueueSync(async () => {
+      if (syncClientRef.current !== activeClient) return;
+      try {
+        // Same serialized queue and retry loop as polling: flush any local
+        // edit still pending, then fold remote layers and merge into the UI.
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (syncClientRef.current !== activeClient) return;
+          const base = collectionRef.current;
+          if (lastSyncedLocalRef.current !== base) {
+            const hint = syncHintsRef.current.get(base);
+            syncHintsRef.current.delete(base);
+            await activeClient.syncLocal(base, hint ? { hint } : {});
+            if (syncClientRef.current !== activeClient) return;
+            lastSyncedLocalRef.current = base;
+          }
+          const result = await activeClient.poll(base, { forceCollection: true });
+          if (syncClientRef.current !== activeClient) return;
+          if (collectionRef.current !== base) continue;
+          if (result.collection) applyRemoteCollection(result.collection);
+          const problem =
+            result.diagnostics.listErrors.length > 0 ||
+            result.diagnostics.readErrors.length > 0;
+          setSyncFolder((previous) => {
+            if (
+              previous.state === 'off' ||
+              previous.state === 'unsupported' ||
+              previous.state === 'needs-permission'
+            ) {
+              return previous;
+            }
+            return {
+              ...previous,
+              state: problem ? 'error' : 'ready',
+              lastError: problem
+                ? 'Some sync files could not be read; retrying on the next check.'
+                : null,
+              lastSyncAt: new Date().toISOString(),
+            };
+          });
+          return;
+        }
+        if (syncClientRef.current === activeClient) {
+          setSyncFolder((previous) => {
+            if (
+              previous.state === 'off' ||
+              previous.state === 'unsupported' ||
+              previous.state === 'needs-permission'
+            ) {
+              return previous;
+            }
+            return {
+              ...previous,
+              state: 'ready',
+              lastError: null,
+              lastSyncAt: new Date().toISOString(),
+            };
+          });
+        }
+      } catch (cause) {
+        if (syncClientRef.current !== activeClient) return;
+        const message =
+          cause instanceof Error ? cause.message : 'Could not read the sync folder.';
+        setSyncFolder((previous) => ({ ...previous, state: 'error', lastError: message }));
+      }
+    });
+  }, [applyRemoteCollection, enqueueSync, pushNotice]);
 
   useEffect(() => {
     if (persistenceOff) {
@@ -2192,6 +2275,7 @@ export function App() {
               sync={syncFolder}
               onConnectSync={() => void handleSetupSyncFolder()}
               onReconnectSync={() => void handleReconnectSyncFolder()}
+              onSyncNow={handleSyncNow}
               onDisconnectSync={() => void handleDisconnectSyncFolder()}
             />
           </div>

@@ -825,6 +825,12 @@ function isActivitySyncValue(value: unknown): boolean {
   ) {
     return false;
   }
+  if (
+    value.originDeviceLabel !== undefined &&
+    (typeof value.originDeviceLabel !== 'string' || value.originDeviceLabel.trim() === '')
+  ) {
+    return false;
+  }
   if (value.slideId !== undefined && typeof value.slideId !== 'string') return false;
   if (
     value.versionNumber !== undefined &&

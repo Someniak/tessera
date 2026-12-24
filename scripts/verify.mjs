@@ -300,6 +300,7 @@ const toolsButton = (tool) => toolButton(page, tool);
 const openTool = (tool) => openToolPanel(page, tool);
 
 const twoPath = await writeDeck('two-slides', ['New Topic', 'Second Topic']);
+const twoRevisedPath = await writeDeck('two-revised', ['New Topic', 'Second Topic'], true);
 const syncBPath = await writeDeck('sync-b', ['Alpha', 'Beta']);
 const allRevisedPath = await writeDeck('all-revised', ALL_TITLES, true);
 
@@ -3094,6 +3095,7 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     'sync folder shows a clear unsupported-browser fallback',
     /desktop Chromium browser/.test(await syncSection.innerText()) &&
       (await syncSection.getByRole('button', { name: /Choose sync folder/ }).count()) === 0 &&
+      (await syncSection.getByRole('button', { name: 'Sync now' }).count()) === 0 &&
       (await unsupportedPage.getByRole('button', { name: /Download workspace/ }).count()) === 1,
     await syncSection.innerText(),
   );
@@ -3119,8 +3121,10 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     ),
   );
   check(
-    'sync folder shows an error state with reconnect and disconnect controls',
+    'sync folder shows an error state with reconnect, sync now and disconnect controls',
     (await errorPage.locator('section[aria-labelledby="sync-folder-title"]').getByRole('button', { name: 'Disconnect' }).count()) === 1 &&
+      (await errorPage.locator('section[aria-labelledby="sync-folder-title"]').getByRole('button', { name: 'Reconnect' }).count()) === 1 &&
+      (await errorPage.locator('section[aria-labelledby="sync-folder-title"]').getByRole('button', { name: 'Sync now' }).count()) === 1 &&
       /Sync error/.test(await errorPage.locator('section[aria-labelledby="sync-folder-title"]').innerText()),
     await errorPage.locator('section[aria-labelledby="sync-folder-title"]').innerText(),
   );
@@ -3180,6 +3184,33 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     'sync folder shows connected state with last sync info',
     /Connected/.test(connectedSyncText) && /Last synced at/.test(connectedSyncText),
     connectedSyncText,
+  );
+  const syncSectionA = pageA.locator('section[aria-labelledby="sync-folder-title"]');
+  const syncNowA = syncSectionA.getByRole('button', { name: 'Sync now' });
+  check(
+    'sync folder offers a compact Sync now action when connected',
+    (await syncNowA.count()) === 1 && (await syncNowA.isEnabled()),
+  );
+  const syncedTextBefore = await syncSectionA.locator('.workspace-panel__text').innerText();
+  await pageA.waitForTimeout(1100);
+  await syncNowA.click();
+  await pageA.waitForFunction(
+    (before) => {
+      const section = document.querySelector('section[aria-labelledby="sync-folder-title"]');
+      const text = section?.textContent ?? '';
+      const status = section?.querySelector('[role="status"]')?.textContent ?? '';
+      return /Connected/.test(status) && /Last synced at/.test(text) && text !== before;
+    },
+    syncedTextBefore,
+    { timeout: 10_000 },
+  );
+  const syncedTextAfter = await syncSectionA.locator('.workspace-panel__text').innerText();
+  check(
+    'clicking Sync now runs the sync queue and updates the last synced time',
+    syncedTextAfter !== syncedTextBefore &&
+      /Connected/.test(await syncSectionA.locator('[role="status"]').innerText()) &&
+      (await syncNowA.isEnabled()),
+    `${syncedTextBefore} -> ${syncedTextAfter}`,
   );
   await pageA.keyboard.press('Escape');
   await pageA.waitForSelector('.drawer', { state: 'detached' });
@@ -3255,13 +3286,19 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
   const upstreamEntry = pageA
     .locator('.history-activity__item[data-activity-kind="tag"]')
     .filter({ hasText: /Tag created: SyncLive/ });
+  const upstreamTooltip = await upstreamEntry
+    .locator('.history-activity__badge--upstream')
+    .getAttribute('title');
   check(
-    'actions from another window appear in the shared changelog marked upstream',
+    'actions from another window appear in the shared changelog marked upstream with a friendly device label',
     (await upstreamEntry.count()) === 1 &&
       (await upstreamEntry.getAttribute('data-activity-origin')) === 'upstream' &&
       (await upstreamEntry.locator('.history-activity__badge--upstream').innerText()) ===
-        'Upstream',
-    `${await upstreamEntry.count()} entries`,
+        'Upstream' &&
+      /^Created in another window or device \([A-Z][a-z]+ [A-Z][a-z]+ \d{2}\)$/.test(
+        upstreamTooltip ?? '',
+      ),
+    `${await upstreamEntry.count()} entries, tooltip=${upstreamTooltip}`,
   );
   await pageA.locator('.dialog__close').click();
   await pageA.waitForSelector('.drawer', { state: 'detached' });
@@ -3271,6 +3308,126 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     p.locator('.card').filter({
       has: p.locator('.card__name', { hasText: new RegExp('^' + title + '$') }),
     });
+
+  // Settings changes propagate through the shared settings ops.
+  const settingsCard = (p, id) =>
+    p.locator('.settings-card').filter({ has: p.locator('#' + id) });
+  await pageA.getByRole('button', { name: 'Settings', exact: true }).click();
+  await pageA.waitForSelector('#settings-title');
+  await settingsCard(pageA, 'settings-classifier-title').locator('.settings-role input').first().uncheck();
+  const autoTagCardA = settingsCard(pageA, 'settings-autotag-title');
+  await autoTagCardA.getByRole('checkbox').uncheck();
+  await autoTagCardA
+    .getByRole('textbox', { name: 'Ignored section names' })
+    .fill('Untitled, Untitled Section, Default Section, Board Pack');
+  await pageA.waitForTimeout(150);
+  await pageA.keyboard.press('Escape');
+  await pageA.waitForSelector('.drawer', { state: 'detached' });
+  await pageB.getByRole('button', { name: 'Settings', exact: true }).click();
+  await pageB.waitForSelector('#settings-title');
+  await pageB.waitForFunction(
+    () => {
+      const cards = [...document.querySelectorAll('.settings-card')];
+      const classifier = cards.find((card) => card.querySelector('#settings-classifier-title'));
+      const autoTag = cards.find((card) => card.querySelector('#settings-autotag-title'));
+      const summary = classifier?.querySelector('.settings-card__summary')?.textContent ?? '';
+      const autoSummary = autoTag?.querySelector('.settings-card__summary')?.textContent ?? '';
+      const checkbox = autoTag?.querySelector('input[type="checkbox"]');
+      const textarea = autoTag?.querySelector('textarea');
+      return (
+        /4 of 7 roles marked/.test(summary) &&
+        /Suggestions only/.test(autoSummary) &&
+        /4 ignored/.test(autoSummary) &&
+        checkbox instanceof HTMLInputElement &&
+        !checkbox.checked &&
+        textarea instanceof HTMLTextAreaElement &&
+        /Board Pack/.test(textarea.value)
+      );
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  check(
+    'classifier and auto-tag settings changes propagate to the other open profile',
+    /4 of 7 roles marked/.test(
+      await settingsCard(pageB, 'settings-classifier-title')
+        .locator('.settings-card__summary')
+        .innerText(),
+    ) &&
+      /Suggestions only/.test(
+        await settingsCard(pageB, 'settings-autotag-title')
+          .locator('.settings-card__summary')
+          .innerText(),
+      ) &&
+      /4 ignored/.test(
+        await settingsCard(pageB, 'settings-autotag-title')
+          .locator('.settings-card__summary')
+          .innerText(),
+      ),
+  );
+  await pageB.keyboard.press('Escape');
+  await pageB.waitForSelector('.drawer', { state: 'detached' });
+
+  // Explicit default-version changes propagate as currentVersion ops.
+  await pageA.locator('#import-file').setInputFiles(twoRevisedPath);
+  await pageA.waitForFunction(
+    () => {
+      const card = [...document.querySelectorAll('.card')].find(
+        (el) => el.querySelector('.card__name')?.textContent?.trim() === 'New Topic',
+      );
+      return card?.querySelector('.card__version')?.textContent?.trim() === 'v2';
+    },
+    undefined,
+    { timeout: 12_000 },
+  );
+  await pageB.waitForFunction(
+    () => {
+      const card = [...document.querySelectorAll('.card')].find(
+        (el) => el.querySelector('.card__name')?.textContent?.trim() === 'New Topic',
+      );
+      return card?.querySelector('.card__version')?.textContent?.trim() === 'v2';
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  check(
+    'importing a revised deck propagates the appended version to the other profile',
+    (await titleCards(pageB, 'New Topic').locator('.card__version').innerText()) === 'v2' &&
+      /2 versions/.test(
+        await titleCards(pageB, 'New Topic').locator('.card__provenance').innerText(),
+      ),
+  );
+  await titleCards(pageA, 'New Topic').locator('.card__frame').click();
+  await pageA.waitForSelector('.slide-lightbox');
+  await pageA.locator('.slide-lightbox__version-chip').first().click();
+  await pageA.waitForTimeout(80);
+  await pageA.locator('.slide-lightbox__restore').click();
+  await pageA.waitForFunction(
+    () => document.querySelector('.slide-lightbox__version-chip.is-current')?.textContent?.trim() === 'v1',
+    undefined,
+    { timeout: 5_000 },
+  );
+  await pageA.keyboard.press('Escape');
+  await pageA.waitForSelector('.slide-lightbox', { state: 'detached' });
+  await pageB.waitForFunction(
+    () => {
+      const card = [...document.querySelectorAll('.card')].find(
+        (el) => el.querySelector('.card__name')?.textContent?.trim() === 'New Topic',
+      );
+      return card?.querySelector('.card__version')?.textContent?.trim() === 'v1';
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  check(
+    'restoring an older default version propagates to the other open profile',
+    (await titleCards(pageA, 'New Topic').locator('.card__version').innerText()) === 'v1' &&
+      (await titleCards(pageB, 'New Topic').locator('.card__version').innerText()) === 'v1' &&
+      /2 versions/.test(
+        await titleCards(pageB, 'New Topic').locator('.card__provenance').innerText(),
+      ),
+  );
+
   await titleCards(pageB, 'Alpha')
     .getByRole('button', { name: 'Delete Alpha' })
     .click();

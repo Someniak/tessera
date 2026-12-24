@@ -285,6 +285,8 @@ export interface ActivityEntry {
   message: string;
   /** Per-profile device id that created this entry; absent for legacy entries. */
   originDeviceId?: string | undefined;
+  /** Friendly per-profile label for display only; labels never match identity. */
+  originDeviceLabel?: string | undefined;
   slideId?: string | undefined;
   versionNumber?: number | undefined;
   trashEntryId?: string | undefined;

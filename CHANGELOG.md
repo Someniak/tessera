@@ -12,6 +12,25 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Add a compact **Sync now** action to the Workspace panel's Sync folder section
+  in connected, syncing and error states. It runs through the existing
+  serialized sync queue, flushes pending local edits (`syncLocal`) before
+  polling remote layers with a forced collection merge, updates the last-sync
+  time and error state, and preserves no-feedback-loop behavior without racing
+  polling.
+- Show a friendly per-profile device label (for example `Blue Fox 42`)
+  generated and stored in localStorage only, never used as identity, in the
+  Changelog **Upstream** badge tooltip. Activity entries now sync the label
+  alongside the stable `originDeviceId` so other windows see
+  `Created in another window or device (Blue Fox 42)`; legacy entries with
+  only an id fall back gracefully to a short id, and schema normalization,
+  workspace bundle round-trips, sync metadata validation and unit tests cover
+  the new field.
+- Extend the two-profile browser sync verification to assert that an explicit
+  default-version restore (import revised deck, restore an older version as
+  current) propagates to the other open profile, classifier and auto-tag
+  settings changes propagate live, **Sync now** updates the last-synced state,
+  and the **Upstream** badge tooltip shows the friendly device label.
 - Consolidate workspace storage UX around the **Sync folder** as the primary
   live/shared multi-person OneDrive/SharePoint/Google Drive/Dropbox option,
   alongside the manual **Workspace bundle** .zip download/import for archive,
