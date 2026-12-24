@@ -324,6 +324,12 @@ top when cutting a release — do not edit a released section.
   responsive overflow, virtualized large library offloading/focus pinning and
   IndexedDB persistence.
 
+### Documentation
+
+- Record proposed next features in `todo.md`: import review/dry-run, bulk
+  non-tagging actions, saved views/smart filters, speaker notes and pinned or
+  annotated versions.
+
 ## v0.1.4 — 2026-12-11
 
 ### Features
