@@ -377,6 +377,15 @@ function applySlideOp(
       slide.exists = lwwSet(slide.exists, op.hlc, op.id, false);
       return true;
     }
+    case 'slide.restore': {
+      const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
+      if (slideId === '') return false;
+      const slide = ensureSlide(library, slideId);
+      // Explicit Undo/Trash restore wins via the LWW exists register while
+      // concurrent edits/version appends stay attached to the revived slide.
+      slide.exists = lwwSet(slide.exists, op.hlc, op.id, true);
+      return true;
+    }
     case 'slide.version.append': {
       const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
       if (slideId === '') return false;

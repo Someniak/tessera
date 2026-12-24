@@ -282,6 +282,7 @@ const KNOWN_OP_KINDS: ReadonlySet<string> = new Set<SyncOpKind>([
   'library.delete',
   'slides.import',
   'slide.delete',
+  'slide.restore',
   'slide.version.append',
   'slide.version.remove',
   'slide.visual.set',
@@ -327,6 +328,7 @@ function validateKnownPayload(kind: SyncOpKind, payload: unknown): string | unde
       }
       return undefined;
     case 'slide.delete':
+    case 'slide.restore':
     case 'slide.visual.set':
     case 'slide.imageLabel.set':
       if (!isNonEmptyString(payload.libraryId)) return 'libraryId';

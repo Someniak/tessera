@@ -163,7 +163,8 @@ Multiple snapshots are merged with `joinSyncState` (CRDT join).
 | `library.rename` | `libraryId`, `name` (LWW) |
 | `library.delete` | `libraryId` (permanent tombstone) |
 | `slides.import` | `libraryId`, `slides[]` with id, visual, imageLabel, classificationOverrides, tagIds/tagLinks, tagSuggestions, dismissedTagIds and initial version (title/body/updatedAt/preview/source/classification/sourceContext) |
-| `slide.delete` | `libraryId`, `slideId` (permanent tombstone) |
+| `slide.delete` | `libraryId`, `slideId` (tombstone via LWW exists=false) |
+| `slide.restore` | `libraryId`, `slideId` (explicit Undo/Trash restore via LWW exists=true) |
 | `slide.version.append` | `libraryId`, `slideId`, version metadata (optional `contentHash`, `sourceBlobHash`) |
 | `slide.version.remove` | `libraryId`, `slideId`, `observedAddIds[]` (observed-remove version delete) |
 | `slide.visual.set` | `libraryId`, `slideId`, `visual` (LWW) |
@@ -236,9 +237,14 @@ emitting remove/dismiss/accept ops.
 - **Libraries:** `library.delete` is a permanent tombstone. Concurrent or later
   renames, slide/tag edits or even another create for the same id never
   resurrect a deleted library. The deleted library is hidden from projection.
-- **Slides:** `slide.delete` is a permanent tombstone. Concurrent or later
-  version appends/tag links/metadata edits are retained in CRDT state but the
-  slide stays hidden and is never resurrected by them.
+- **Slides:** liveness is a LWW `exists` register. `slide.delete` sets it
+  false; concurrent or later version appends/tag links/metadata edits are
+  retained in CRDT state but do not change `exists`, so the slide stays hidden.
+  An explicit `slide.restore` (local Undo, Trash restore, split/return undo or
+  merge undo) sets `exists` true with a new HLC and revives the retained slide
+  data deterministically; a newer delete can hide it again. Fold order and
+  concurrent delete/restore converge by the standard `(HLC, opId, value)` LWW
+  tie-break.
 - **Tags:** tag existence is a LWW register with a delete tombstone timestamp
   (`deletedAt`). Deleting a tag hides it and filters all link/suggestion/
   dismissal dots for that tag. A later `tag.create` with a higher HLC can
@@ -290,7 +296,9 @@ Keep-separate pairs are an OR-Set of canonical `{ a: min, b: max }` pairs.
 Projection prunes pairs whose slides are deleted/missing and sorts/dedupes.
 `slides.merge` tombstones source slides, appends merged versions and tag data
 to the target, applies overrides/imageLabel via LWW, and leaves the target's
-own identity intact.
+own identity intact. Undoing a merge emits `slide.restore` for each source plus
+the necessary version/tag/dismissal/metadata reversals on the target, so both
+clients return to the pre-merge content.
 
 ### Projection to `LibraryCollection`
 
@@ -391,9 +399,10 @@ existing layer files.
   library create/rename/delete, tag create/rename/aliases/delete, slide imports
   (initial version plus appended versions), visual/image-label/classification
   override sets, version append/remove with observed add ids, observed-remove
-  tag link/suggestion/dismissal operations, duplicate exclusions, and
-  `slides.merge` tombstones for local merges (target metadata/version/tag ops
-  carry the merged payload additions). One mutation batch writes one small
+  tag link/suggestion/dismissal operations, duplicate exclusions,
+  `slide.restore` for local Undo/Trash/split/merge restores, and `slides.merge`
+  tombstones for local merges (target metadata/version/tag ops carry the merged
+  payload additions). One mutation batch writes one small
   immutable layer file via `SyncEmitter`/writeLayer. Applying remote state is
   guarded so it never feeds back into local ops.
 - **Blobs and deck bytes.** Local deck bytes are hashed with SHA-256, written
@@ -417,12 +426,12 @@ existing layer files.
   activity and history snapshots, the per-slide current-version pointer,
   split/return `splitFrom`/`movedOffTo` markers, active library choice and
   classifier settings, selection/UI state, and local workspace snapshots.
-  Because `slide.delete`, `library.delete` and `slides.merge` tombstones are
-  permanent in the CRDT, a local Undo/Trash restore of a synced delete or merge
-  still works in the local collection but cannot resurrect the tombstoned
-  entity on other clients; version deletions do propagate through
-  `slide.version.remove`. No automatic compaction/GC currently writes
-  snapshots; old layers are retained.
+  Local Undo/Trash restore of a synced slide delete, merge or split return
+  propagates via `slide.restore` (and target reversals for merge undo); version
+  deletions/restores propagate through `slide.version.remove` and append ops.
+  Library deletion remains a permanent tombstone (the UI has no library Undo),
+  and current-version pointers/trash/changelog themselves stay local-only. No
+  automatic compaction/GC currently writes snapshots; old layers are retained.
 
 ## Architectural constraint
 
