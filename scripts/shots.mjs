@@ -85,10 +85,8 @@ await page.waitForSelector('#tags-title');
 await shot('09-tag-manager');
 await page.locator('.dialog__close').click();
 
-// 9 — review inbox with suggestions behind the card tag popover
+// 9 — review inbox with inline suggestion chips on the card
 await fresh({ review: true });
-await page.getByRole('button', { name: 'Edit tags for Review queue' }).click();
-await page.locator('.tag-picker__popover').waitFor();
 await shot('10-review-inbox');
 
 // 10 — filters popover with hide boilerplate and a source section facet

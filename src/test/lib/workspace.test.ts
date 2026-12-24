@@ -65,7 +65,7 @@ describe('workspace bundle', () => {
         sectionAutoTag: false,
         ignoredSectionNames: ['  Board   Pack ', 'board pack', '', 7],
       },
-    });
+    } as unknown as typeof collection);
     expect(normalized.autoTagSettings).toEqual({
       sectionAutoTag: false,
       ignoredSectionNames: ['Board Pack'],

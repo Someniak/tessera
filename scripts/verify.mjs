@@ -508,8 +508,8 @@ check(
 );
 check('numbers are contiguous', shown.toSorted((a, b) => a - b).every((n, i) => n === i + 1), JSON.stringify(shown));
 check(
-  'new slides land in the leading Untagged group',
-  (await page.locator('.group__title').allTextContents()).at(0) === 'Untagged' &&
+  'new slides land in the leading Needs review group',
+  (await page.locator('.group__title').allTextContents()).at(0) === 'Needs review' &&
     shown.toSorted((a, b) => a - b).slice(-2).join(',') === '10,11',
   JSON.stringify(shown),
 );
@@ -599,17 +599,27 @@ check(
     (await page.locator('.tag-manager__row[data-tag-id="section-1"]').count()) === 0,
   String(await page.locator('.tag-manager__row').count()),
 );
+await page.getByRole('tab', { name: /Suggestions/ }).click();
+check(
+  'generic placeholder section names produce neither a tag nor a suggestion',
+  (await page.locator('.tag-manager__suggestion[data-tag-id="section-1"]').count()) === 0 &&
+    (await page.locator('.tag-manager__suggestion[data-tag-id="default-section"]').count()) === 0,
+);
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
-const untaggedSectionGroup = page.locator('.group').filter({
-  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+const reviewSectionGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
+const placeholderNotesCard = cardWithTitle('Placeholder notes');
 check(
-  'generic placeholder section names stay untagged suggestions',
-  (await untaggedSectionGroup.locator('.card__name').allInnerTexts()).includes(
+  'generic placeholder section names leave slides needing review without section chips',
+  (await reviewSectionGroup.locator('.card__name').allInnerTexts()).includes(
     'Placeholder notes',
-  ),
-  (await untaggedSectionGroup.locator('.card__name').allInnerTexts()).join('|'),
+  ) &&
+    (await placeholderNotesCard
+      .locator('.card__suggestions .suggestion', { hasText: /Section 1/ })
+      .count()) === 0,
+  (await reviewSectionGroup.locator('.card__name').allInnerTexts()).join('|'),
 );
 await importFiles(sectionedPath);
 check(
@@ -709,7 +719,7 @@ check(
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
 check(
-  'tag manager opens with the default vocabulary',
+  'tag manager opens with the seeded vocabulary',
   (await page.locator('.tag-manager__row').count()) === 4,
   String(await page.locator('.tag-manager__row').count()),
 );
@@ -791,7 +801,7 @@ check(
   titlesAfterTagDelete.includes('KPIs') &&
     !titlesAfterTagDelete.includes('Metrics') &&
     !titlesAfterTagDelete.includes('Risk') &&
-    titlesAfterTagDelete[0] === 'Untagged' &&
+    titlesAfterTagDelete[0] === 'Needs review' &&
     (await cardWithTitle('Risks').locator('.card__tag', { hasText: 'Risk' }).count()) === 0,
   titlesAfterTagDelete.join('|'),
 );
@@ -803,8 +813,8 @@ await planCard.getByRole('button', { name: 'Remove tag Planning' }).click();
 await page.waitForTimeout(150);
 check('removing a chip does not toggle selection', (await pressed()) === 0);
 check(
-  'removing the only tag moves the slide to Untagged',
-  (await page.locator('.group__title').first().textContent()) === 'Untagged' &&
+  'removing the only tag moves the slide to Needs review',
+  (await page.locator('.group__title').first().textContent()) === 'Needs review' &&
     (await planCard.locator('.card__tag', { hasText: 'Planning' }).count()) === 0,
 );
 
@@ -1244,15 +1254,18 @@ await fresh();
 const settingsTrigger = page.getByRole('button', { name: 'Settings', exact: true });
 await settingsTrigger.click();
 await page.waitForSelector('#settings-title');
-const roleBoxes = page.locator('.settings-role input[type="checkbox"]');
+const classifierCard = page.locator('.settings-card').filter({
+  has: page.locator('#settings-classifier-title'),
+});
+const roleBoxes = classifierCard.locator('.settings-role input[type="checkbox"]');
 check(
   'Settings opens a classifier configurator with five default boilerplate roles',
   (await page.locator('#settings-title').innerText()) === 'Settings' &&
     (await roleBoxes.count()) === 7 &&
-    (await page.locator('.settings-role input:checked').count()) === 5,
-  `${await roleBoxes.count()} roles, ${await page.locator('.settings-role input:checked').count()} checked`,
+    (await classifierCard.locator('.settings-role input:checked').count()) === 5,
+  `${await roleBoxes.count()} roles, ${await classifierCard.locator('.settings-role input:checked').count()} checked`,
 );
-const titleRoleBox = page.locator('.settings-role input').first();
+const titleRoleBox = classifierCard.locator('.settings-role input').first();
 check(
   'Project Plan is classified as a boilerplate title by default',
   (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'true',
@@ -1262,17 +1275,131 @@ await page.waitForTimeout(120);
 check(
   'changing boilerplate roles updates the derived card flag immediately',
   (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'false' &&
-    /4 of 7 roles marked/.test(await page.locator('.settings-card__summary').innerText()),
-  await page.locator('.settings-card__summary').innerText(),
+    /4 of 7 roles marked/.test(await classifierCard.locator('.settings-card__summary').innerText()),
+  await classifierCard.locator('.settings-card__summary').innerText(),
 );
-await page.locator('.settings-card__foot').getByRole('button', { name: 'Reset defaults' }).click();
+await classifierCard.locator('.settings-card__foot').getByRole('button', { name: 'Reset defaults' }).click();
 await page.waitForTimeout(120);
 check(
   'Reset defaults restores the built-in boilerplate roles',
-  (await page.locator('.settings-role input:checked').count()) === 5 &&
+  (await classifierCard.locator('.settings-role input:checked').count()) === 5 &&
     (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'true',
 );
 await settingsTrigger.click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+// ---------- settings: section auto-tagging toggle and ignored names ----------
+await fresh();
+const openSettings = async () => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.waitForSelector('#settings-title');
+};
+const closeSettings = async () => {
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.drawer', { state: 'detached' });
+};
+const autoTagCard = () =>
+  page.locator('.settings-card').filter({
+    has: page.locator('#settings-autotag-title'),
+  });
+await openSettings();
+check(
+  'Settings defaults section auto-tagging on with the placeholder ignore list',
+  (await autoTagCard().getByRole('checkbox').isChecked()) &&
+    (await autoTagCard()
+      .getByRole('textbox', { name: 'Ignored section names' })
+      .inputValue()) === 'Untitled, Untitled Section, Default Section' &&
+    /Section auto-tagging on/.test(
+      await autoTagCard().locator('.settings-card__summary').innerText(),
+    ) &&
+    /3 ignored/.test(await autoTagCard().locator('.settings-card__summary').innerText()),
+  await autoTagCard().locator('.settings-card__summary').innerText(),
+);
+await autoTagCard().getByRole('checkbox').uncheck();
+await autoTagCard()
+  .getByRole('textbox', { name: 'Ignored section names' })
+  .fill('Untitled\nUntitled Section\nDefault Section\nBoard Pack');
+await page.waitForTimeout(120);
+check(
+  'section auto-tag settings update summary and accept newline-separated ignore names',
+  (await autoTagCard().getByRole('checkbox').isChecked()) === false &&
+    /Suggestions only/.test(await autoTagCard().locator('.settings-card__summary').innerText()) &&
+    /4 ignored/.test(await autoTagCard().locator('.settings-card__summary').innerText()),
+  await autoTagCard().locator('.settings-card__summary').innerText(),
+);
+await closeSettings();
+const governancePath = await writeSectionedDeck(
+  'governance-deck',
+  [
+    { title: 'Board notes', body: ['One'] },
+    { title: 'Launch notes', body: ['Two'] },
+  ],
+  [
+    { name: 'Board Pack', slideIndexes: [0] },
+    { name: 'Launch Plan', slideIndexes: [1] },
+  ],
+);
+await importFiles(governancePath);
+const offGroups = await page.locator('.group__title').allTextContents();
+const offReview = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
+});
+check(
+  'with section auto-tagging off, meaningful sections stay suggestions and ignored names are dropped',
+  (await cards()) === 11 &&
+    !offGroups.includes('Launch Plan') &&
+    !offGroups.includes('Board Pack') &&
+    (await offReview.locator('.card__name').allInnerTexts()).join('|') ===
+      'Board notes|Launch notes' &&
+    (await cardWithTitle('Launch notes')
+      .locator('.card__suggestions .suggestion', { hasText: 'Launch Plan' })
+      .count()) === 1 &&
+    (await cardWithTitle('Board notes')
+      .locator('.card__suggestions .suggestion', { hasText: 'Board Pack' })
+      .count()) === 0,
+  `${await cards()} cards :: ${offGroups.join('|')}`,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'disabled section auto-tagging creates no section tags',
+  (await page.locator('.tag-manager__row[data-tag-id="launch-plan"]').count()) === 0 &&
+    (await page.locator('.tag-manager__row[data-tag-id="board-pack"]').count()) === 0,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+await fresh();
+await openSettings();
+await autoTagCard()
+  .getByRole('textbox', { name: 'Ignored section names' })
+  .fill('Untitled, Untitled Section, Default Section, Board Pack');
+await page.waitForTimeout(120);
+await closeSettings();
+await importFiles(governancePath);
+const onGroups = await page.locator('.group__title').allTextContents();
+check(
+  'custom ignored section names are dropped while other sections still auto-tag',
+  (await cards()) === 11 &&
+    onGroups.includes('Launch Plan') &&
+    !onGroups.includes('Board Pack') &&
+    (await cardWithTitle('Launch notes')
+      .locator('.card__tag', { hasText: 'Launch Plan' })
+      .getAttribute('data-tag-source')) === 'auto' &&
+    (await cardWithTitle('Board notes')
+      .locator('.card__suggestions .suggestion', { hasText: 'Board Pack' })
+      .count()) === 0,
+  `${await cards()} cards :: ${onGroups.join('|')}`,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'custom ignored section names do not enter the tag vocabulary',
+  (await page.locator('.tag-manager__row[data-tag-id="launch-plan"]').count()) === 1 &&
+    (await page.locator('.tag-manager__row[data-tag-id="board-pack"]').count()) === 0,
+  String(await page.locator('.tag-manager__row').count()),
+);
+await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
 
 // ---------- delete, trash, restore and changelog ----------
@@ -1436,7 +1563,7 @@ check(
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
 
-// ---------- manage tags: aggregated suggestions and untagged auto-tag ----------
+// ---------- manage tags: aggregated suggestions and Needs review auto-tag ----------
 await fresh({ review: true });
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
@@ -1504,10 +1631,10 @@ check(
 
 await fresh({ untagged: true });
 const untaggedReview = page.locator('.group').filter({
-  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
 check(
-  'untagged fixture starts in Untagged',
+  'untagged fixture starts in Needs review',
   (await cards()) === 12 && (await untaggedReview.locator('.card').count()) === 3,
   `${await cards()} cards, ${await untaggedReview.locator('.card').count()} review`,
 );
@@ -1515,12 +1642,12 @@ await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
 await page.getByRole('tab', { name: /Suggestions/ }).click();
 const suggestTagsButton = page.getByRole('button', {
-  name: 'Suggest tags for untagged slides',
+  name: 'Suggest tags for slides needing review',
 });
 check(
-  'suggest tags action is offered when untagged slides exist',
+  'suggest tags action is offered when slides need review',
   (await suggestTagsButton.isEnabled()) &&
-    /3 untagged/.test(await page.locator('.tag-manager__auto-count').innerText()),
+    /3 in Needs review/.test(await page.locator('.tag-manager__auto-count').innerText()),
   await page.locator('.tag-manager__auto-count').innerText(),
 );
 await suggestTagsButton.click();
@@ -1549,70 +1676,119 @@ check(
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
 const restoredReview = page.locator('.group').filter({
-  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
 check(
-  'suggest-only pass leaves untagged slides in the Untagged group',
+  'suggest-only pass leaves slides in Needs review',
   (await restoredReview.locator('.card').count()) === 3 &&
     (await page.locator('.group__title', { hasText: /^Field Readiness$/ }).count()) === 0,
-  `${await restoredReview.locator('.card').count()} untagged`,
+  `${await restoredReview.locator('.card').count()} in Needs review`,
 );
 
-// ---------- review inbox and suggestions ----------
+// ---------- Needs review inbox and inline suggestions ----------
 await fresh({ review: true });
 check(
-  'Untagged is the leading group',
-  (await page.locator('.group__title').first().textContent()) === 'Untagged',
+  'Needs review is the leading group',
+  (await page.locator('.group__title').first().textContent()) === 'Needs review',
   await page.locator('.group__title').first().textContent(),
 );
 const reviewGroup = page.locator('.group').filter({
-  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
+const reviewCard = cardWithTitle('Review queue');
 check(
-  'review card hides its suggestions behind a single Tag button badge',
+  'Needs review card shows inline one-click suggestion chips with visible signal reasons',
   (await reviewGroup.locator('.card').count()) === 1 &&
     (await reviewGroup.locator('.card__tag').count()) === 0 &&
-    (await reviewGroup.locator('.card__suggestions').count()) === 0 &&
+    (await reviewGroup.locator('.card__suggestions .suggestion').count()) === 2 &&
+    (await reviewGroup
+      .locator('.card__suggestions .suggestion__reason')
+      .allTextContents()).every((text) => /^Suggested from /.test(text)) &&
+    (await reviewGroup
+      .locator('.card__suggestions .suggestion', { hasText: 'Metrics' })
+      .locator('.suggestion__reason')
+      .innerText()) === 'Suggested from vocabulary' &&
+    /Create tag and apply/.test(
+      (await reviewGroup
+        .locator('.card__suggestions .suggestion', { hasText: 'Appendix' })
+        .getByRole('button', { name: 'Accept suggestion Appendix' })
+        .getAttribute('title')) ?? '',
+    ) &&
+    (await reviewGroup
+      .locator('.card__suggestions .suggestion', { hasText: 'Metrics' })
+      .getByRole('button', { name: 'Dismiss suggestion Metrics' })
+      .count()) === 1 &&
     (await reviewGroup.locator('.group__head .tag-picker__trigger-count').innerText()) ===
       '2',
 );
+check(
+  'Needs review card accessibility label names the review state',
+  /needs review/.test(await reviewCard.locator('.sr-only').innerText()),
+  await reviewCard.locator('.sr-only').innerText(),
+);
+check(
+  'tag filter offers Needs review',
+  (await page
+    .locator('select[aria-label="Filter by tag"] option', { hasText: /^Needs review \(1\)$/ })
+    .count()) === 1,
+);
+await page.selectOption('select[aria-label="Filter by tag"]', {
+  label: 'Needs review (1)',
+});
+await page.waitForTimeout(120);
+check(
+  'Needs review filter narrows the pool to review slides',
+  (await cards()) === 1 && (await cardWithTitle('Review queue').count()) === 1,
+  String(await cards()),
+);
+await page.selectOption('select[aria-label="Filter by tag"]', 'all');
+await page.waitForTimeout(120);
 await reviewGroup.getByRole('button', { name: 'Select all' }).click();
-check('Untagged select-all selects its slides', (await pressed()) === 1);
+check('Needs review select-all selects its slides', (await pressed()) === 1);
 await reviewGroup.getByRole('button', { name: 'Clear' }).click();
-check('Untagged clear deselects its slides', (await pressed()) === 0);
+check('Needs review clear deselects its slides', (await pressed()) === 0);
 
-const reviewCard = cardWithTitle('Review queue');
 await reviewCard.getByRole('button', { name: 'Edit tags for Review queue' }).click();
 const reviewPopover = reviewCard.locator('.tag-picker__popover');
 await reviewPopover.waitFor();
 check(
-  'tag popover shows accept and dismiss suggestion actions with applied tags',
+  'tag popover keeps accept and dismiss suggestion actions with applied tags',
   (await reviewPopover.getByRole('button', { name: 'Accept suggestion Metrics' }).count()) === 1 &&
     (await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Metrics' }).count()) === 1 &&
     (await reviewPopover.getByRole('button', { name: 'Accept suggestion Appendix' }).count()) === 1 &&
     (await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Appendix' }).count()) === 1,
 );
-await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Metrics' }).click();
+await page.keyboard.press('Escape');
+await page.waitForSelector('.tag-picker__popover', { state: 'detached' });
+
+const inlineSuggestions = reviewCard.locator('.card__suggestions');
+await inlineSuggestions
+  .locator('.suggestion', { hasText: 'Metrics' })
+  .getByRole('button', { name: 'Dismiss suggestion Metrics' })
+  .click();
 await page.waitForTimeout(150);
 check(
-  'dismissing a suggestion removes it and keeps the slide in Untagged',
+  'dismissing an inline suggestion removes its chip and keeps the slide in Needs review',
   (await reviewGroup.locator('.card').count()) === 1 &&
-    (await reviewPopover.getByRole('button', { name: 'Dismiss suggestion Metrics' }).count()) === 0 &&
-    (await reviewPopover.getByRole('button', { name: 'Accept suggestion Appendix' }).count()) === 1,
+    (await inlineSuggestions.locator('.suggestion', { hasText: 'Metrics' }).count()) === 0 &&
+    (await inlineSuggestions
+      .getByRole('button', { name: 'Accept suggestion Appendix' })
+      .count()) === 1,
 );
-
-await reviewPopover.getByRole('button', { name: 'Accept suggestion Appendix' }).click();
+await inlineSuggestions
+  .getByRole('button', { name: 'Accept suggestion Appendix' })
+  .click();
 await page.waitForTimeout(150);
-await page.keyboard.press('Escape');
 const appendixGroup = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Appendix$/ }),
 });
 const appendixChip = reviewCard.locator('.card__tag', { hasText: 'Appendix' });
 check(
-  'accepting a proposed-label suggestion creates the tag and applies it',
+  'accepting an inline proposed-label suggestion creates the tag and applies it',
   (await appendixGroup.count()) === 1 &&
     (await appendixChip.count()) === 1 &&
-    (await appendixChip.getAttribute('data-tag-source')) === 'auto',
+    (await appendixChip.getAttribute('data-tag-source')) === 'auto' &&
+    (await reviewCard.locator('.card__suggestions').count()) === 0,
 );
 const appendixTitle = await appendixChip.getAttribute('title');
 check(
@@ -1623,10 +1799,11 @@ check(
 await reviewCard.getByRole('button', { name: 'Remove tag Appendix' }).click();
 await page.waitForTimeout(150);
 check(
-  'removing an auto tag returns the slide to Untagged without re-suggesting or a fake chip',
-  (await page.locator('.group__title').first().textContent()) === 'Untagged' &&
+  'removing an auto tag returns the slide to Needs review without re-suggesting or a fake chip',
+  (await page.locator('.group__title').first().textContent()) === 'Needs review' &&
     (await reviewCard.locator('.tag-picker__trigger-count').count()) === 0 &&
-    (await reviewCard.locator('.card__tag').count()) === 0,
+    (await reviewCard.locator('.card__tag').count()) === 0 &&
+    (await reviewCard.locator('.card__suggestions').count()) === 0,
 );
 
 // ---------- selection assistant, warnings and coverage ----------
@@ -2177,6 +2354,18 @@ await page.goto(BASE, { waitUntil: 'load' });
 await page.locator('#import-file').setInputFiles(twoPath);
 await page.waitForSelector('.toast__text', { timeout: 15_000 });
 await page.waitForTimeout(800);
+await page.getByRole('button', { name: 'Settings', exact: true }).click();
+await page.waitForSelector('#settings-title');
+const persistedAutoCard = page.locator('.settings-card').filter({
+  has: page.locator('#settings-autotag-title'),
+});
+await persistedAutoCard.getByRole('checkbox').uncheck();
+await persistedAutoCard
+  .getByRole('textbox', { name: 'Ignored section names' })
+  .fill('Untitled, Untitled Section, Default Section, Board Pack');
+await page.waitForTimeout(800);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.drawer', { state: 'detached' });
 const storedDecks = await page.evaluate(
   () =>
     new Promise((resolve) => {
@@ -2225,6 +2414,23 @@ check(
   ),
   (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
 );
+await openSettings();
+const persistedSectionCard = page.locator('.settings-card').filter({
+  has: page.locator('#settings-autotag-title'),
+});
+check(
+  'section auto-tag settings survive a reload',
+  (await persistedSectionCard.getByRole('checkbox').isChecked()) === false &&
+    /Board Pack/.test(
+      await persistedSectionCard
+        .getByRole('textbox', { name: 'Ignored section names' })
+        .inputValue(),
+    ),
+  await persistedSectionCard
+    .getByRole('textbox', { name: 'Ignored section names' })
+    .inputValue(),
+);
+await closeSettings();
 const persistCard = cardWithTitle('New Topic');
 await persistCard.getByRole('button', { name: 'Edit details for New Topic' }).click();
 await persistCard
@@ -2245,6 +2451,12 @@ check(
 // Tag vocabulary, aliases and slide tags persist through the same store.
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
+check(
+  'a new library starts with an empty tag vocabulary',
+  (await page.locator('.tag-manager__row').count()) === 0 &&
+    (await page.locator('.tag-manager__empty').isVisible()),
+  String(await page.locator('.tag-manager__row').count()),
+);
 await page.getByRole('textbox', { name: 'New tag name' }).fill('Board Pack');
 await page.getByRole('button', { name: 'Create tag' }).click();
 await page.waitForTimeout(150);

@@ -14,11 +14,27 @@ top when cutting a release — do not edit a released section.
 
 - Auto-create normalized, deduplicated library tags from meaningful PowerPoint
   section names on import and apply each section's tag to every slide in that
-  section with `section` provenance and score 1; generic placeholder names
-  (`Section 1`, `Untitled Section`, numeric-only) stay as suggestions, repeated
-  or re-matched sections reuse one deterministic tag, re-imports stay
-  idempotent, manual tags and dismissals still win, and decks without sections
-  fall back to the existing signals.
+  section with `section` provenance and score 1; ignored/placeholder names
+  (configurable list defaulting to `Untitled`, `Untitled Section`,
+  `Default Section`, plus blank, numeric-only and generic `Section 1`/`Slide 1`
+  style names) are dropped entirely with no tag or suggestion, repeated or
+  re-matched sections reuse one deterministic tag, re-imports stay idempotent,
+  manual tags and dismissals still win, and decks without sections fall back to
+  the existing signals. Settings adds a section auto-tagging toggle (default
+  on; when off section names stay suggestions) and an editable ignored-names
+  list, persisted locally and round-tripped through workspace bundles.
+- Add a **Needs review** review inbox and inline suggestion chips: slides with
+  no applied tag (including slides carrying only low-confidence suggestions)
+  lead under **Needs review** and in the tag filter instead of "Untagged", while
+  tagged slides still list once under their primary tag. Slide cards show their
+  pending suggestions directly as one-click Accept/Create and Dismiss chips with
+  a visible signal reason, keyboard accessible and no longer hidden behind the
+  tag popover; accepting still creates a proposed tag when needed and both
+  actions record snapshots and keep dismissals across re-imports.
+- Start new libraries with an **empty tag vocabulary** instead of four
+  hardcoded default tags; vocabulary grows from user actions, accepted
+  suggestions and section evolution. Existing libraries keep their stored tags
+  and workspace/schema compatibility is unchanged.
 - Add durable per-library **Trash** and **Changelog**: deleting a slide (or its
   only version) moves the full slide into Trash with an immediate Undo toast;
   deleting one version moves the current pointer to the nearest active version;
@@ -67,8 +83,8 @@ top when cutting a release — do not edit a released section.
   shared tag popover on cards, group headers and bulk selection supports search,
   partial states, quick create-and-add and up to four suggestions; cards show
   removable chips (manual vs dashed auto provenance with signal tooltip), bulk
-  and group actions work across selection/groups including Untagged, and
-  Suggest tags for untagged slides runs vocabulary/similarity/topic signals
+  and group actions work across selection/groups including Needs review, and
+  Suggest tags for slides needing review runs vocabulary/similarity/topic signals
   with Undo. All tag vocabulary and provenance persists.
 - Add deterministic offline **slide classification and source context**:
   version roles (title/agenda/divider/content/closing/legal/team) and content

@@ -33,6 +33,7 @@ import {
 } from '../../lib/tags.ts';
 import { primaryTag } from '../../lib/grouping.ts';
 import { hashSlides } from '../../lib/hash.ts';
+import { normalizeLibraryCollection } from '../../lib/schema.ts';
 import { sampleRepository } from '../fixtures/repository.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -545,6 +546,23 @@ describe('suggestion acceptance and dismissal in libraries', () => {
     expect(rerun.tagIds).not.toContain('metrics');
     expect(tagSuggestionsOf(rerun).some((entry) => entry.tagId === 'metrics')).toBe(false);
     expect(rerun.dismissedTagIds).toContain('metrics');
+  });
+
+  it('keeps dismissals through storage normalization and blocks re-suggestion', () => {
+    const repo = suggestionRepo();
+    const dismissed = dismissTagSuggestionInLibrary(repo, 'slide-1', 'metrics');
+    const normalized = normalizeLibraryCollection({
+      libraries: [dismissed],
+      activeId: dismissed.id,
+    });
+    const persisted = normalized.libraries[0]!;
+    expect(persisted.slides[0]?.dismissedTagIds).toEqual(['metrics']);
+    const rerun = applyTagCandidates(persisted.slides[0]!, [
+      { tagId: 'metrics', signal: 'vocabulary', score: 0.9, decision: 'apply' },
+      { tagId: 'metrics', signal: 'vocabulary', score: 0.45, decision: 'suggest' },
+    ]);
+    expect(tagSuggestionsOf(rerun).some((entry) => entry.tagId === 'metrics')).toBe(false);
+    expect(rerun.tagIds).not.toContain('metrics');
   });
 });
 
