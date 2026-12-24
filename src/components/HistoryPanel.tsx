@@ -4,6 +4,7 @@ import { resolveCurrentVersion } from '../lib/selection.ts';
 import { formatUpdatedAt } from '../lib/format.ts';
 import { currentIdNamespace } from '../lib/ids.ts';
 import { slideForTrashEntry, type HistoryStatus } from '../lib/trash.ts';
+import { activityOriginLabel } from '../lib/sync/activity.ts';
 import { SlideThumb } from './SlideThumb.tsx';
 import {
   HistoryIcon,
@@ -287,7 +288,7 @@ export function HistoryPanel({
                     {upstream ? (
                       <span
                         className="history-activity__badge history-activity__badge--upstream"
-                        title={`Created in another window or device (${entry.originDeviceId})`}
+                        title={`Created in another window or device (${activityOriginLabel(entry) ?? entry.originDeviceId ?? 'another device'})`}
                       >
                         Upstream
                       </span>

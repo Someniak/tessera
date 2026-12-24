@@ -299,6 +299,9 @@ function normalizeActivityEntry(value: unknown): ActivityEntry | undefined {
     ...(typeof raw.originDeviceId === 'string' && raw.originDeviceId.trim() !== ''
       ? { originDeviceId: raw.originDeviceId }
       : {}),
+    ...(typeof raw.originDeviceLabel === 'string' && raw.originDeviceLabel.trim() !== ''
+      ? { originDeviceLabel: raw.originDeviceLabel.trim() }
+      : {}),
     ...(typeof raw.slideId === 'string' ? { slideId: raw.slideId } : {}),
     ...(typeof raw.versionNumber === 'number' ? { versionNumber: raw.versionNumber } : {}),
     ...(typeof raw.trashEntryId === 'string' ? { trashEntryId: raw.trashEntryId } : {}),

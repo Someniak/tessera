@@ -543,8 +543,8 @@ saved in an IndexedDB database named `tessera`:
 When a sync folder is connected, the chosen directory handle is stored in
 IndexedDB under `state/syncHandle` and the folded CRDT cache plus seen-file
 index are kept under `state/syncState:<workspaceId>`. The per-profile device id,
-sequence/HLC watermark and seen filenames live in localStorage only and are
-never written to the shared folder.
+friendly display label, sequence/HLC watermark and seen filenames live in
+localStorage only and are never written to the shared folder as identity.
 
 Derived thumbnail rasters live in a separate IndexedDB database,
 `tessera-thumbnails` (`thumbnails` store, keyed by cache key including raster
@@ -598,8 +598,10 @@ network call:
   the page is visible and on focus/visibility, merging changes into open windows
   and other people’s open windows without a reload. Concurrent offline edits
   converge by CRDT fold instead of conflict copies; the Workspace panel shows
-  **Syncing…**, **Connected** with the last sync time, **Needs permission**
-  after reload or browser restart, and **Sync error** with Reconnect/Disconnect.
+  **Syncing…**, **Connected** with the last sync time and a **Sync now** action
+  that flushes pending local edits and polls remote layers through the same
+  serialized queue, **Needs permission** after reload or browser restart, and
+  **Sync error** with Reconnect/Sync now/Disconnect.
 - **Workspace bundle** — the Workspace panel downloads one `.zip` containing
   `manifest.json`, `workspace.json` and the original `decks/*.pptx`. It is the
   manual archive, email, transfer or fallback option when live sync is
@@ -655,14 +657,18 @@ default-version pointers, split/return markers, settings, Trash payloads,
 Changelog action entries and the Revert/Forward cursor; every library action
 appends a changelog entry locally and syncs its metadata through the same
 op/fold pipeline, while each client keeps its own history snapshots for
-revert/forward. Entries carry their origin device id, and the Changelog marks
-entries received from another window/device with an **Upstream** badge.
+revert/forward. Entries carry their origin device id for matching plus a
+friendly per-profile label (for example `Blue Fox 42`) stored locally and
+copied into activity metadata; the Changelog marks entries received from
+another window/device with an **Upstream** badge whose tooltip shows the
+friendly label, falling back to the short device id for legacy entries.
 History snapshots, active library choice and transient UI state
 remain local-only. Undo/Trash restore of
 deleted slides, merge undo and split-return undo propagate through explicit
 `slide.restore` ops plus target reversals (including reconciling edits made
 before a delete); library deletion remains a permanent tombstone. Per-profile
-device identity, sequence and HLC state persist locally and are never synced.
+device identity, friendly display label, sequence and HLC state persist locally
+and are never synced as identity.
 Safari/Firefox fall back clearly to workspace bundles. See
 [docs/sync-format.md](docs/sync-format.md) for the format, op mapping and sync
 scope.

@@ -213,6 +213,9 @@ function normaliseActivitySyncValue(raw: unknown): ActivitySyncValue | undefined
     ...(typeof value.originDeviceId === 'string' && value.originDeviceId.trim() !== ''
       ? { originDeviceId: value.originDeviceId }
       : {}),
+    ...(typeof value.originDeviceLabel === 'string' && value.originDeviceLabel.trim() !== ''
+      ? { originDeviceLabel: value.originDeviceLabel.trim() }
+      : {}),
     ...(typeof value.slideId === 'string' ? { slideId: value.slideId } : {}),
     ...(typeof value.versionNumber === 'number' && Number.isFinite(value.versionNumber)
       ? { versionNumber: value.versionNumber }

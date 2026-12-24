@@ -22,9 +22,73 @@ export interface SyncLocalStore {
 }
 
 const DEVICE_ID_KEY = 'tessera:sync:deviceId:v1';
+const DEVICE_LABEL_KEY = 'tessera:sync:deviceLabel:v1';
 const META_PREFIX = 'tessera:sync:meta:v1:';
 
 let fallbackDeviceId: string | null = null;
+let fallbackDeviceLabel: string | null = null;
+
+const DEVICE_ADJECTIVES = [
+  'Amber',
+  'Blue',
+  'Bold',
+  'Bright',
+  'Calm',
+  'Cedar',
+  'Clear',
+  'Coral',
+  'Dusk',
+  'Ember',
+  'Golden',
+  'Hazel',
+  'Indigo',
+  'Ivory',
+  'Jade',
+  'Lucky',
+  'Maple',
+  'Misty',
+  'Noble',
+  'Opal',
+  'Pearl',
+  'Pine',
+  'Quiet',
+  'Rapid',
+  'Red',
+  'Silver',
+  'Slate',
+  'Solar',
+  'Swift',
+  'Teal',
+  'Violet',
+  'Warm',
+];
+
+const DEVICE_NOUNS = [
+  'Badger',
+  'Comet',
+  'Dolphin',
+  'Eagle',
+  'Falcon',
+  'Fox',
+  'Heron',
+  'Kestrel',
+  'Lark',
+  'Lynx',
+  'Marten',
+  'Otter',
+  'Owl',
+  'Panda',
+  'Puffin',
+  'Robin',
+  'Sparrow',
+  'Stag',
+  'Swan',
+  'Tiger',
+  'Whale',
+  'Wolf',
+  'Wren',
+  'Yak',
+];
 
 function randomHex(byteCount: number): string {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -56,6 +120,36 @@ export function getOrCreateDeviceId(): string {
   } catch {
     if (!fallbackDeviceId) fallbackDeviceId = `d${randomHex(8)}`;
     return fallbackDeviceId;
+  }
+}
+
+function randomIndex(length: number): number {
+  return parseInt(randomHex(4), 16) % length;
+}
+
+function makeDeviceLabel(): string {
+  const adjective = DEVICE_ADJECTIVES[randomIndex(DEVICE_ADJECTIVES.length)]!;
+  const noun = DEVICE_NOUNS[randomIndex(DEVICE_NOUNS.length)]!;
+  const number = 10 + randomIndex(90);
+  return `${adjective} ${noun} ${number}`;
+}
+
+/**
+ * Stable, friendly per-profile device label shown to collaborators in the
+ * shared Changelog. It is generated and stored in localStorage only, like the
+ * device id, and is never used as identity or written as sync metadata on its
+ * own; activity entries carry a copy so other profiles can read it.
+ */
+export function getOrCreateDeviceLabel(): string {
+  try {
+    const existing = window.localStorage.getItem(DEVICE_LABEL_KEY)?.trim();
+    if (existing && /^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/.test(existing)) return existing;
+    const created = makeDeviceLabel();
+    window.localStorage.setItem(DEVICE_LABEL_KEY, created);
+    return created;
+  } catch {
+    if (!fallbackDeviceLabel) fallbackDeviceLabel = makeDeviceLabel();
+    return fallbackDeviceLabel;
   }
 }
 
