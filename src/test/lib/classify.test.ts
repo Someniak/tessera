@@ -21,6 +21,7 @@ import {
   resolvedRoleInfo,
   resolvedVisual,
   setClassificationOverrideInLibrary,
+  setClassificationOverridesInLibrary,
 } from '../../lib/classify.ts';
 import {
   buildSourceContext,
@@ -704,6 +705,37 @@ describe('persistence, hash and workspace round-trips', () => {
     expect(legacy?.classificationOverrides).toBeUndefined();
     expect(legacy?.versions[0]?.classification).toBeUndefined();
     expect(legacy?.versions[0]?.sourceContext).toBeUndefined();
+  });
+
+  it('applies a bulk classification override update to selected slides only', () => {
+    const repo = sampleRepository();
+    const changed = setClassificationOverridesInLibrary(
+      repo,
+      ['slide-1', 'slide-3', 'missing'],
+      { role: 'content', contentType: 'chart' },
+      new Date(NOW),
+    );
+    expect(changed.slides.find((slide) => slide.id === 'slide-1')?.classificationOverrides).toEqual({
+      role: 'content',
+      contentType: 'chart',
+    });
+    expect(changed.slides.find((slide) => slide.id === 'slide-3')?.classificationOverrides).toEqual({
+      role: 'content',
+      contentType: 'chart',
+    });
+    expect(changed.slides.find((slide) => slide.id === 'slide-2')?.classificationOverrides).toBeUndefined();
+    expect(
+      setClassificationOverridesInLibrary(changed, ['slide-1', 'slide-3'], {
+        role: 'content',
+        contentType: 'chart',
+      }),
+    ).toBe(changed);
+    const clearedRole = setClassificationOverridesInLibrary(changed, ['slide-1'], {
+      role: null,
+    });
+    expect(clearedRole.slides.find((slide) => slide.id === 'slide-1')?.classificationOverrides).toEqual({
+      contentType: 'chart',
+    });
   });
 
   it('includes classification, context and overrides in the slide hash', () => {

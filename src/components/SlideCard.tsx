@@ -26,7 +26,7 @@ import { SlideThumb } from './SlideThumb.tsx';
 import { SlideHoverPreview } from './SlidePreviewOverlay.tsx';
 import { TagPicker } from './TagPicker.tsx';
 import { SlideDetailsEditor } from './SlideDetailsEditor.tsx';
-import { CheckIcon, CloseIcon, TrashIcon, VersionsIcon } from './icons.tsx';
+import { CheckIcon, CloseIcon, StarIcon, TrashIcon, VersionsIcon } from './icons.tsx';
 
 export interface CardMatch {
   titleRanges: readonly TextRange[];
@@ -202,6 +202,21 @@ function SlideCardView({
           ) : null}
           <span className="card__time">
             <span className="card__version">v{version.version}</span>
+            {version.pinned ? (
+              <span
+                className="card__version-pin"
+                title={
+                  version.note ? `Pinned version — ${version.note}` : 'Pinned version'
+                }
+              >
+                <StarIcon size={11} />
+              </span>
+            ) : null}
+            {version.note && !version.pinned ? (
+              <span className="card__version-note" title={`Version note — ${version.note}`}>
+                note
+              </span>
+            ) : null}
             <span className="card__time-dot" aria-hidden />
             {formatUpdatedAt(version.updatedAt)}
           </span>

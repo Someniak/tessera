@@ -23,6 +23,10 @@ import {
 import { normalizeAutoTagSettings } from './autotag.ts';
 import { normalizeSourceContext } from './source.ts';
 import { normalizeDuplicateExclusions } from './duplicates.ts';
+import {
+  normalizeSpeakerNotes,
+  normalizeVersionNote,
+} from './versionMeta.ts';
 
 /** Shape checks shared by IndexedDB hydration and workspace bundle imports. */
 export function isLibraryCollection(value: unknown): value is LibraryCollection {
@@ -80,13 +84,25 @@ function isSlide(value: unknown): boolean {
 }
 
 function normalizeVersionMetadata(version: SlideVersion): SlideVersion {
-  const { classification: rawClassification, sourceContext: rawContext, ...rest } = version;
+  const {
+    classification: rawClassification,
+    sourceContext: rawContext,
+    notes: rawNotes,
+    pinned: rawPinned,
+    note: rawNote,
+    ...rest
+  } = version;
   const classification = normalizeVersionClassification(rawClassification);
   const sourceContext = normalizeSourceContext(rawContext);
+  const notes = normalizeSpeakerNotes(rawNotes);
+  const note = normalizeVersionNote(rawNote);
   return {
     ...rest,
     ...(classification ? { classification } : {}),
     ...(sourceContext ? { sourceContext } : {}),
+    ...(notes ? { notes } : {}),
+    ...(rawPinned === true ? { pinned: true } : {}),
+    ...(note ? { note } : {}),
   };
 }
 

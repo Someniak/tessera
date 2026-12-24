@@ -71,8 +71,10 @@ import {
 import {
   restoreVersion,
   returnSplitVersion,
+  setVersionAnnotation,
   splitReturnInfo,
   splitVersionToNewSlide,
+  type VersionAnnotationUpdate,
 } from './lib/versions.ts';
 import { keepSlidesSeparateGroup, mergeSlidesInto } from './lib/duplicates.ts';
 import {
@@ -96,6 +98,7 @@ import {
   normalizeClassifierSettings,
   setActiveClassifierSettings,
   setClassificationOverrideInLibrary,
+  setClassificationOverridesInLibrary,
   type ClassificationOverrideUpdate,
   type ClassifierSettings,
 } from './lib/classify.ts';
@@ -185,7 +188,7 @@ interface PendingImportReview {
 
 interface ImportReviewDecision {
   apply: boolean;
-  skipUnchanged: boolean;
+  includedByFile?: readonly (readonly number[])[] | undefined;
 }
 
 export function App() {
@@ -229,7 +232,6 @@ export function App() {
   const [fileName, setFileName] = useState('Presentation.pptx');
   const [dragActive, setDragActive] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImportReview | null>(null);
-  const [skipUnchanged, setSkipUnchanged] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -1173,6 +1175,47 @@ export function App() {
     [mutateActiveLibrary],
   );
 
+  const handleBulkClassify = useCallback(
+    (slideIds: readonly string[], update: ClassificationOverrideUpdate): void => {
+      if (slideIds.length === 0) return;
+      const label = `${slideIds.length} slide${slideIds.length === 1 ? '' : 's'}`;
+      mutateActiveLibrary(
+        (repo) => setClassificationOverridesInLibrary(repo, slideIds, update),
+        `Classification updated for ${label}`,
+        'classification',
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleSetVersionAnnotation = useCallback(
+    (
+      slideId: string,
+      versionNumber: number,
+      update: VersionAnnotationUpdate,
+    ): void => {
+      const library = activeLibrary(collectionRef.current);
+      const slide = library.slides.find((entry) => entry.id === slideId);
+      const version = slide?.versions.find((entry) => entry.version === versionNumber);
+      if (!slide || !version) return;
+      const title = version.title;
+      let message = `Updated v${versionNumber} of “${title}”`;
+      if ('pinned' in update) {
+        message = update.pinned
+          ? `Pinned v${versionNumber} of “${title}”`
+          : `Unpinned v${versionNumber} of “${title}”`;
+      } else if ('note' in update) {
+        message = `Version note updated on v${versionNumber} of “${title}”`;
+      }
+      mutateActiveLibrary(
+        (repo) => setVersionAnnotation(repo, slideId, versionNumber, update),
+        message,
+        'version',
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
   const handleRestoreVersion = useCallback(
     (slideId: string, versionNumber: number): void => {
       const previous = collectionRef.current;
@@ -1307,6 +1350,39 @@ export function App() {
           pushNotice('Delete undone.');
         },
       });
+    },
+    [pushNotice],
+  );
+
+  const handleBulkDeleteSlides = useCallback(
+    (slideIds: readonly string[]): void => {
+      if (slideIds.length === 0) return;
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const result = deleteSlidesFromLibrary(library, slideIds);
+      if (result.entries.length === 0) return;
+      const next = updateActive(previous, () => result.repository);
+      collectionRef.current = next;
+      setCollection(next);
+      const removed = new Set(result.entries.map((entry) => entry.slide.id));
+      setSelectedIds((selected) =>
+        selected.some((id) => removed.has(id))
+          ? selected.filter((id) => !removed.has(id))
+          : selected,
+      );
+      const count = result.entries.length;
+      pushNotice(
+        `Moved ${count} slide${count === 1 ? '' : 's'} to Trash.`,
+        'success',
+        {
+          label: 'Undo',
+          onClick: () => {
+            collectionRef.current = previous;
+            setCollection(previous);
+            pushNotice('Delete undone.');
+          },
+        },
+      );
     },
     [pushNotice],
   );
@@ -1505,16 +1581,19 @@ export function App() {
     }
   }, [plan, fileName, pushNotice]);
 
-  const handleConfirmImportReview = useCallback(() => {
-    const resolve = importReviewResolveRef.current;
-    if (!resolve) return;
-    resolve({ apply: true, skipUnchanged });
-  }, [skipUnchanged]);
+  const handleConfirmImportReview = useCallback(
+    (includedByFile: readonly (readonly number[])[]) => {
+      const resolve = importReviewResolveRef.current;
+      if (!resolve) return;
+      resolve({ apply: true, includedByFile });
+    },
+    [],
+  );
 
   const handleCancelImportReview = useCallback(() => {
     const resolve = importReviewResolveRef.current;
     if (!resolve) return;
-    resolve({ apply: false, skipUnchanged: true });
+    resolve({ apply: false });
   }, []);
 
   const processImportBatch = useCallback(
@@ -1532,7 +1611,6 @@ export function App() {
       setSettingsOpen(false);
       setHistoryOpen(false);
       setActiveTool(null);
-      setSkipUnchanged(true);
       importReviewIdRef.current += 1;
       const token = importReviewIdRef.current;
       const decision = await new Promise<ImportReviewDecision>((resolve) => {
@@ -1543,14 +1621,21 @@ export function App() {
       setPendingImport(null);
       clearPreviewPresentations();
       if (!decision.apply) return;
-      if (
-        decision.skipUnchanged &&
-        review.counts.new + review.counts.changed === 0
-      ) {
-        return;
-      }
 
-      const prepared = requests.map((request) => {
+      const selectedRequests = requests
+        .map((request, fileIndex) => {
+          const included = decision.includedByFile?.[fileIndex];
+          if (included === undefined) return request;
+          return { ...request, includedSlideIndexes: included };
+        })
+        .filter(
+          (request) =>
+            request.includedSlideIndexes === undefined ||
+            request.includedSlideIndexes.length > 0,
+        );
+      if (selectedRequests.length === 0) return;
+
+      const prepared = selectedRequests.map((request) => {
         const deck = request.bytes ? storeDeck(request.fileName, request.bytes) : undefined;
         return {
           request: deck ? { ...request, deckId: deck.id } : request,
@@ -1570,7 +1655,6 @@ export function App() {
       const applied = applyImportBatch(
         previous,
         prepared.map((entry) => entry.request),
-        { skipUnchanged: decision.skipUnchanged },
       );
       const importMessage = `Import: ${prepared
         .map((entry) => entry.request.fileName)
@@ -2257,7 +2341,10 @@ export function App() {
             onDismissSuggestions={handleDismissSuggestions}
             suggestionSlides={assistantSuggestionSlides}
             onSetClassification={handleSetClassification}
+            onBulkClassify={handleBulkClassify}
             onDeleteSlide={handleDeleteSlide}
+            onBulkDelete={handleBulkDeleteSlides}
+            onSetVersionAnnotation={handleSetVersionAnnotation}
             onDeleteVersion={handleDeleteVersion}
             onRestoreVersion={handleRestoreVersion}
             onSplitVersion={handleSplitVersion}
@@ -2298,8 +2385,6 @@ export function App() {
                 requests={pendingImport.requests}
                 reviewKey={String(pendingImport.token)}
                 failures={pendingImport.failures}
-                skipUnchanged={skipUnchanged}
-                onSkipUnchangedChange={setSkipUnchanged}
                 onConfirm={handleConfirmImportReview}
                 onCancel={handleCancelImportReview}
               />

@@ -4,7 +4,8 @@ import type { Slide, SlideVersion } from '../lib/types.ts';
 import { formatUpdatedAt } from '../lib/format.ts';
 import { normalizeSourceContext, slideProvenance } from '../lib/source.ts';
 import { resolveCurrentVersion } from '../lib/selection.ts';
-import type { SplitReturnInfo } from '../lib/versions.ts';
+import type { SplitReturnInfo, VersionAnnotationUpdate } from '../lib/versions.ts';
+import { normalizeVersionNote } from '../lib/versionMeta.ts';
 import { compareVersions, type VersionDiffBox } from '../lib/versionDiff.ts';
 import { SlideThumb } from './SlideThumb.tsx';
 import {
@@ -15,6 +16,7 @@ import {
   OpenIcon,
   RestoreIcon,
   SplitIcon,
+  StarIcon,
   TrashIcon,
 } from './icons.tsx';
 
@@ -65,6 +67,9 @@ interface SlideLightboxProps {
   onRestoreVersion?: ((versionNumber: number) => void) | undefined;
   onSplitVersion?: ((versionNumber: number) => void) | undefined;
   onDeleteVersion?: ((versionNumber: number) => void) | undefined;
+  onSetVersionAnnotation?:
+    | ((versionNumber: number, update: VersionAnnotationUpdate) => void)
+    | undefined;
   onReturnSplit?: ((sourceSlideId: string, versionNumber: number) => void) | undefined;
   onOpenSlide?: ((slideId: string) => void) | undefined;
   resolveSplitReturn?:
@@ -112,6 +117,7 @@ export function SlideLightbox({
   onRestoreVersion,
   onSplitVersion,
   onDeleteVersion,
+  onSetVersionAnnotation,
   onReturnSplit,
   onOpenSlide,
   resolveSplitReturn,
@@ -136,6 +142,7 @@ export function SlideLightbox({
   const [afterNumber, setAfterNumber] = useState(defaultAfter.version);
   const [highlight, setHighlight] = useState(true);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(current.note ?? '');
   const actionsMenuRef = useRef<HTMLDivElement>(null);
   const previousSlideId = useRef(slide.id);
 
@@ -165,6 +172,23 @@ export function SlideLightbox({
     versions.find((version) => version.version === beforeNumber) ?? defaultBefore;
   const afterVersion =
     versions.find((version) => version.version === afterNumber) ?? defaultAfter;
+
+  useEffect(() => {
+    setNoteDraft(selectedVersion.note ?? '');
+  }, [selectedVersion.version, selectedVersion.note, slide.id]);
+
+  const commitNote = () => {
+    const normalized = normalizeVersionNote(noteDraft) ?? '';
+    const existing = normalizeVersionNote(selectedVersion.note) ?? '';
+    if (normalized === existing) {
+      setNoteDraft(normalized);
+      return;
+    }
+    onSetVersionAnnotation?.(selectedVersion.version, {
+      note: normalized === '' ? null : normalized,
+    });
+    setNoteDraft(normalized);
+  };
   const comparison = useMemo(
     () => compareVersions(beforeVersion, afterVersion),
     [beforeVersion, afterVersion],
@@ -431,7 +455,7 @@ export function SlideLightbox({
                       selectedVersion.version === version.version ? ' is-active' : ''
                     }${version.version === current.version ? ' is-current' : ''}${
                       version.movedOffTo ? ' is-moved-off' : ''
-                    }${
+                    }${version.pinned ? ' is-pinned' : ''}${
                       versionDeckName(version) === selectedDeckName ? ' is-in-active-deck' : ''
                     }`}
                     data-deck={versionDeckName(version)}
@@ -441,17 +465,22 @@ export function SlideLightbox({
                       version.movedOffTo
                         ? `v${version.version}${
                             version.version === current.version ? ' (current)' : ''
-                          } (moved off)`
+                          }${version.pinned ? ' (pinned)' : ''} (moved off)`
                         : version.version === current.version
-                          ? `v${version.version} (current)`
-                          : `v${version.version}`
+                          ? `v${version.version} (current)${version.pinned ? ' (pinned)' : ''}`
+                          : `v${version.version}${version.pinned ? ' (pinned)' : ''}`
                     }
                     title={`${versionLabel(version)}${
+                      version.pinned ? ' · Pinned' : ''
+                    }${version.note ? ` · ${version.note}` : ''}${
                       version.movedOffTo ? ' · Moved off' : ''
                     }`}
                     onClick={() => setSelectedVersionNumber(version.version)}
                     key={version.version}
                   >
+                    {version.pinned ? (
+                      <StarIcon size={10} className="slide-lightbox__version-star" />
+                    ) : null}
                     v{version.version}
                   </button>
                 ))}
@@ -576,6 +605,64 @@ export function SlideLightbox({
           </div>
         ) : null}
 
+        {!compareMode && onSetVersionAnnotation ? (
+          <div className="slide-lightbox__annotation-bar">
+            <button
+              type="button"
+              className={`btn btn--ghost btn--sm slide-lightbox__pin-btn${
+                selectedVersion.pinned ? ' is-pinned' : ''
+              }`}
+              aria-pressed={selectedVersion.pinned === true}
+              aria-label={
+                selectedVersion.pinned
+                  ? `Unpin v${selectedVersion.version}`
+                  : `Pin v${selectedVersion.version}`
+              }
+              onClick={() =>
+                onSetVersionAnnotation(selectedVersion.version, {
+                  pinned: selectedVersion.pinned !== true,
+                })
+              }
+            >
+              <StarIcon
+                size={15}
+                className={
+                  selectedVersion.pinned ? 'slide-lightbox__pin-icon is-pinned' : 'slide-lightbox__pin-icon'
+                }
+              />
+              <span>{selectedVersion.pinned ? 'Pinned' : 'Pin version'}</span>
+            </button>
+            <label className="slide-lightbox__note-field">
+              <span>Note</span>
+              <input
+                type="text"
+                value={noteDraft}
+                maxLength={200}
+                placeholder="Add a short note…"
+                aria-label={`Note for v${selectedVersion.version}`}
+                onChange={(event) => setNoteDraft(event.target.value)}
+                onBlur={commitNote}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    commitNote();
+                    event.currentTarget.blur();
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setNoteDraft(selectedVersion.note ?? '');
+                  }
+                }}
+              />
+            </label>
+            {selectedVersion.note ? (
+              <span className="slide-lightbox__note-saved" title={selectedVersion.note}>
+                Saved note
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
         {compareMode ? (
           <div className="slide-lightbox__stage slide-lightbox__stage--compare">
             <div className="slide-lightbox__compare">
@@ -654,6 +741,7 @@ export function SlideLightbox({
           </div>
         ) : (
           <div className="slide-lightbox__stage">
+            <div className="slide-lightbox__single-wrap">
             <div
               className={`slide-lightbox__single-frame${
                 selectedVersion.movedOffTo ? ' is-moved-off' : ''
@@ -773,6 +861,20 @@ export function SlideLightbox({
                   )}
                 </div>
               ) : null}
+            </div>
+            {selectedVersion.notes && selectedVersion.notes.length > 0 ? (
+              <section
+                className="slide-lightbox__notes"
+                aria-label={`Speaker notes for v${selectedVersion.version}`}
+              >
+                <span className="slide-lightbox__notes-label">Speaker notes</span>
+                {selectedVersion.notes.map((line, index) => (
+                  <p className="slide-lightbox__note-line" key={index}>
+                    {line}
+                  </p>
+                ))}
+              </section>
+            ) : null}
             </div>
           </div>
         )}

@@ -10,6 +10,7 @@ import type {
 import { normalizeClassifierSettings } from '../classify.ts';
 import { normalizeAutoTagSettings } from '../autotag.ts';
 import { clampScore, isTagSignal } from '../tags.ts';
+import { normalizeSpeakerNotes, normalizeVersionNote } from '../versionMeta.ts';
 import { canonicalJson, cloneJson } from './canonical.ts';
 import { compareHlc } from './hlc.ts';
 import { sha256Text } from './sha256.ts';
@@ -25,6 +26,7 @@ import {
   emptyLibraryState,
   emptySlideState,
   emptyTagState,
+  liveEntries,
   lwwSet,
   orSetAdd,
   orSetRemove,
@@ -147,7 +149,26 @@ function normaliseSuggestion(value: {
 }
 
 function cloneVersion(version: VersionInput): VersionValue {
-  return cloneJson(version) as VersionValue;
+  const cloned = cloneJson(version) as VersionValue;
+  const notes = normalizeSpeakerNotes(cloned.notes);
+  const note = normalizeVersionNote(cloned.note);
+  const result: VersionValue = { ...cloned };
+  if (notes) result.notes = notes;
+  else delete result.notes;
+  if (cloned.pinned === true) result.pinned = true;
+  else delete result.pinned;
+  if (note) result.note = note;
+  else delete result.note;
+  return result;
+}
+
+function stateVersionContentKey(version: VersionValue): string {
+  const { pinned: _pinned, note: _note, ...content } = version;
+  const notes = normalizeSpeakerNotes(content.notes);
+  const normalized: VersionValue = { ...content };
+  if (notes) normalized.notes = notes;
+  else delete normalized.notes;
+  return canonicalJson(normalized);
 }
 
 /**
@@ -573,6 +594,31 @@ function applySlideOp(
         op.id,
         versionKey,
       );
+      return true;
+    }
+    case 'slide.version.annotate': {
+      const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
+      if (slideId === '') return false;
+      const versionKey =
+        typeof payload.versionKey === 'string' ? payload.versionKey : '';
+      if (versionKey === '') return false;
+      const slide = ensureSlide(library, slideId);
+      for (const entry of liveEntries(slide.versions)) {
+        if (stateVersionContentKey(entry.value) !== versionKey) continue;
+        const updated: VersionValue = { ...entry.value };
+        if (Object.prototype.hasOwnProperty.call(payload, 'pinned')) {
+          if (payload.pinned === true) updated.pinned = true;
+          else delete updated.pinned;
+        }
+        if (Object.prototype.hasOwnProperty.call(payload, 'note')) {
+          const note = normalizeVersionNote(payload.note);
+          if (note) updated.note = note;
+          else delete updated.note;
+        }
+        if (canonicalJson(updated) !== canonicalJson(entry.value)) {
+          orSetAdd(slide.versions, entry.addId, op.hlc, updated);
+        }
+      }
       return true;
     }
     case 'slide.splitMarkers.set': {

@@ -40,6 +40,12 @@ export interface ImportRequest {
   bytes?: ArrayBuffer | undefined;
   /** Deck store id, assigned by the caller before filing. */
   deckId?: string | undefined;
+  /**
+   * Optional zero-based slide indexes to import from this deck. Omitted means
+   * every slide. Retained deck context (sections, neighbours, source index)
+   * still comes from the full parsed slide list.
+   */
+  includedSlideIndexes?: readonly number[] | undefined;
 }
 
 /**
@@ -285,7 +291,12 @@ function applyRequest(
     if (!touchedSlideIds.includes(slideId)) touchedSlideIds.push(slideId);
   };
 
+  const includedSlideIndexes =
+    request.includedSlideIndexes !== undefined
+      ? new Set(request.includedSlideIndexes)
+      : undefined;
   for (const [index, imported] of request.slides.entries()) {
+    if (includedSlideIndexes && !includedSlideIndexes.has(index)) continue;
     const source = request.deckId ? { deckId: request.deckId, index } : undefined;
     const sourceContext = buildSourceContext(request.slides, index, request.fileName);
     const classified = classifyImportedSlide(imported, {
@@ -317,6 +328,7 @@ function applyRequest(
         classification: classified.version,
         sourceContext,
         ...(imported.preview ? { preview: imported.preview } : {}),
+        ...(imported.notes ? { notes: [...imported.notes] } : {}),
         ...(source ? { source } : {}),
         ...(imported.contentHash ? { contentHash: imported.contentHash } : {}),
       };
@@ -399,6 +411,7 @@ function applyRequest(
             classification: classified.version,
             sourceContext,
             ...(imported.preview ? { preview: imported.preview } : {}),
+            ...(imported.notes ? { notes: [...imported.notes] } : {}),
             ...(source ? { source } : {}),
             ...(imported.contentHash ? { contentHash: imported.contentHash } : {}),
           },

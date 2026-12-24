@@ -1,4 +1,12 @@
-import { useCallback, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import type { ImportRequest, ImportReview, ImportReviewSlide } from '../lib/import.ts';
 import type { IngestFailure } from '../lib/ingest.ts';
 import { getDeck } from '../lib/decks.ts';
@@ -6,7 +14,7 @@ import type { SlidePreview, SlideSource } from '../lib/types.ts';
 import { useNearViewport } from '../lib/viewport.ts';
 import { RenderedSlide } from './RenderedSlide.tsx';
 import { SlidePreviewCanvas } from './SlidePreview.tsx';
-import { AlertIcon } from './icons.tsx';
+import { AlertIcon, CloseIcon } from './icons.tsx';
 
 interface ImportReviewPanelProps {
   review: ImportReview;
@@ -14,9 +22,7 @@ interface ImportReviewPanelProps {
   /** Unique per review so pending preview presentations never collide. */
   reviewKey: string;
   failures: readonly IngestFailure[];
-  skipUnchanged: boolean;
-  onSkipUnchangedChange: (skip: boolean) => void;
-  onConfirm: () => void;
+  onConfirm: (includedByFile: readonly (readonly number[])[]) => void;
   onCancel: () => void;
 }
 
@@ -26,20 +32,26 @@ const STATUS_LABEL: Record<ImportReviewSlide['status'], string> = {
   unchanged: 'Unchanged',
 };
 
-function PreviewShot({
+function slideKey(fileIndex: number, slideIndex: number): string {
+  return `${fileIndex}:${slideIndex}`;
+}
+
+function PreviewFrame({
   preview,
   source,
   bytes,
   title,
   label,
+  onExpand,
 }: {
   preview: SlidePreview | undefined;
   source?: SlideSource | undefined;
   bytes?: ArrayBuffer | undefined;
   title: string;
   label: string;
+  onExpand?: (() => void) | undefined;
 }) {
-  const { ref: frameRef, near } = useNearViewport<HTMLSpanElement>('600px');
+  const { ref, near } = useNearViewport<HTMLSpanElement>('600px');
   const [aspect, setAspect] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const canRender =
@@ -57,40 +69,187 @@ function PreviewShot({
   const onReady = useCallback(() => setReady(true), []);
   const onNotReady = useCallback(() => setReady(false), []);
 
+  const content = (
+    <>
+      {showLive ? null : preview ? (
+        <SlidePreviewCanvas preview={preview} />
+      ) : (
+        <span className="import-review__shot-fallback">
+          {canRender ? 'Rendering preview…' : 'No preview available'}
+        </span>
+      )}
+      {near && canRender && source ? (
+        <RenderedSlide
+          source={source}
+          bytes={bytes}
+          cacheKey={`review:${source.deckId}:${source.index}:${label}`}
+          rasterWidth={1}
+          rasterQuality={0.8}
+          active
+          cacheActive={false}
+          priority="visible"
+          onAspect={onAspect}
+          onReady={onReady}
+          onNotReady={onNotReady}
+        />
+      ) : null}
+    </>
+  );
+
+  return (
+    <span ref={ref} className="import-review__shot-shell">
+      {onExpand ? (
+        <button
+          type="button"
+          className="import-review__shot-frame import-review__shot-frame--button"
+          role="img"
+          aria-label={`Enlarge ${label} preview: ${title}`}
+          title="Click to enlarge preview"
+          style={{ aspectRatio: String(ratio) }}
+          onClick={onExpand}
+        >
+          {content}
+        </button>
+      ) : (
+        <span
+          className="import-review__shot-frame"
+          role="img"
+          aria-label={`${label} preview: ${title}`}
+          style={{ aspectRatio: String(ratio) }}
+        >
+          {content}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function PreviewShot({
+  preview,
+  source,
+  bytes,
+  title,
+  label,
+  onExpand,
+}: {
+  preview: SlidePreview | undefined;
+  source?: SlideSource | undefined;
+  bytes?: ArrayBuffer | undefined;
+  title: string;
+  label: string;
+  onExpand?: (() => void) | undefined;
+}) {
   return (
     <span className="import-review__shot">
-      <span
-        ref={frameRef}
-        className="import-review__shot-frame"
-        role="img"
-        aria-label={`${label} preview: ${title}`}
-        style={{ aspectRatio: String(ratio) }}
-      >
-        {showLive ? null : preview ? (
-          <SlidePreviewCanvas preview={preview} />
-        ) : (
-          <span className="import-review__shot-fallback">
-            {canRender ? 'Rendering preview…' : 'No preview available'}
-          </span>
-        )}
-        {near && canRender && source ? (
-          <RenderedSlide
-            source={source}
-            bytes={bytes}
-            cacheKey={`review:${source.deckId}:${source.index}:${label}`}
-            rasterWidth={1}
-            rasterQuality={0.8}
-            active
-            cacheActive={false}
-            priority="visible"
-            onAspect={onAspect}
-            onReady={onReady}
-            onNotReady={onNotReady}
-          />
-        ) : null}
-      </span>
+      <PreviewFrame
+        preview={preview}
+        source={source}
+        bytes={bytes}
+        title={title}
+        label={label}
+        onExpand={onExpand}
+      />
       <span className="import-review__shot-label">{label}</span>
     </span>
+  );
+}
+
+function ImportPreviewModal({
+  title,
+  existing,
+  incoming,
+  onClose,
+}: {
+  title: string;
+  existing?: {
+    preview?: SlidePreview | undefined;
+    source?: SlideSource | undefined;
+    title: string;
+    label: string;
+  } | undefined;
+  incoming: {
+    preview?: SlidePreview | undefined;
+    source?: SlideSource | undefined;
+    bytes?: ArrayBuffer | undefined;
+    title: string;
+    label: string;
+  };
+  onClose: () => void;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogId = useId();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    closeRef.current?.focus();
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="import-review-lightbox"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className={`import-review-lightbox__dialog${
+          existing ? ' import-review-lightbox__dialog--compare' : ''
+        }`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={dialogId}
+      >
+        <header className="import-review-lightbox__head">
+          <h2 className="import-review-lightbox__title" id={dialogId}>
+            {title}
+          </h2>
+          <button
+            ref={closeRef}
+            type="button"
+            className="icon-btn dialog__close"
+            aria-label="Close large preview"
+            onClick={onClose}
+          >
+            <CloseIcon size={20} />
+          </button>
+        </header>
+        <div className="import-review-lightbox__body">
+          {existing ? (
+            <figure className="import-review-lightbox__figure">
+              <figcaption className="import-review-lightbox__caption">
+                {existing.label}
+              </figcaption>
+              <PreviewFrame
+                preview={existing.preview}
+                source={existing.source}
+                title={existing.title}
+                label={existing.label}
+              />
+            </figure>
+          ) : null}
+          <figure className="import-review-lightbox__figure">
+            <figcaption className="import-review-lightbox__caption">
+              {incoming.label}
+            </figcaption>
+            <PreviewFrame
+              preview={incoming.preview}
+              source={incoming.source}
+              bytes={incoming.bytes}
+              title={incoming.title}
+              label={incoming.label}
+            />
+          </figure>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -115,19 +274,129 @@ export function ImportReviewPanel({
   requests,
   reviewKey,
   failures,
-  skipUnchanged,
-  onSkipUnchangedChange,
   onConfirm,
   onCancel,
 }: ImportReviewPanelProps) {
-  const plannedCount =
-    review.counts.new +
-    review.counts.changed +
-    (skipUnchanged ? 0 : review.counts.unchanged);
+  const skipRef = useRef<HTMLInputElement>(null);
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => {
+    const initial = new Set<string>();
+    review.files.forEach((file, fileIndex) => {
+      for (const slide of file.slides) {
+        if (slide.status === 'unchanged') {
+          initial.add(slideKey(fileIndex, slide.slideIndex));
+        }
+      }
+    });
+    return initial;
+  });
+  const [expanded, setExpanded] = useState<{
+    fileIndex: number;
+    slideIndex: number;
+  } | null>(null);
+
+  const unchangedKeys = useMemo(
+    () =>
+      review.files.flatMap((file, fileIndex) =>
+        file.slides
+          .filter((slide) => slide.status === 'unchanged')
+          .map((slide) => slideKey(fileIndex, slide.slideIndex)),
+      ),
+    [review],
+  );
+  const excludedUnchanged = unchangedKeys.filter((key) => excluded.has(key)).length;
+  const allUnchangedExcluded =
+    unchangedKeys.length > 0 && excludedUnchanged === unchangedKeys.length;
+  const someUnchangedExcluded =
+    excludedUnchanged > 0 && excludedUnchanged < unchangedKeys.length;
+
+  useEffect(() => {
+    if (skipRef.current) skipRef.current.indeterminate = someUnchangedExcluded;
+  }, [someUnchangedExcluded]);
+
+  const toggleSkipUnchanged = (checked: boolean) => {
+    setExcluded((previous) => {
+      const next = new Set(previous);
+      for (const key of unchangedKeys) {
+        if (checked) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
+  };
+
+  const toggleSlide = (key: string) => {
+    setExcluded((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  let plannedCount = 0;
+  for (const [fileIndex, file] of review.files.entries()) {
+    for (const slide of file.slides) {
+      if (!excluded.has(slideKey(fileIndex, slide.slideIndex))) plannedCount += 1;
+    }
+  }
   const confirmLabel =
     plannedCount === 0
       ? 'Nothing to import'
       : `Import ${plannedCount} slide${plannedCount === 1 ? '' : 's'}`;
+
+  const confirm = () => {
+    if (plannedCount === 0) return;
+    const includedByFile = review.files.map((file, fileIndex) =>
+      file.slides
+        .filter((slide) => !excluded.has(slideKey(fileIndex, slide.slideIndex)))
+        .map((slide) => slide.slideIndex),
+    );
+    onConfirm(includedByFile);
+  };
+
+  const expandedData = useMemo(() => {
+    if (!expanded) return null;
+    const file = review.files[expanded.fileIndex];
+    const slide = file?.slides.find((entry) => entry.slideIndex === expanded.slideIndex);
+    if (!file || !slide) return null;
+    const bytes = requests[expanded.fileIndex]?.bytes;
+    const incomingSource: SlideSource = {
+      deckId: `import-review:${reviewKey}:${expanded.fileIndex}`,
+      index: slide.slideIndex,
+    };
+    return {
+      title: slide.title,
+      existing:
+        slide.status === 'changed'
+          ? {
+              preview: slide.existingPreview,
+              source: slide.existingSource,
+              title: slide.existingTitle ?? slide.title,
+              label: `Existing${
+                slide.existingVersionNumber !== undefined
+                  ? ` v${slide.existingVersionNumber}`
+                  : ''
+              }`,
+            }
+          : undefined,
+      incoming: {
+        preview: slide.preview,
+        source: incomingSource,
+        bytes,
+        title: slide.title,
+        label:
+          slide.status === 'new'
+            ? 'New'
+            : slide.status === 'changed'
+              ? `Incoming${
+                  slide.nextVersionNumber !== undefined
+                    ? ` v${slide.nextVersionNumber}`
+                    : ''
+                }`
+              : `Matches v${slide.existingVersionNumber ?? ''}`,
+      },
+    };
+  }, [expanded, requests, review.files, reviewKey]);
 
   return (
     <div className="import-review">
@@ -159,19 +428,26 @@ export function ImportReviewPanel({
         }`}
       >
         <input
+          ref={skipRef}
           type="checkbox"
-          checked={skipUnchanged}
+          checked={allUnchangedExcluded}
           disabled={review.counts.unchanged === 0}
-          onChange={(event) => onSkipUnchangedChange(event.target.checked)}
+          onChange={(event) => toggleSkipUnchanged(event.target.checked)}
         />
         <span className="import-review__toggle-text">
           <strong>Skip unchanged slides</strong>
           <span>
             {review.counts.unchanged === 0
               ? 'No unchanged slides in this import.'
-              : `${review.counts.unchanged} unchanged slide${
-                  review.counts.unchanged === 1 ? '' : 's'
-                } will reuse existing versions.`}
+              : allUnchangedExcluded
+                ? `${review.counts.unchanged} unchanged slide${
+                    review.counts.unchanged === 1 ? '' : 's'
+                  } will reuse existing versions.`
+                : someUnchangedExcluded
+                  ? `${excludedUnchanged} of ${review.counts.unchanged} unchanged slides will reuse existing versions.`
+                  : `All ${review.counts.unchanged} unchanged slide${
+                      review.counts.unchanged === 1 ? '' : 's'
+                    } will be included.`}
           </span>
         </span>
       </label>
@@ -213,68 +489,95 @@ export function ImportReviewPanel({
 
             <ol className="import-review__slides">
               {file.slides.map((slide) => {
+                const key = slideKey(fileIndex, slide.slideIndex);
+                const included = !excluded.has(key);
                 const incomingBytes = requests[fileIndex]?.bytes;
                 const incomingSource: SlideSource = {
                   deckId: `import-review:${reviewKey}:${fileIndex}`,
                   index: slide.slideIndex,
                 };
+                const label =
+                  slide.status === 'new'
+                    ? 'New'
+                    : slide.status === 'changed'
+                      ? `Incoming${
+                          slide.nextVersionNumber !== undefined
+                            ? ` v${slide.nextVersionNumber}`
+                            : ''
+                        }`
+                      : `Matches v${slide.existingVersionNumber ?? ''}`;
+                const onExpand = () =>
+                  setExpanded({ fileIndex, slideIndex: slide.slideIndex });
                 return (
-                <li
-                  className={`import-review__slide import-review__slide--${slide.status}`}
-                  data-status={slide.status}
-                  key={`${file.fileName}-${slide.slideIndex}`}
-                >
-                  <div className="import-review__previews">
-                    {slide.status === 'changed' ? (
-                      <>
+                  <li
+                    className={`import-review__slide import-review__slide--${slide.status}${
+                      included ? '' : ' is-excluded'
+                    }`}
+                    data-status={slide.status}
+                    data-included={included ? 'true' : 'false'}
+                    key={`${file.fileName}-${slide.slideIndex}`}
+                  >
+                    <div className="import-review__previews">
+                      {slide.status === 'changed' ? (
+                        <>
+                          <PreviewShot
+                            preview={slide.existingPreview}
+                            source={slide.existingSource}
+                            title={slide.existingTitle ?? slide.title}
+                            label={`Existing${
+                              slide.existingVersionNumber !== undefined
+                                ? ` v${slide.existingVersionNumber}`
+                                : ''
+                            }`}
+                            onExpand={onExpand}
+                          />
+                          <PreviewShot
+                            preview={slide.preview}
+                            source={incomingSource}
+                            bytes={incomingBytes}
+                            title={slide.title}
+                            label={label}
+                            onExpand={onExpand}
+                          />
+                        </>
+                      ) : (
                         <PreviewShot
-                          preview={slide.existingPreview}
-                          source={slide.existingSource}
-                          title={slide.existingTitle ?? slide.title}
-                          label={`Existing${
-                            slide.existingVersionNumber !== undefined
-                              ? ` v${slide.existingVersionNumber}`
-                              : ''
-                          }`}
-                        />
-                        <PreviewShot
-                          preview={slide.preview}
+                          preview={slide.preview ?? slide.existingPreview}
                           source={incomingSource}
                           bytes={incomingBytes}
                           title={slide.title}
-                          label={`Incoming${
-                            slide.nextVersionNumber !== undefined
-                              ? ` v${slide.nextVersionNumber}`
-                              : ''
-                          }`}
+                          label={label}
+                          onExpand={onExpand}
                         />
-                      </>
-                    ) : (
-                      <PreviewShot
-                        preview={slide.preview ?? slide.existingPreview}
-                        source={incomingSource}
-                        bytes={incomingBytes}
-                        title={slide.title}
-                        label={
-                          slide.status === 'new'
-                            ? 'New'
-                            : `Matches v${slide.existingVersionNumber ?? ''}`
-                        }
-                      />
-                    )}
-                  </div>
-                  <div className="import-review__info">
-                    <div className="import-review__title-row">
-                      <span className="import-review__slide-title">{slide.title}</span>
-                      <span
-                        className={`import-review__status import-review__status--${slide.status}`}
-                      >
-                        {STATUS_LABEL[slide.status]}
+                      )}
+                    </div>
+                    <div className="import-review__info">
+                      <div className="import-review__title-row">
+                        <label
+                          className="import-review__include"
+                          title={included ? 'Included in import' : 'Excluded from import'}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={included}
+                            aria-label={`${
+                              included ? 'Exclude' : 'Include'
+                            } slide ${slide.title}`}
+                            onChange={() => toggleSlide(key)}
+                          />
+                        </label>
+                        <span className="import-review__slide-title">{slide.title}</span>
+                        <span
+                          className={`import-review__status import-review__status--${slide.status}`}
+                        >
+                          {STATUS_LABEL[slide.status]}
+                        </span>
+                      </div>
+                      <span className="import-review__meta">
+                        {included ? metaFor(slide) : 'Excluded — will not be imported'}
                       </span>
                     </div>
-                    <span className="import-review__meta">{metaFor(slide)}</span>
-                  </div>
-                </li>
+                  </li>
                 );
               })}
             </ol>
@@ -290,11 +593,20 @@ export function ImportReviewPanel({
           type="button"
           className="btn btn--primary btn--sm"
           disabled={plannedCount === 0}
-          onClick={onConfirm}
+          onClick={confirm}
         >
           {confirmLabel}
         </button>
       </div>
+
+      {expandedData ? (
+        <ImportPreviewModal
+          title={expandedData.title}
+          existing={expandedData.existing}
+          incoming={expandedData.incoming}
+          onClose={() => setExpanded(null)}
+        />
+      ) : null}
     </div>
   );
 }

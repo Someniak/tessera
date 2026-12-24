@@ -134,6 +134,12 @@ export interface SlideVersion {
   contentHash?: string | undefined;
   /** SHA-256 of the original deck bytes in the sync blob store. */
   sourceBlobHash?: string | undefined;
+  /** Speaker notes captured from the source notesSlide, if any. */
+  notes?: string[] | undefined;
+  /** Star/pin this version as important for quick navigation. */
+  pinned?: boolean | undefined;
+  /** Short annotation label for this version (for example “Client feedback”). */
+  note?: string | undefined;
 }
 
 /** Which signal applied, or suggested, a tag during automatic tagging. */
@@ -357,6 +363,11 @@ export interface ImportedSlide {
   cues?: SlideCues | undefined;
   /** Fingerprint of the source slide XML and referenced package parts. */
   contentHash?: string | undefined;
+  /** Speaker notes captured from the source notesSlide, if any. */
+  notes?: string[] | undefined;
+  /** Optional version annotation metadata when importing/merging. */
+  pinned?: boolean | undefined;
+  note?: string | undefined;
 }
 
 /**

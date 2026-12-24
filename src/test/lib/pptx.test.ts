@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { buildDeck, buildPptxBlob } from '../../lib/download.ts';
-import { readPptx } from '../../lib/pptx/read.ts';
+import { parseNotesXml, readPptx } from '../../lib/pptx/read.ts';
 import { buildPptxParts } from '../../lib/pptx/write.ts';
 import type { ExportSlide } from '../../lib/selection.ts';
 
@@ -143,6 +143,41 @@ describe('readPptx ordering', () => {
     zip.file('hello.txt', 'not a deck');
     const blob = await zip.generateAsync({ type: 'blob' });
     await expect(readPptx(blob)).rejects.toThrow(/No slides found/);
+  });
+
+  it('parses speaker notes and ignores slide-number placeholders', async () => {
+    const parts = buildPptxParts([{ title: 'Speaker deck', body: ['Point'] }]);
+    parts['ppt/slides/_rels/slide1.xml.rels'] = (
+      parts['ppt/slides/_rels/slide1.xml.rels'] ?? ''
+    ).replace(
+      '</Relationships>',
+      '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>',
+    );
+    const notesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+      <p:txBody><a:p><a:r><a:t>Talk about the roadmap</a:t></a:r></a:p><a:p><a:r><a:t>Mention the risks</a:t></a:r></a:p></p:txBody>
+    </p:sp>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="3" name="Slide Number Placeholder"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum" idx="10"/></p:nvPr></p:nvSpPr>
+      <p:txBody><a:p><a:fld id="1" type="slidenum"><a:t>1</a:t></a:fld></a:p></p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+</p:notes>`;
+    expect(parseNotesXml(notesXml)).toEqual([
+      'Talk about the roadmap',
+      'Mention the risks',
+    ]);
+    parts['ppt/notesSlides/notesSlide1.xml'] = notesXml;
+    const zip = new JSZip();
+    for (const [path, xml] of Object.entries(parts)) zip.file(path, xml);
+    const imported = await readPptx(await zip.generateAsync({ type: 'blob' }));
+    expect(imported[0]?.notes).toEqual([
+      'Talk about the roadmap',
+      'Mention the risks',
+    ]);
   });
 
   it('resolves each slide theme through its layout and master relationships', async () => {

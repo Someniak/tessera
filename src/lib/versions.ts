@@ -1,6 +1,7 @@
 import type { Slide, SlideRepository, SlideVersion } from './types.ts';
 import { createSlideId } from './import.ts';
 import { resolveCurrentVersion } from './selection.ts';
+import { normalizeVersionNote } from './versionMeta.ts';
 
 /** Next free version number for a slide. */
 export function nextVersionNumber(slide: Slide): number {
@@ -52,6 +53,54 @@ export function restoreVersion(
       ),
     },
     restored: source,
+  };
+}
+
+export interface VersionAnnotationUpdate {
+  pinned?: boolean | null | undefined;
+  note?: string | null | undefined;
+}
+
+/** Sets or clears pin/note metadata on one version without changing content. */
+export function setVersionAnnotation(
+  repository: SlideRepository,
+  slideId: string,
+  versionNumber: number,
+  update: VersionAnnotationUpdate,
+  now: Date = new Date(),
+): SlideRepository {
+  const slide = repository.slides.find((entry) => entry.id === slideId);
+  const version = slide?.versions.find((entry) => entry.version === versionNumber);
+  if (!slide || !version) return repository;
+  const next: SlideVersion = { ...version };
+  if ('pinned' in update) {
+    if (update.pinned === true) next.pinned = true;
+    else delete next.pinned;
+  }
+  if ('note' in update) {
+    const note = normalizeVersionNote(update.note);
+    if (note) next.note = note;
+    else delete next.note;
+  }
+  if (
+    (version.pinned === true) === (next.pinned === true) &&
+    (normalizeVersionNote(version.note) ?? '') === (normalizeVersionNote(next.note) ?? '')
+  ) {
+    return repository;
+  }
+  return {
+    ...repository,
+    updatedAt: now.toISOString(),
+    slides: repository.slides.map((entry) =>
+      entry.id !== slideId
+        ? entry
+        : {
+            ...entry,
+            versions: entry.versions.map((candidate) =>
+              candidate.version === versionNumber ? next : candidate,
+            ),
+          },
+    ),
   };
 }
 

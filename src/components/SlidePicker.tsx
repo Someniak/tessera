@@ -68,11 +68,12 @@ import { SlideCard } from './SlideCard.tsx';
 import { TagPicker } from './TagPicker.tsx';
 import { SelectionAssistant } from './SelectionAssistant.tsx';
 import { SelectionOrderPanel } from './SelectionOrderPanel.tsx';
-import { splitReturnInfo } from '../lib/versions.ts';
+import { splitReturnInfo, type VersionAnnotationUpdate } from '../lib/versions.ts';
 import { SlideLightbox } from './SlidePreviewOverlay.tsx';
 import { FiltersControl } from './FiltersControl.tsx';
 import { ToolsDrawer } from './ToolsDrawer.tsx';
 import { TopicsPanel } from './TopicsPanel.tsx';
+import { BulkClassificationPicker } from './BulkClassificationPicker.tsx';
 import { useIsNarrow } from './Drawer.tsx';
 import {
   ChevronDownIcon,
@@ -82,6 +83,7 @@ import {
   ImportIcon,
   ListIcon,
   SettingsIcon,
+  TrashIcon,
 } from './icons.tsx';
 
 interface VirtualRowBoxProps {
@@ -173,7 +175,17 @@ interface SlidePickerProps {
     slideId: string,
     update: ClassificationOverrideUpdate,
   ) => void;
+  onBulkClassify: (
+    slideIds: readonly string[],
+    update: ClassificationOverrideUpdate,
+  ) => void;
   onDeleteSlide: (slideId: string) => void;
+  onBulkDelete: (slideIds: readonly string[]) => void;
+  onSetVersionAnnotation: (
+    slideId: string,
+    versionNumber: number,
+    update: VersionAnnotationUpdate,
+  ) => void;
   onDeleteVersion: (slideId: string, versionNumber: number) => void;
   onRestoreVersion: (slideId: string, versionNumber: number) => void;
   onSplitVersion: (slideId: string, versionNumber: number) => void;
@@ -214,7 +226,10 @@ export function SlidePicker({
   onDismissSuggestions,
   suggestionSlides,
   onSetClassification,
+  onBulkClassify,
   onDeleteSlide,
+  onBulkDelete,
+  onSetVersionAnnotation,
   onDeleteVersion,
   onRestoreVersion,
   onSplitVersion,
@@ -1136,29 +1151,54 @@ export function SlidePicker({
               ) : null}
 
               {selectedSlides.length > 0 ? (
-                <TagPicker
-                  tags={repository.tags}
-                  targets={selectedSlides}
-                  triggerLabel="Tag selected"
-                  triggerAriaLabel={`Tag ${selectedSlides.length} selected slide${
-                    selectedSlides.length === 1 ? '' : 's'
-                  }`}
-                  triggerClassName="toolbar__bulk-tag"
-                  onAddTag={(tagId) => onAddTag(selectedSlides.map((slide) => slide.id), tagId)}
-                  onRemoveTag={(tagId) =>
-                    onRemoveTag(selectedSlides.map((slide) => slide.id), tagId)
-                  }
-                  onCreateTag={(title) =>
-                    onCreateAndAddTag(selectedSlides.map((slide) => slide.id), title)
-                  }
-                  onAcceptSuggestion={(slideIds, tagId, label) =>
-                    onAcceptSuggestions(slideIds, tagId, label)
-                  }
-                  onDismissSuggestion={(slideIds, tagId) =>
-                    onDismissSuggestions(slideIds, tagId)
-                  }
-                  onReviewSuggestions={onManageTags}
-                />
+                <>
+                  <TagPicker
+                    tags={repository.tags}
+                    targets={selectedSlides}
+                    triggerLabel="Tag selected"
+                    triggerAriaLabel={`Tag ${selectedSlides.length} selected slide${
+                      selectedSlides.length === 1 ? '' : 's'
+                    }`}
+                    triggerClassName="toolbar__bulk-tag"
+                    onAddTag={(tagId) => onAddTag(selectedSlides.map((slide) => slide.id), tagId)}
+                    onRemoveTag={(tagId) =>
+                      onRemoveTag(selectedSlides.map((slide) => slide.id), tagId)
+                    }
+                    onCreateTag={(title) =>
+                      onCreateAndAddTag(selectedSlides.map((slide) => slide.id), title)
+                    }
+                    onAcceptSuggestion={(slideIds, tagId, label) =>
+                      onAcceptSuggestions(slideIds, tagId, label)
+                    }
+                    onDismissSuggestion={(slideIds, tagId) =>
+                      onDismissSuggestions(slideIds, tagId)
+                    }
+                    onReviewSuggestions={onManageTags}
+                  />
+                  <BulkClassificationPicker
+                    selectedCount={selectedSlides.length}
+                    onApply={(update) =>
+                      onBulkClassify(
+                        selectedSlides.map((slide) => slide.id),
+                        update,
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="toolbar__bulk-trash"
+                    aria-label={`Move ${selectedSlides.length} selected slide${
+                      selectedSlides.length === 1 ? '' : 's'
+                    } to Trash`}
+                    title="Move selected slides to Trash"
+                    onClick={() =>
+                      onBulkDelete(selectedSlides.map((slide) => slide.id))
+                    }
+                  >
+                    <TrashIcon size={13} />
+                    <span>Trash</span>
+                  </button>
+                </>
               ) : null}
             </div>
 
@@ -1513,6 +1553,9 @@ export function SlidePicker({
           onOpenSlide={openSlideInPreview}
           onDeleteVersion={(versionNumber) =>
             onDeleteVersion(previewSlide.id, versionNumber)
+          }
+          onSetVersionAnnotation={(versionNumber, update) =>
+            onSetVersionAnnotation(previewSlide.id, versionNumber, update)
           }
           resolveSplitReturn={resolveSplitReturn}
           positionLabel={

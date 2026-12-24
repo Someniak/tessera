@@ -207,6 +207,9 @@ function isValidVersionInput(value: unknown): value is VersionValue {
   if (value.sourceBlobHash !== undefined && typeof value.sourceBlobHash !== 'string') {
     return false;
   }
+  if (value.notes !== undefined && !isStringArray(value.notes)) return false;
+  if (value.pinned !== undefined && typeof value.pinned !== 'boolean') return false;
+  if (value.note !== undefined && typeof value.note !== 'string') return false;
   return true;
 }
 
@@ -287,6 +290,7 @@ const KNOWN_OP_KINDS: ReadonlySet<string> = new Set<SyncOpKind>([
   'slide.version.append',
   'slide.version.remove',
   'slide.currentVersion.set',
+  'slide.version.annotate',
   'slide.splitMarkers.set',
   'settings.classifier.set',
   'settings.autoTag.set',
@@ -382,6 +386,25 @@ function validateKnownPayload(kind: SyncOpKind, payload: unknown): string | unde
       if (!isNonEmptyString(payload.slideId)) return 'slideId';
       if (payload.versionKey !== null && typeof payload.versionKey !== 'string') {
         return 'versionKey';
+      }
+      return undefined;
+    case 'slide.version.annotate':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isNonEmptyString(payload.slideId)) return 'slideId';
+      if (!isNonEmptyString(payload.versionKey)) return 'versionKey';
+      if (
+        payload.pinned !== undefined &&
+        payload.pinned !== null &&
+        typeof payload.pinned !== 'boolean'
+      ) {
+        return 'pinned';
+      }
+      if (
+        payload.note !== undefined &&
+        payload.note !== null &&
+        typeof payload.note !== 'string'
+      ) {
+        return 'note';
       }
       return undefined;
     case 'slide.splitMarkers.set':

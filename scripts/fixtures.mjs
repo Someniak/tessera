@@ -133,6 +133,44 @@ function escapeXml(value) {
  * generated slides. `sections` is `[{ name, slideIndexes: [0, 1] }]` using
  * zero-based slide indexes in presentation order.
  */
+/** Writes a .pptx whose slides optionally carry speaker notes lines. */
+export async function writeDeckWithNotes(name, slides) {
+  fs.mkdirSync(TMP, { recursive: true });
+  const file = path.join(TMP, `${name}.pptx`);
+  const zip = new JSZip();
+  const parts = buildPptxParts(
+    slides.map((slide) => ({ title: slide.title, body: slide.body ?? [] })),
+  );
+  slides.forEach((slide, index) => {
+    if (!slide.notes || slide.notes.length === 0) return;
+    const number = index + 1;
+    const slideRels = `ppt/slides/_rels/slide${number}.xml.rels`;
+    parts[slideRels] = (parts[slideRels] ?? '').replace(
+      '</Relationships>',
+      `<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${number}.xml"/></Relationships>`,
+    );
+    const paragraphs = slide.notes
+      .map((line) => `<a:p><a:r><a:t>${escapeXml(line)}</a:t></a:r></a:p>`)
+      .join('');
+    parts[`ppt/notesSlides/notesSlide${number}.xml`] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+      <p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+</p:notes>`;
+    parts['[Content_Types].xml'] = (parts['[Content_Types].xml'] ?? '').replace(
+      '</Types>',
+      `<Override PartName="/ppt/notesSlides/notesSlide${number}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/></Types>`,
+    );
+  });
+  for (const [part, xml] of Object.entries(parts)) zip.file(part, xml);
+  fs.writeFileSync(file, await zip.generateAsync({ type: 'nodebuffer' }));
+  return file;
+}
+
 export async function writeSectionedDeck(name, slides, sections) {
   fs.mkdirSync(TMP, { recursive: true });
   const file = path.join(TMP, `${name}.pptx`);

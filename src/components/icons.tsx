@@ -197,6 +197,14 @@ export function MoreIcon(props: IconProps) {
   );
 }
 
+export function StarIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9-5.2-2.8L6.8 19.8l1-5.9-4.3-4.2 5.9-.8L12 3.5Z" />
+    </svg>
+  );
+}
+
 export function CompareIcon(props: IconProps) {
   return (
     <svg {...svgProps(props)}>

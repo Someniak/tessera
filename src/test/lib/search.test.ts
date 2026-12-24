@@ -161,6 +161,22 @@ describe('search ranking and semantics', () => {
     expect(sampleHits.some((result) => result.slide.id === 'slide-3')).toBe(true);
   });
 
+  it('indexes speaker notes in search and quotes matching notes in snippets', () => {
+    const noteSlide = makeSlide('notes-hit', 1, 'Quarterly Update', ['Delivery body']);
+    noteSlide.versions[0]!.notes = ['Remember to mention the confidential roadmap cue'];
+    const repo = repoFrom([noteSlide], []);
+    const results = searchSlides(repo, 'roadmap');
+    expect(ids(results)).toEqual(['notes-hit']);
+    expect(results[0]?.titleRanges).toEqual([]);
+    expect(results[0]?.snippet).toContain('roadmap');
+    expect(
+      results[0]?.snippetRanges.some(
+        (range) =>
+          results[0]!.snippet.slice(range.start, range.end).toLowerCase() === 'roadmap',
+      ),
+    ).toBe(true);
+  });
+
   it('finds older versions but keeps current content primary', () => {
     const results = searchSlides(REPO, 'budget');
     expect(ids(results)).toEqual(['s6', 's7']);

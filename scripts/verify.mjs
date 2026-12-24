@@ -9,6 +9,7 @@ import {
   seedLibrary,
   toolButton,
   writeDeck,
+  writeDeckWithNotes,
   writeImageDeck,
   writeImportFolder,
   writeSectionedDeck,
@@ -848,6 +849,53 @@ check(
   JSON.stringify(undoCards),
 );
 
+// ---------- import review: per-slide inclusion and enlarge preview ----------
+await fresh();
+await page.locator('#import-file').setInputFiles(twoPath);
+await page.waitForSelector('.import-review', { timeout: 15_000 });
+check(
+  'import review exposes per-slide inclusion checkboxes',
+  (await page.locator('.import-review__include input').count()) === 2 &&
+    (await page.locator('.import-review__include input:checked').count()) === 2,
+);
+await page.locator('.import-review__shot-frame--button').first().click();
+await page.waitForSelector('.import-review-lightbox');
+check(
+  'clicking a review preview opens a large preview modal',
+  (await page.locator('.import-review-lightbox__dialog').count()) === 1 &&
+    /New Topic|Second Topic/.test(
+      await page.locator('.import-review-lightbox__title').innerText(),
+    ),
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.import-review-lightbox', { state: 'detached' });
+check(
+  'closing the large preview keeps the import review open',
+  (await page.locator('.import-review').count()) === 1,
+);
+await page.getByRole('checkbox', { name: 'Exclude slide Second Topic' }).click();
+check(
+  'excluding a slide updates the planned import count',
+  (await page.locator('.import-review__actions .btn--primary').innerText()).includes(
+    'Import 1 slide',
+  ),
+  await page.locator('.import-review__actions .btn--primary').innerText(),
+);
+await confirmImportReview(page);
+await page.waitForSelector('.toast__text', { timeout: 15_000 });
+const partialSummary = await page.locator('.toast__text').innerText();
+check(
+  'per-slide exclusion imports only the included slides',
+  (await cards()) === 10 &&
+    /1 slide added/.test(partialSummary) &&
+    (await cardWithTitle('New Topic').count()) === 1 &&
+    (await cardWithTitle('Second Topic').count()) === 0,
+  `${partialSummary} :: ${await cards()} cards`,
+);
+await page.locator('.toast__action').click();
+await page.waitForTimeout(250);
+check('per-slide import Undo restores the pool', (await cards()) === 9);
+
 // ---------- import: PowerPoint sections auto-create and apply tags ----------
 await fresh();
 const sectionedPath = await writeSectionedDeck(
@@ -1252,6 +1300,144 @@ check(
     (await pressed()) === 2,
 );
 await page.keyboard.press('Escape');
+
+// ---------- bulk classification and bulk trash ----------
+await page.getByRole('button', { name: 'Classify 2 selected slides' }).click();
+const bulkClassify = page.locator('.toolbar .bulk-classify__popover');
+await bulkClassify.waitFor();
+await bulkClassify.getByRole('combobox', { name: 'Bulk role' }).selectOption('content');
+await bulkClassify
+  .getByRole('combobox', { name: 'Bulk content type' })
+  .selectOption('chart');
+await bulkClassify.getByRole('button', { name: 'Apply to 2' }).click();
+await page.waitForTimeout(180);
+check(
+  'bulk classification applies overrides to every selected slide',
+  (await cardWithTitle('Project Plan').getAttribute('data-role')) === 'content' &&
+    (await cardWithTitle('Project Plan').getAttribute('data-role-source')) === 'manual' &&
+    (await cardWithTitle('Project Plan').getAttribute('data-content-type')) === 'chart' &&
+    (await cardWithTitle('Current state').getAttribute('data-role')) === 'content' &&
+    (await cardWithTitle('Current state').getAttribute('data-content-type')) === 'chart' &&
+    (await cardWithTitle('Agenda').getAttribute('data-role-source')) === 'auto',
+  `${await cardWithTitle('Project Plan').getAttribute('data-role')}/${await cardWithTitle('Project Plan').getAttribute('data-content-type')}`,
+);
+await page.getByRole('button', { name: 'Move 2 selected slides to Trash' }).click();
+await page.waitForTimeout(250);
+check(
+  'bulk trash moves every selected slide to Trash with Undo',
+  (await cards()) === 7 &&
+    /Moved 2 slides to Trash/.test(await page.locator('.toast__text').innerText()),
+  `${await cards()} cards :: ${await page.locator('.toast__text').innerText()}`,
+);
+await page.locator('.toast__action').click();
+await page.waitForTimeout(300);
+check(
+  'bulk trash Undo restores the slides and their classification overrides',
+  (await cards()) === 9 &&
+    (await cardWithTitle('Project Plan').getAttribute('data-role')) === 'content' &&
+    (await cardWithTitle('Current state').getAttribute('data-content-type')) === 'chart',
+);
+
+// ---------- speaker notes ----------
+const notesPath = await writeDeckWithNotes('speaker-notes', [
+  {
+    title: 'Speaker deck',
+    body: ['Delivery body line'],
+    notes: ['Remember the confidential roadmap cue', 'Close with next steps'],
+  },
+]);
+await fresh();
+await importFiles(notesPath);
+await page.locator('.search input').fill('confidential roadmap');
+await page.waitForTimeout(250);
+check(
+  'speaker notes are searchable from the library search',
+  (await cards()) === 1 && (await cardWithTitle('Speaker deck').count()) === 1,
+  `${await cards()} cards`,
+);
+await page.locator('.search input').fill('');
+await page.waitForTimeout(200);
+const notesCard = cardWithTitle('Speaker deck');
+await notesCard.getByRole('button', { name: 'Edit details for Speaker deck' }).click();
+const notesDetails = notesCard.locator(
+  '.details-editor__notes[data-section="speaker-notes"]',
+);
+check(
+  'card details show speaker notes',
+  (await notesDetails.count()) === 1 &&
+    /confidential roadmap cue/.test(await notesDetails.innerText()),
+  await notesDetails.innerText(),
+);
+await page.keyboard.press('Escape');
+await notesCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+const lightboxNotes = page.locator('.slide-lightbox__notes');
+check(
+  'slide lightbox shows speaker notes for the selected version',
+  (await lightboxNotes.count()) === 1 &&
+    /confidential roadmap cue/.test(await lightboxNotes.innerText()) &&
+    /Close with next steps/.test(await lightboxNotes.innerText()),
+  await lightboxNotes.innerText(),
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+
+// ---------- version pins and annotations ----------
+await fresh({ versionAll: true });
+const annotateCard = cardWithTitle('Project Plan');
+await annotateCard.locator('.card__frame').click();
+await page.waitForSelector('.slide-lightbox');
+await page.locator('.slide-lightbox__pin-btn').click();
+await page.waitForTimeout(160);
+const noteInput = page.locator('.slide-lightbox__note-field input');
+await noteInput.fill('Client feedback');
+await noteInput.press('Enter');
+await page.waitForTimeout(200);
+check(
+  'version strip supports pinning and short notes',
+  (await page.locator('.slide-lightbox__version-chip.is-current.is-pinned').count()) === 1 &&
+    /pinned/.test(
+      (await page.locator('.slide-lightbox__version-chip.is-current').getAttribute('aria-label')) ?? '',
+    ) &&
+    /Client feedback/.test(
+      (await page.locator('.slide-lightbox__version-chip.is-current').getAttribute('title')) ?? '',
+    ),
+  `${await page.locator('.slide-lightbox__version-chip.is-current').getAttribute('aria-label')} :: ${await page.locator('.slide-lightbox__version-chip.is-current').getAttribute('title')}`,
+);
+await page.locator('.slide-lightbox__pin-btn').click();
+await page.waitForTimeout(160);
+check(
+  'unpinning a version clears its pinned state',
+  (await page.locator('.slide-lightbox__version-chip.is-current.is-pinned').count()) === 0 &&
+    (await page.locator('.slide-lightbox__pin-btn').getAttribute('aria-pressed')) === 'false',
+);
+await page.locator('.slide-lightbox__pin-btn').click();
+await page.waitForTimeout(160);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+check(
+  'pinned version marker surfaces on the card',
+  (await annotateCard.locator('.card__version-pin').count()) === 1 &&
+    /Client feedback/.test(
+      (await annotateCard.locator('.card__version-pin').getAttribute('title')) ?? '',
+    ),
+  (await annotateCard.locator('.card__version-pin').getAttribute('title')) ?? '',
+);
+await page.locator('.header__history').click();
+await page.waitForSelector('#history-title');
+await page.getByRole('tab', { name: /Changelog/ }).click();
+check(
+  'version annotation actions appear in the changelog',
+  /Pinned v2 of “Project Plan”/.test(
+    await page.locator('.history-activity').innerText(),
+  ) &&
+    /Version note updated on v2 of “Project Plan”/.test(
+      await page.locator('.history-activity').innerText(),
+    ),
+  await page.locator('.history-activity').innerText(),
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
 
 // ---------- group-level tagging ----------
 await fresh();
@@ -3654,6 +3840,38 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
       (await titleCards(pageB, 'New Topic').locator('.card__version').innerText()) === 'v1' &&
       /2 versions/.test(
         await titleCards(pageB, 'New Topic').locator('.card__provenance').innerText(),
+      ),
+  );
+
+  // Version pin/note annotations travel through the shared annotate op.
+  await titleCards(pageA, 'New Topic').locator('.card__frame').click();
+  await pageA.waitForSelector('.slide-lightbox');
+  await pageA.locator('.slide-lightbox__pin-btn').click();
+  const syncedNoteInput = pageA.locator('.slide-lightbox__note-field input');
+  await syncedNoteInput.fill('Synced review note');
+  await syncedNoteInput.press('Enter');
+  await pageA.waitForTimeout(250);
+  await pageA.keyboard.press('Escape');
+  await pageA.waitForSelector('.slide-lightbox', { state: 'detached' });
+  await pageB.waitForFunction(
+    () => {
+      const card = [...document.querySelectorAll('.card')].find(
+        (el) => el.querySelector('.card__name')?.textContent?.trim() === 'New Topic',
+      );
+      return /Synced review note/.test(
+        card?.querySelector('.card__version-pin')?.getAttribute('title') ?? '',
+      );
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  check(
+    'version pins and notes propagate to the other open profile',
+    (await titleCards(pageB, 'New Topic').locator('.card__version-pin').count()) === 1 &&
+      /Synced review note/.test(
+        (await titleCards(pageB, 'New Topic')
+          .locator('.card__version-pin')
+          .getAttribute('title')) ?? '',
       ),
   );
 
