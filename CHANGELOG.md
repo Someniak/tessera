@@ -10,6 +10,15 @@ top when cutting a release — do not edit a released section.
 
 ## Unreleased
 
+### Features
+
+- Add durable per-library Trash and Changelog with slide/version deletion,
+  restore, permanent Empty trash, and Revert/Forward navigation that stops at
+  permanent-deletion boundaries.
+- Add duplicate detection and merge, a tag manager with suggestions, selection
+  assistant and ordered composition panels, filters, classifier settings, and
+  offline sync/thumbnail support.
+
 ## v0.1.4 — 2026-12-11
 
 ### Features
