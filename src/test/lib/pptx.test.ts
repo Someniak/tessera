@@ -144,4 +144,43 @@ describe('readPptx ordering', () => {
     const blob = await zip.generateAsync({ type: 'blob' });
     await expect(readPptx(blob)).rejects.toThrow(/No slides found/);
   });
+
+  it('resolves each slide theme through its layout and master relationships', async () => {
+    const parts = buildPptxParts([{ title: 'Themed', body: ['Point'] }]);
+    parts['ppt/slides/slide1.xml'] = (parts['ppt/slides/slide1.xml'] ?? '').replace(
+      '<a:srgbClr val="1F2A44"/>',
+      '<a:schemeClr val="accent1"/>',
+    );
+    const otherTheme = (parts['ppt/theme/theme1.xml'] ?? '').replace(
+      '<a:accent1><a:srgbClr val="2F6FED"/></a:accent1>',
+      '<a:accent1><a:srgbClr val="FF0000"/></a:accent1>',
+    );
+    expect(otherTheme).not.toBe(parts['ppt/theme/theme1.xml']);
+    parts['ppt/theme/theme2.xml'] = otherTheme;
+
+    const readWithThemeOrder = async (themeFirst: string): Promise<string | undefined> => {
+      const zip = new JSZip();
+      const entries = Object.entries(parts);
+      const theme2 = entries.find(([path]) => path === 'ppt/theme/theme2.xml')!;
+      const rest = entries.filter(([path]) => path !== 'ppt/theme/theme2.xml');
+      if (themeFirst === 'ppt/theme/theme2.xml') {
+        zip.file(theme2[0], theme2[1]);
+        for (const [path, xml] of rest) zip.file(path, xml);
+      } else {
+        for (const [path, xml] of rest) zip.file(path, xml);
+        zip.file(theme2[0], theme2[1]);
+      }
+      const imported = await readPptx(await zip.generateAsync({ type: 'blob' }));
+      const titleShape = imported[0]?.preview?.shapes.find(
+        (shape) =>
+          shape.kind === 'text' &&
+          shape.paragraphs.some((p) => p.runs.some((run) => run.text === 'Themed')),
+      );
+      if (titleShape?.kind !== 'text') return undefined;
+      return titleShape.paragraphs[0]?.runs[0]?.color;
+    };
+
+    expect(await readWithThemeOrder('ppt/theme/theme2.xml')).toBe('#2f6fed');
+    expect(await readWithThemeOrder('ppt/theme/theme1.xml')).toBe('#2f6fed');
+  });
 });

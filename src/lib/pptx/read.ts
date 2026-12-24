@@ -230,24 +230,62 @@ function parseRelationships(xml: string): { id: string; type: string; target: st
   return out;
 }
 
-function resolveRelationshipPath(base: string, target: string): string {
-  if (target.startsWith('/')) return target.slice(1);
-  if (target.startsWith('ppt/')) return target;
-  return resolvePath(base, target);
-}
-
 async function slideRelationships(
   zip: JSZip,
   slidePath: string,
 ): Promise<SlideRelationship[]> {
-  const relsPath = slidePath.replace(/slides\/([^/]+)$/, 'slides/_rels/$1.rels');
-  const relsPart = zip.file(relsPath);
-  if (!relsPart) return [];
-  const rels = await relsPart.async('string');
-  return parseRelationships(rels).map((rel) => ({
-    ...rel,
-    path: resolveRelationshipPath('ppt/slides/', rel.target),
-  }));
+  return partRelationships(zip, slidePath);
+}
+
+function layoutRelationshipOf(
+  relationships: readonly SlideRelationship[],
+): SlideRelationship | undefined {
+  return relationships.find(
+    (entry) =>
+      /\/slideLayout$/i.test(entry.type) || /(?:^|\/)slideLayouts\//i.test(entry.path),
+  );
+}
+
+interface SlideThemeContext {
+  theme: Record<string, string>;
+  colorMap: Record<string, string>;
+}
+
+async function slideThemeContext(
+  zip: JSZip,
+  relationships: readonly SlideRelationship[],
+): Promise<SlideThemeContext> {
+  let colorMap: Record<string, string> = {};
+  let themePath: string | undefined;
+  const layout = layoutRelationshipOf(relationships);
+  if (layout) {
+    const layoutRels = await partRelationships(zip, layout.path);
+    const master = layoutRels.find(
+      (entry) =>
+        /\/slideMaster$/i.test(entry.type) || /(?:^|\/)slideMasters\//i.test(entry.path),
+    );
+    if (master) {
+      const masterPart = zip.file(master.path);
+      if (masterPart) colorMap = parseColorMap(await masterPart.async('string'));
+      const masterRels = await partRelationships(zip, master.path);
+      themePath = masterRels.find(
+        (entry) => /\/theme$/i.test(entry.type) || /(?:^|\/)theme\/[^/]+\.xml$/i.test(entry.path),
+      )?.path;
+    }
+  }
+  if (!themePath) {
+    // Deterministic fallback independent of zip entry ordering.
+    themePath = Object.keys(zip.files)
+      .filter((name) => /^ppt\/theme\/theme\d+\.xml$/.test(name))
+      .sort()[0];
+  }
+  if (!themePath) return { theme: {}, colorMap };
+  const themePart = zip.file(themePath);
+  if (!themePart) return { theme: {}, colorMap };
+  return {
+    theme: parseThemeColors(await themePart.async('string')),
+    colorMap,
+  };
 }
 
 async function slideMediaMap(
@@ -270,10 +308,7 @@ async function slideLayoutInfo(
   zip: JSZip,
   relationships: readonly SlideRelationship[],
 ): Promise<{ layoutName?: string; layoutType?: string }> {
-  const rel = relationships.find(
-    (entry) =>
-      /\/slideLayout$/i.test(entry.type) || /(?:^|\/)slideLayouts\//i.test(entry.path),
-  );
+  const rel = layoutRelationshipOf(relationships);
   if (!rel) return {};
   const part = zip.file(rel.path);
   if (!part) return {};
@@ -318,9 +353,23 @@ function relsPathFor(partPath: string): string {
 
 function resolveFromPart(partPath: string, target: string): string {
   if (target.startsWith('/')) return target.slice(1);
+  if (target.startsWith('ppt/')) return target;
   const slash = partPath.lastIndexOf('/');
   const base = slash >= 0 ? partPath.slice(0, slash + 1) : '';
   return resolvePath(base, target);
+}
+
+async function partRelationships(
+  zip: JSZip,
+  partPath: string,
+): Promise<SlideRelationship[]> {
+  const relsFile = zip.file(relsPathFor(partPath));
+  if (!relsFile) return [];
+  const rels = parseRelationships(await relsFile.async('string'));
+  return rels.map((rel) => ({
+    ...rel,
+    path: resolveFromPart(partPath, rel.target),
+  }));
 }
 
 /**
@@ -368,9 +417,8 @@ export async function readPptx(file: Blob | ArrayBuffer): Promise<ImportedSlide[
 
   const { entries, sectionBySlideId } = await presentationInfo(zip);
   const size = await slideSize(zip);
-  const theme = await themeColors(zip);
-  const colorMap = await masterColorMap(zip);
   const partCache = new Map<string, Promise<Uint8Array | null>>();
+  const themeCache = new Map<string, SlideThemeContext>();
   const slides: ImportedSlide[] = [];
 
   for (const [entryIndex, entry] of entries.entries()) {
@@ -379,12 +427,18 @@ export async function readPptx(file: Blob | ArrayBuffer): Promise<ImportedSlide[
     if (!part) continue;
     const xml = await part.async('string');
     const relationships = await slideRelationships(zip, path);
+    const layoutKey = layoutRelationshipOf(relationships)?.path ?? '';
+    let themeContext = themeCache.get(layoutKey);
+    if (!themeContext) {
+      themeContext = await slideThemeContext(zip, relationships);
+      themeCache.set(layoutKey, themeContext);
+    }
     const parsed = parseSlideXml(xml);
     const preview = parseSlidePreview(xml, {
       width: size.cx,
       height: size.cy,
-      theme,
-      colorMap,
+      theme: themeContext.theme,
+      colorMap: themeContext.colorMap,
       media: await slideMediaMap(zip, relationships),
     });
     const layout = await slideLayoutInfo(zip, relationships);
@@ -421,24 +475,6 @@ async function slideSize(zip: JSZip): Promise<{ cx: number; cy: number }> {
   const match = /<p:sldSz[^>]*cx="(\d+)"[^>]*cy="(\d+)"/.exec(xml);
   if (!match) return DEFAULT_SLIDE_SIZE;
   return { cx: Number(match[1]), cy: Number(match[2]) };
-}
-
-async function themeColors(zip: JSZip): Promise<Record<string, string>> {
-  const path = Object.keys(zip.files).find((name) => /^ppt\/theme\/theme\d+\.xml$/.test(name));
-  if (!path) return {};
-  const part = zip.file(path);
-  if (!part) return {};
-  return parseThemeColors(await part.async('string'));
-}
-
-async function masterColorMap(zip: JSZip): Promise<Record<string, string>> {
-  const path = Object.keys(zip.files).find((name) =>
-    /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(name),
-  );
-  if (!path) return {};
-  const part = zip.file(path);
-  if (!part) return {};
-  return parseColorMap(await part.async('string'));
 }
 
 function resolvePath(base: string, target: string): string {
