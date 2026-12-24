@@ -218,7 +218,7 @@ top when cutting a release — do not edit a released section.
 - Structurally share library and trash/changelog history snapshots, bound
   parsed presentation caching with an LRU, and prune unreferenced deck bytes,
   stored deck rows and parsed presentations.
- Move `.pptx` import parsing (`readPptx`) and deck export zipping
+- Move `.pptx` import parsing (`readPptx`) and deck export zipping
   (`buildDeck`, including lossless splicing) into inline Web Workers through a
   shared request/fallback helper: multi-file imports parse in one worker while
   preserving input order, file names, per-file failures and untouched original
@@ -240,7 +240,8 @@ top when cutting a release — do not edit a released section.
   `[]` across load, workspace and sync normalization, dead snapshot copying is
   removed, and `snapshot`/`recordSnapshot`/`restoreSnapshot` remain exported
   only for compatibility/tests.
-## Infrastructure
+
+### Infrastructure
 
 - Add the pure sync folder protocol core in `src/lib/sync/`: strict
   append-only `tessera-sync/workspaces/<id>/` layout with immutable op layers,

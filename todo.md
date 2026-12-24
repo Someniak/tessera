@@ -37,12 +37,9 @@ images ≈ 111 KB.
   virtualise card rows.
 - [x] Move `.pptx` parsing and deck export zipping (`readPptx`, `buildDeck`) to
   a Web Worker so large decks do not block the UI thread. Workspace export
- zips already run in an inline worker. Import batches parse in one inline
+  zips already run in an inline worker. Import batches parse in one inline
   worker and export zipping (including lossless splicing) runs in another,
   both with main-thread fallbacks and copied (not transferred) input bytes.
-- [ ] Downscale preview images to thumbnail size instead of storing
-  full-resolution base64.
-  zips already run in an inline worker.
 - [x] Downscale preview images to thumbnail size instead of storing
   full-resolution base64. Captured preview media is bounded to a 640px long
   edge (WebP with JPEG/PNG fallback, preserving aspect ratio), with pure
@@ -51,5 +48,5 @@ images ≈ 111 KB.
   unrecognised or no-canvas contexts. Original `.pptx` bytes stay untouched
   for lossless export and thumbnails; preview JSON, sync blobs/layers and
   persisted collections shrink accordingly.
-[ ] Benchmark import and snapshot cost with a large, image-heavy deck, then
+- [ ] Benchmark import and snapshot cost with a large, image-heavy deck, then
   re-measure after the changes above.
