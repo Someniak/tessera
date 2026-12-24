@@ -277,7 +277,9 @@ await page.waitForSelector('.slide-lightbox', { state: 'detached' });
 
 // ---------- restore previous version as current ----------
 await fresh({ versionAll: true });
-const restoreCard = cardWithTitle('Current state');
+// Keep a stable reference to the original slide: splitting creates another
+// card with the same title.
+const restoreCard = page.locator('.card[data-slide-number="5"]');
 await restoreCard.locator('.card__frame').click();
 await page.waitForSelector('.slide-lightbox');
 await page.locator('.slide-lightbox__version-chip').first().click();
