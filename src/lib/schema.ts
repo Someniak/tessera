@@ -21,6 +21,7 @@ import {
   normalizeClassifierSettings,
   normalizeVersionClassification,
 } from './classify.ts';
+import { normalizeAutoTagSettings } from './autotag.ts';
 import { normalizeSourceContext } from './source.ts';
 import { normalizeDuplicateExclusions } from './duplicates.ts';
 
@@ -397,12 +398,21 @@ function normalizeLibrary(library: SlideRepository): SlideRepository {
 export function normalizeLibraryCollection(
   collection: LibraryCollection,
 ): LibraryCollection {
-  const { classifierSettings: rawSettings, ...rest } = collection;
+  const {
+    classifierSettings: rawSettings,
+    autoTagSettings: rawAutoTagSettings,
+    ...rest
+  } = collection;
   const classifierSettings =
     rawSettings === undefined ? undefined : normalizeClassifierSettings(rawSettings);
+  const autoTagSettings =
+    rawAutoTagSettings === undefined
+      ? undefined
+      : normalizeAutoTagSettings(rawAutoTagSettings);
   return {
     ...rest,
     ...(classifierSettings !== undefined ? { classifierSettings } : {}),
+    ...(autoTagSettings !== undefined ? { autoTagSettings } : {}),
     libraries: collection.libraries.map(normalizeLibrary),
   };
 }

@@ -12,6 +12,13 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
+- Auto-create normalized, deduplicated library tags from meaningful PowerPoint
+  section names on import and apply each section's tag to every slide in that
+  section with `section` provenance and score 1; generic placeholder names
+  (`Section 1`, `Untitled Section`, numeric-only) stay as suggestions, repeated
+  or re-matched sections reuse one deterministic tag, re-imports stay
+  idempotent, manual tags and dismissals still win, and decks without sections
+  fall back to the existing signals.
 - Add durable per-library **Trash** and **Changelog**: deleting a slide (or its
   only version) moves the full slide into Trash with an immediate Undo toast;
   deleting one version moves the current pointer to the nearest active version;
@@ -81,9 +88,10 @@ top when cutting a release — do not edit a released section.
   high-confidence title/body similarity with deck-aware thresholds and
   near-tie/exclusion guards; medium-confidence or unmatched slides appended as
   new; deterministic offline auto-tagging from sections, divider propagation,
-  vocabulary aliases, TF-IDF similarity and corpus topic suggestions without
-  ever auto-creating tags; manual tags win and dismissed suggestions persist;
-  one batch summary toast with Undo for the exact pre-import collection.
+  vocabulary aliases, TF-IDF similarity and corpus topic suggestions where only
+  PowerPoint sections auto-create normalized tags and other signals stay
+  suggestions; manual tags win and dismissed suggestions persist; one batch
+  summary toast with Undo for the exact pre-import collection.
 - Add lazy full-text **search** with a cached BM25 index, stopword-only/blank
   query fast paths, ranked snippets, deferred query input, per-object tokenized
   text caching and highlights.

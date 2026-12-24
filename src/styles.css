@@ -4676,6 +4676,36 @@ select {
   opacity: 0.45;
 }
 
+.settings-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settings-field .settings-roles__hint {
+  margin: 0 0 5px;
+}
+
+.settings-field__input {
+  width: 100%;
+  min-height: 66px;
+  padding: 8px 9px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: inherit;
+  resize: vertical;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.settings-field__input:focus-visible {
+  border-color: var(--accent-border);
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 1px;
+}
+
 /* ---------- export panel --------------------------------------------- */
 
 .export__card {

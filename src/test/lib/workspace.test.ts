@@ -39,6 +39,40 @@ describe('workspace bundle', () => {
     expect(contents.collection.libraries[0]?.slides[0]?.versions[0]?.source?.deckId).toBe(deck.id);
   });
 
+  it('round-trips auto-tag settings and keeps existing settings on merge', async () => {
+    const { collection } = seed();
+    const autoTagSettings = {
+      sectionAutoTag: false,
+      ignoredSectionNames: ['Untitled', 'Board Pack'],
+    };
+    const withSettings = { ...collection, autoTagSettings };
+    const contents = await readWorkspaceBundle(await buildWorkspaceZip(withSettings));
+    expect(contents.collection.autoTagSettings).toEqual(autoTagSettings);
+
+    const merged = mergeWorkspace(collection, contents);
+    expect(merged.collection.autoTagSettings).toEqual(autoTagSettings);
+
+    const existing = {
+      ...collection,
+      autoTagSettings: { sectionAutoTag: true, ignoredSectionNames: ['Mine'] },
+    };
+    const kept = mergeWorkspace(existing, contents);
+    expect(kept.collection.autoTagSettings).toEqual(existing.autoTagSettings);
+
+    const normalized = normalizeLibraryCollection({
+      ...withSettings,
+      autoTagSettings: {
+        sectionAutoTag: false,
+        ignoredSectionNames: ['  Board   Pack ', 'board pack', '', 7],
+      },
+    });
+    expect(normalized.autoTagSettings).toEqual({
+      sectionAutoTag: false,
+      ignoredSectionNames: ['Board Pack'],
+    });
+    expect(normalizeLibraryCollection(collection).autoTagSettings).toBeUndefined();
+  });
+
   it('imports as new libraries with fresh ids and remapped deck pointers', async () => {
     const { deck, collection } = seed();
     const contents = await readWorkspaceBundle(await buildWorkspaceZip(collection));

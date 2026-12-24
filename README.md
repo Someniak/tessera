@@ -19,12 +19,15 @@ selected Slide ids ──planExport()──► deck ──► .pptx
   it has ever been exported.
 - **SlideRepository** is the flat pool and the source of truth. Imported slides
   are *filed* here, not into a deck.
-- **Tag** is a durable, user-owned vocabulary label for browsing, grouping and
-  search. It implies no order — slides are not chapters of a narrative, they
-  are reusable pieces. Deck/section metadata stays source context, not a tag.
-- **Suggestion** is a proposed tag awaiting a decision. Topic phrases, sections,
-  divider titles, vocabulary and similarity can suggest labels, but new tags are
-  only created by the user or by accepting a suggestion.
+- **Tag** is a durable vocabulary label for browsing, grouping and search. It
+  implies no order — slides are not chapters of a narrative, they are reusable
+  pieces. Deck filename metadata stays source context, while PowerPoint section
+  names are normalized into tags on import because they are the author's own
+  taxonomy.
+- **Suggestion** is a proposed tag awaiting a decision. Divider titles,
+  vocabulary, similarity and topic phrases can suggest labels, but outside
+  PowerPoint section names new tags are only created by the user or by
+  accepting a suggestion.
 - **Deck** is derived, never stored. `planExport()` resolves a selection into an
   ordered set of slides, and that is the only place a deck exists.
 
@@ -339,18 +342,25 @@ Duplicates panel; existing tags are kept when versioning.
 
 Version identity is content-aware: each imported slide stores a fingerprint of its raw slide XML and referenced package parts, and an equivalent existing version is reused instead of appended. When tools rewrite XML/metadata without changing the rendered slide, identical captured preview geometry is treated as equivalent too. Re-importing only advances a version when the slide really changed.
 
-Import also auto-tags slides offline and deterministically, but never creates
-new tags on its own. PowerPoint sections (`p14:sectionLst`) apply an existing
-matching tag or suggest the section name; conservative body-less divider slides
-propagate an existing tag to the slides that follow or suggest an unmatched
-title; tag titles and aliases match slide vocabulary; TF-IDF similarity to
-already-tagged slides applies a clearly dominant existing tag; and a corpus-wide
-topic suggestion pass runs on slides created or versioned by the batch (all
-decks in one import share the pass). New labels from any signal stay as
-suggestions until accepted, and rejected auto tags stay dismissed across
-re-imports. Manual tags always win and are never replaced; auto-tagged chips are
-visibly distinguished on cards. Old libraries without provenance treat their
-existing tags as manual.
+Import also auto-tags slides offline and deterministically. PowerPoint sections
+(`p14:sectionLst`) are the highest-confidence signal: meaningful section names
+are trimmed, normalized and deduplicated against existing tag titles and
+aliases (creating a deterministic tag id when new), and the resulting tag is
+applied to every slide in that section with `section` provenance and score 1.
+Obvious placeholder names such as `Section 1`, `Untitled Section` or
+numeric-only names do not create tags and stay as suggestions. Decks without
+sections fall back to the remaining signals. Conservative body-less
+divider slides propagate an existing tag to the slides that follow or suggest
+an unmatched title; tag titles and aliases match slide vocabulary; TF-IDF
+similarity to already-tagged slides applies a clearly dominant existing tag;
+and a corpus-wide topic suggestion pass runs on slides created or versioned by
+the batch (all decks in one import share the pass). Outside section names no
+signal creates a new tag, so deck filenames and title-only tokens cannot cause
+vocabulary explosion: new labels stay as suggestions until accepted. Repeated
+sections reuse one tag, re-importing does not duplicate tags or links, and
+rejected auto tags stay dismissed across re-imports. Manual tags always win and
+are never replaced; auto-tagged chips are visibly distinguished on cards. Old
+libraries without provenance treat their existing tags as manual.
 
 **Slide structure** — every imported version gets deterministic offline
 classification with a confidence and the evidence signals that fired. Roles are

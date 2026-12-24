@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Slide, Tag } from '../../lib/types.ts';
+import type { Slide, SlideRepository, Tag } from '../../lib/types.ts';
 import {
   AUTO_APPLY_THRESHOLD,
+  DEFAULT_AUTO_TAG_SETTINGS,
+  DEFAULT_IGNORED_SECTION_NAMES,
   DIVIDER_TAG_SCORE,
   SIMILARITY_AUTO_THRESHOLD,
   SIMILARITY_MARGIN,
@@ -10,9 +12,13 @@ import {
   dividerTitlesForDeck,
   ensureSectionTag,
   findTagByName,
+  isIgnoredSectionName,
   isSectionDivider,
+  normalizeAutoTagSettings,
   normalizeTagKey,
   prepareAutoTagSimilarityCorpus,
+  setActiveAutoTagSettings,
+  shouldAutoCreateSectionTag,
 } from '../../lib/autotag.ts';
 import {
   applyTagCandidates,
@@ -32,6 +38,19 @@ const TAGS: Tag[] = [
   { id: 'risk', title: 'Risk' },
   { id: 'ops', title: 'Operations', aliases: ['runbook', 'standard operating procedure'] },
 ];
+
+const DEFAULT_TEST_TAGS: readonly Tag[] = [
+  { id: 'planning', title: 'Planning' },
+  { id: 'metrics', title: 'Metrics' },
+  { id: 'risk', title: 'Risk' },
+  { id: 'delivery', title: 'Delivery' },
+];
+
+function testRepository(): SlideRepository {
+  const repo = buildRepository(new Date(NOW));
+  repo.tags.splice(0, repo.tags.length, ...DEFAULT_TEST_TAGS.map((tag) => ({ ...tag })));
+  return repo;
+}
 
 function slide(
   id: string,
@@ -82,6 +101,72 @@ describe('section tags', () => {
     );
     expect(collision.tag?.id).toBe('executive-summary-2');
     expect(ensureSectionTag(TAGS, '  ').tag).toBeUndefined();
+  });
+
+  it('recognizes generic or ignored section names to drop entirely', () => {
+    for (const generic of [
+      'Section 1',
+      'section 12',
+      'Slide 3',
+      'Part 2',
+      'Chapter 4',
+      '2024',
+      '1 2 3',
+      '',
+      '   ',
+      'the and of',
+    ]) {
+      expect(isIgnoredSectionName(generic), generic).toBe(true);
+    }
+    for (const ignored of ['Untitled', 'Untitled Section', 'untitled   section', 'Default Section']) {
+      expect(isIgnoredSectionName(ignored), ignored).toBe(true);
+    }
+    const custom = normalizeAutoTagSettings({
+      ignoredSectionNames: ['Board Pack', '  Board   Pack  ', 'Appendix'],
+    });
+    expect(isIgnoredSectionName('board pack', custom)).toBe(true);
+    expect(isIgnoredSectionName('Appendix', custom)).toBe(true);
+    for (const meaningful of [
+      'Executive Summary',
+      'Risks & Issues',
+      'Q3 Results',
+      'Section 1 - Overview',
+      'Operations',
+    ]) {
+      expect(isIgnoredSectionName(meaningful), meaningful).toBe(false);
+    }
+    expect(isIgnoredSectionName('Board Pack', DEFAULT_AUTO_TAG_SETTINGS)).toBe(false);
+  });
+
+  it('normalizes auto-tag settings and documents defaults', () => {
+    expect(DEFAULT_IGNORED_SECTION_NAMES).toEqual([
+      'Untitled',
+      'Untitled Section',
+      'Default Section',
+    ]);
+    expect(DEFAULT_AUTO_TAG_SETTINGS).toEqual({
+      sectionAutoTag: true,
+      ignoredSectionNames: ['Untitled', 'Untitled Section', 'Default Section'],
+    });
+    expect(normalizeAutoTagSettings(undefined)).toEqual(DEFAULT_AUTO_TAG_SETTINGS);
+    expect(normalizeAutoTagSettings({})).toEqual(DEFAULT_AUTO_TAG_SETTINGS);
+    expect(
+      normalizeAutoTagSettings({
+        sectionAutoTag: false,
+        ignoredSectionNames: ['Untitled', '  Board   Pack ', 'untitled', 42],
+      }),
+    ).toEqual({ sectionAutoTag: false, ignoredSectionNames: ['Untitled', 'Board Pack'] });
+    expect(
+      normalizeAutoTagSettings({ sectionAutoTag: 'yes', ignoredSectionNames: [] }),
+    ).toEqual({ sectionAutoTag: true, ignoredSectionNames: [] });
+    expect(shouldAutoCreateSectionTag('Executive Summary')).toBe(true);
+    expect(shouldAutoCreateSectionTag('Section 1')).toBe(false);
+    expect(
+      shouldAutoCreateSectionTag('Executive Summary', {
+        sectionAutoTag: false,
+        ignoredSectionNames: [],
+      }),
+    ).toBe(false);
   });
 });
 
@@ -340,8 +425,8 @@ describe('signal combination and confidence routing', () => {
 });
 
 describe('auto-tagging during import', () => {
-  it('suggests unmatched section names and auto-applies existing tags', () => {
-    const repo = buildRepository(new Date(NOW));
+  it('creates normalized section tags and auto-applies existing tags', () => {
+    const repo = testRepository();
     const next = fileImportedSlides(repo, {
       fileName: 'summary.pptx',
       slides: [
@@ -350,19 +435,22 @@ describe('auto-tagging during import', () => {
       ],
     });
     expect(repo.tags.map((tag) => tag.id)).not.toContain('executive-summary');
-    expect(next.tags.find((tag) => tag.id === 'executive-summary')).toBeUndefined();
+    expect(next.tags.filter((tag) => tag.id === 'executive-summary')).toEqual([
+      { id: 'executive-summary', title: 'Executive Summary' },
+    ]);
     expect(next.tags.filter((tag) => tag.id === 'risk')).toHaveLength(1);
 
     const summary = next.slides.find((s) => s.versions[0]?.title === 'Executive Summary')!;
-    expect(summary.tagIds).toEqual([]);
-    expect(tagSuggestionsOf(summary)).toContainEqual(
-      expect.objectContaining({
+    expect(summary.tagIds).toEqual(['executive-summary']);
+    expect(tagLinksOf(summary)).toEqual([
+      {
         tagId: 'executive-summary',
+        source: 'auto',
         signal: 'section',
-        label: 'Executive Summary',
-      }),
-    );
-    expect(tagSuggestionsOf(summary)[0]?.score).toBeLessThan(AUTO_APPLY_THRESHOLD);
+        score: 1,
+      },
+    ]);
+    expect(tagSuggestionsOf(summary)).toEqual([]);
 
     const risk = next.slides.find((s) => s.versions[0]?.title === 'Risk details')!;
     expect(risk.tagIds).toEqual(['risk']);
@@ -372,6 +460,237 @@ describe('auto-tagging during import', () => {
       signal: 'section',
       score: 1,
     });
+  });
+
+  it('applies one section tag to every slide in repeated sections', () => {
+    const repo = testRepository();
+    const next = fileImportedSlides(repo, {
+      fileName: 'roadmap.pptx',
+      slides: [
+        { title: 'Where we are', body: ['Status'], section: 'Product Roadmap' },
+        { title: 'Where we are going', body: ['Plan'], section: 'Product Roadmap' },
+        { title: 'Risks', body: ['Mitigations'], section: 'Risk' },
+        { title: 'Owners', body: ['Assignments'], section: 'Risk' },
+      ],
+    });
+    expect(next.tags.filter((tag) => tag.id === 'product-roadmap')).toEqual([
+      { id: 'product-roadmap', title: 'Product Roadmap' },
+    ]);
+    expect(next.tags.filter((tag) => tag.id === 'risk')).toHaveLength(1);
+    for (const title of ['Where we are', 'Where we are going']) {
+      const tagged = next.slides.find((s) => s.versions[0]?.title === title)!;
+      expect(tagged.tagIds).toEqual(['product-roadmap']);
+      expect(tagLinksOf(tagged)).toContainEqual({
+        tagId: 'product-roadmap',
+        source: 'auto',
+        signal: 'section',
+        score: 1,
+      });
+    }
+    for (const title of ['Risks', 'Owners']) {
+      const tagged = next.slides.find((s) => s.versions[0]?.title === title)!;
+      expect(tagged.tagIds).toEqual(['risk']);
+    }
+  });
+
+  it('deduplicates normalized section names across slides and decks', () => {
+    const repo = buildRepository(new Date(NOW));
+    const first = fileImportedSlides(repo, {
+      fileName: 'one.pptx',
+      slides: [
+        { title: 'Opening', body: ['A'], section: 'Executive   Summary' },
+        { title: 'Closing', body: ['B'], section: 'executive summary' },
+      ],
+    });
+    const created = first.tags.filter((tag) => tag.id === 'executive-summary');
+    expect(created).toEqual([{ id: 'executive-summary', title: 'Executive Summary' }]);
+    expect(first.slides.filter((s) => s.tagIds.includes('executive-summary'))).toHaveLength(2);
+
+    const second = fileImportedSlides(first, {
+      fileName: 'two.pptx',
+      slides: [{ title: 'Follow-up', body: ['C'], section: 'EXECUTIVE SUMMARY' }],
+    });
+    expect(second.tags.filter((tag) => tag.id === 'executive-summary')).toHaveLength(1);
+    expect(second.tags).toHaveLength(first.tags.length);
+    const followUp = second.slides.at(-1)!;
+    expect(followUp.tagIds).toEqual(['executive-summary']);
+    expect(tagLinksOf(followUp)).toEqual([
+      {
+        tagId: 'executive-summary',
+        source: 'auto',
+        signal: 'section',
+        score: 1,
+      },
+    ]);
+  });
+
+  it('drops generic or placeholder section names entirely', () => {
+    const repo = buildRepository(new Date(NOW));
+    const next = fileImportedSlides(repo, {
+      fileName: 'placeholder-sections.pptx',
+      slides: [
+        { title: 'Opening notes', body: ['Details'], section: 'Section 1' },
+        { title: 'Closing notes', body: ['More details'], section: 'Untitled Section' },
+        { title: 'Budget notes', body: ['Yet more'], section: '2024' },
+        { title: 'Legal notes', body: ['Fine print'], section: 'Default Section' },
+        { title: 'Slide notes', body: ['Extra'], section: 'Untitled' },
+      ],
+    });
+    expect(next.tags).toEqual(repo.tags);
+    for (const slide of next.slides) {
+      expect(slide.tagIds).toEqual([]);
+      expect(
+        tagSuggestionsOf(slide).filter((suggestion) => suggestion.signal === 'section'),
+      ).toEqual([]);
+    }
+  });
+
+  it('keeps meaningful section names as suggestions when section auto-tagging is off', () => {
+    const repo = testRepository();
+    try {
+      setActiveAutoTagSettings({ ...DEFAULT_AUTO_TAG_SETTINGS, sectionAutoTag: false });
+      const next = fileImportedSlides(repo, {
+        fileName: 'summary.pptx',
+        slides: [
+          { title: 'Overview notes', body: ['Highlights'], section: 'Executive Summary' },
+          { title: 'Mitigation actions', body: ['Owners assigned'], section: 'Risk' },
+          { title: 'Placeholder notes', body: ['Noise'], section: 'Section 1' },
+        ],
+      });
+      expect(next.tags).toEqual(repo.tags);
+      const overview = next.slides.find((s) => s.versions[0]?.title === 'Overview notes')!;
+      expect(overview.tagIds).toEqual([]);
+      expect(tagSuggestionsOf(overview)).toContainEqual(
+        expect.objectContaining({
+          tagId: 'executive-summary',
+          signal: 'section',
+          label: 'Executive Summary',
+        }),
+      );
+      expect(tagSuggestionsOf(overview)[0]!.score).toBeLessThan(AUTO_APPLY_THRESHOLD);
+
+      const risk = next.slides.find((s) => s.versions[0]?.title === 'Mitigation actions')!;
+      expect(risk.tagIds).toEqual([]);
+      expect(tagSuggestionsOf(risk)).toContainEqual(
+        expect.objectContaining({ tagId: 'risk', signal: 'section' }),
+      );
+      expect(tagSuggestionsOf(risk)[0]!.score).toBeLessThan(AUTO_APPLY_THRESHOLD);
+
+      const placeholder = next.slides.find(
+        (s) => s.versions[0]?.title === 'Placeholder notes',
+      )!;
+      expect(
+        tagSuggestionsOf(placeholder).filter(
+          (suggestion) => suggestion.signal === 'section',
+        ),
+      ).toEqual([]);
+    } finally {
+      setActiveAutoTagSettings(DEFAULT_AUTO_TAG_SETTINGS);
+    }
+  });
+
+  it('drops custom ignored section names while auto-tagging other sections', () => {
+    const repo = testRepository();
+    try {
+      setActiveAutoTagSettings({
+        sectionAutoTag: true,
+        ignoredSectionNames: [...DEFAULT_IGNORED_SECTION_NAMES, 'Board Pack'],
+      });
+      const next = fileImportedSlides(repo, {
+        fileName: 'governance.pptx',
+        slides: [
+          { title: 'Agenda notes', body: ['One'], section: 'Board Pack' },
+          { title: 'Findings notes', body: ['Two'], section: 'Executive Summary' },
+        ],
+      });
+      expect(next.tags.filter((tag) => tag.id === 'board-pack')).toEqual([]);
+      expect(next.tags.filter((tag) => tag.id === 'executive-summary')).toHaveLength(1);
+      const ignored = next.slides.find((s) => s.versions[0]?.title === 'Agenda notes')!;
+      expect(ignored.tagIds).toEqual([]);
+      expect(
+        tagSuggestionsOf(ignored).filter((suggestion) => suggestion.signal === 'section'),
+      ).toEqual([]);
+      const tagged = next.slides.find((s) => s.versions[0]?.title === 'Findings notes')!;
+      expect(tagged.tagIds).toEqual(['executive-summary']);
+    } finally {
+      setActiveAutoTagSettings(DEFAULT_AUTO_TAG_SETTINGS);
+    }
+  });
+
+  it('preserves manual tags and dismissals when section auto-tagging is off', () => {
+    const repo = testRepository();
+    repo.slides.push({
+      id: 'manual-slide',
+      number: 1,
+      tagIds: ['planning'],
+      visual: 'text',
+      versions: [{ version: 1, updatedAt: NOW, title: 'Plan', body: ['Alpha', 'Beta'] }],
+    });
+    try {
+      setActiveAutoTagSettings({ ...DEFAULT_AUTO_TAG_SETTINGS, sectionAutoTag: false });
+      const next = fileImportedSlides(repo, {
+        fileName: 'plan-v2.pptx',
+        slides: [{ title: 'Plan', body: ['Alpha', 'Beta', 'Gamma'], section: 'Risk' }],
+      });
+      const matched = next.slides.find((s) => s.id === 'manual-slide')!;
+      expect(matched.tagIds).toEqual(['planning']);
+      expect(tagLinksOf(matched)).toEqual([{ tagId: 'planning', source: 'manual' }]);
+      expect(tagSuggestionsOf(matched)).toContainEqual(
+        expect.objectContaining({ tagId: 'risk', signal: 'section' }),
+      );
+    } finally {
+      setActiveAutoTagSettings(DEFAULT_AUTO_TAG_SETTINGS);
+    }
+  });
+
+  it('re-importing a sectioned deck does not duplicate tags, links or slides', () => {
+    const repo = buildRepository(new Date(NOW));
+    const request = {
+      fileName: 'sections.pptx',
+      slides: [
+        { title: 'Alpha', body: ['One'], section: 'Executive Summary' },
+        { title: 'Beta', body: ['Two'], section: 'Executive Summary' },
+      ],
+    };
+    const once = fileImportedSlides(repo, request);
+    expect(once.slides).toHaveLength(2);
+    expect(once.tags.filter((tag) => tag.id === 'executive-summary')).toHaveLength(1);
+    expect(tagLinksOf(once.slides[0]!)).toHaveLength(1);
+
+    const twice = fileImportedSlides(once, request);
+    expect(twice.slides).toHaveLength(once.slides.length);
+    expect(twice.tags).toEqual(once.tags);
+    expect(twice.slides.map((s) => s.tagIds)).toEqual(once.slides.map((s) => s.tagIds));
+    expect(twice.slides.map((s) => tagLinksOf(s))).toEqual(
+      once.slides.map((s) => tagLinksOf(s)),
+    );
+    expect(twice.slides.map((s) => s.versions.length)).toEqual([1, 1]);
+  });
+
+  it('keeps dismissed section tags off on re-import while preserving the tag', () => {
+    const repo = buildRepository(new Date(NOW));
+    const first = fileImportedSlides(repo, {
+      fileName: 'sections.pptx',
+      slides: [{ title: 'Summary', body: ['One'], section: 'Executive Summary' }],
+    });
+    const created = first.slides.at(-1)!;
+    expect(created.tagIds).toEqual(['executive-summary']);
+    const dismissed = dismissAutoTag(created, 'executive-summary');
+    const repoWithDismissal = {
+      ...first,
+      slides: first.slides.map((s) => (s.id === created.id ? dismissed : s)),
+    };
+    expect(repoWithDismissal.tags.some((tag) => tag.id === 'executive-summary')).toBe(true);
+
+    const second = fileImportedSlides(repoWithDismissal, {
+      fileName: 'sections.pptx',
+      slides: [{ title: 'Summary', body: ['One', 'Two'], section: 'EXECUTIVE   SUMMARY' }],
+    });
+    const after = second.slides.find((s) => s.id === created.id)!;
+    expect(after.tagIds).toEqual([]);
+    expect(after.dismissedTagIds).toEqual(['executive-summary']);
+    expect(tagSuggestionsOf(after)).toEqual([]);
+    expect(second.tags.filter((tag) => tag.id === 'executive-summary')).toHaveLength(1);
   });
 
   it('reuses an existing tag by alias for a section name', () => {
@@ -508,27 +827,52 @@ describe('auto-tagging during import', () => {
     ]);
   });
 
-  it('does not create tags for new sections and Undo restores the previous collection', () => {
+  it('creates section tags on batch import and Undo restores the previous collection', () => {
     const library = buildRepository(new Date(NOW));
     const collection = { libraries: [library], activeId: library.id };
     const before = JSON.stringify(collection);
     const applied = applyImportBatch(collection, [
       {
         fileName: 'new.pptx',
-        slides: [{ title: 'Notes', body: ['Details'], section: 'New Section' }],
+        slides: [
+          { title: 'Notes', body: ['Details'], section: 'Launch Readiness' },
+          { title: 'More notes', body: ['More details'], section: 'Launch Readiness' },
+        ],
       },
     ]);
     const nextLibrary = activeLibrary(applied.collection);
-    expect(nextLibrary.tags.some((tag) => tag.title === 'New Section')).toBe(false);
-    expect(tagSuggestionsOf(nextLibrary.slides.at(-1)!)).toContainEqual(
-      expect.objectContaining({
-        tagId: 'new-section',
-        signal: 'section',
-        label: 'New Section',
-      }),
-    );
+    expect(nextLibrary.tags.filter((tag) => tag.title === 'Launch Readiness')).toEqual([
+      { id: 'launch-readiness', title: 'Launch Readiness' },
+    ]);
+    for (const slide of nextLibrary.slides) {
+      expect(slide.tagIds).toEqual(['launch-readiness']);
+      expect(tagLinksOf(slide)).toEqual([
+        { tagId: 'launch-readiness', source: 'auto', signal: 'section', score: 1 },
+      ]);
+    }
     expect(applied.previous).toBe(collection);
     expect(JSON.stringify(applied.previous)).toBe(before);
+  });
+
+  it('does not invent tags from deck filenames or title-only tokens without sections', () => {
+    const repo = testRepository();
+    const next = fileImportedSlides(repo, {
+      fileName: 'Q3 Review Final v2.pptx',
+      slides: [
+        { title: 'Q3 Review Final v2', body: [] },
+        { title: 'Quarterly Metrics Review', body: [] },
+      ],
+    });
+    expect(next.tags.map((tag) => tag.id)).toEqual(repo.tags.map((tag) => tag.id));
+    const cover = next.slides[0]!;
+    expect(cover.tagIds).toEqual([]);
+    const metrics = next.slides[1]!;
+    expect(metrics.tagIds).toEqual(['metrics']);
+    expect(tagLinksOf(metrics)[0]).toMatchObject({
+      tagId: 'metrics',
+      source: 'auto',
+      signal: 'vocabulary',
+    });
   });
 
   it('materializing auto tags through applyTagCandidates keeps tagIds and links consistent', () => {

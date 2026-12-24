@@ -78,6 +78,43 @@ export async function writeDeck(name, titles, revised = false) {
   return file;
 }
 
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Writes a .pptx with PowerPoint sections (`p14:sectionLst`) attached to the
+ * generated slides. `sections` is `[{ name, slideIndexes: [0, 1] }]` using
+ * zero-based slide indexes in presentation order.
+ */
+export async function writeSectionedDeck(name, slides, sections) {
+  fs.mkdirSync(TMP, { recursive: true });
+  const file = path.join(TMP, `${name}.pptx`);
+  const zip = new JSZip();
+  const parts = buildPptxParts(slides);
+  const sectionXml = sections
+    .map(
+      (section, index) =>
+        `<p14:section name="${escapeXml(section.name)}" id="{00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}}"><p14:sldIdLst>${section.slideIndexes
+          .map((slideIndex) => `<p14:sldId id="${256 + slideIndex}"/>`)
+          .join('')}</p14:sldIdLst></p14:section>`,
+    )
+    .join('');
+  parts['ppt/presentation.xml'] = parts['ppt/presentation.xml'].replace(
+    '</p:presentation>',
+    `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">
+      <p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">${sectionXml}</p14:sectionLst>
+    </p:ext></p:extLst></p:presentation>`,
+  );
+  for (const [part, xml] of Object.entries(parts)) zip.file(part, xml);
+  fs.writeFileSync(file, await zip.generateAsync({ type: 'nodebuffer' }));
+  return file;
+}
+
 /**
  * Builds a folder tree for the "Import folder" path: entries with `titles`
  * become real .pptx files, plain `content` entries become ignored junk.

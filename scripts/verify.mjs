@@ -10,6 +10,7 @@ import {
   toolButton,
   writeDeck,
   writeImportFolder,
+  writeSectionedDeck,
 } from './fixtures.mjs';
 
 const BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
@@ -539,6 +540,85 @@ check(
   'Undo restores the pre-import versions',
   undoCards.every((c) => c.v === 1) && !undoCards.some((c) => c.name === 'New Topic'),
   JSON.stringify(undoCards),
+);
+
+// ---------- import: PowerPoint sections auto-create and apply tags ----------
+await fresh();
+const sectionedPath = await writeSectionedDeck(
+  'sectioned-deck',
+  [
+    { title: 'Highlights', body: ['First point'] },
+    { title: 'Next steps', body: ['Second point'] },
+    { title: 'Mitigations', body: ['Third point'] },
+    { title: 'Placeholder notes', body: ['Fourth point'] },
+  ],
+  [
+    { name: 'Executive Summary', slideIndexes: [0, 1] },
+    { name: 'Risk', slideIndexes: [2] },
+    { name: 'Section 1', slideIndexes: [3] },
+  ],
+);
+await importFiles(sectionedPath);
+check(
+  'importing a sectioned deck creates a normalized tag for the new section',
+  (await page.locator('.group__title').allTextContents()).includes('Executive Summary'),
+  (await page.locator('.group__title').allTextContents()).join('|'),
+);
+const executiveGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Executive Summary$/ }),
+});
+const executiveCards = executiveGroup.locator('.card');
+check(
+  'every slide in a repeated PowerPoint section gets the section tag',
+  (await executiveCards.count()) === 2 &&
+    (await executiveCards.allInnerTexts()).every((text) => /Executive Summary/.test(text)),
+  String(await executiveCards.count()),
+);
+const sectionChip = executiveCards
+  .first()
+  .locator('.card__tag', { hasText: 'Executive Summary' });
+check(
+  'auto-applied section tags carry section provenance',
+  (await sectionChip.count()) === 1 &&
+    (await sectionChip.getAttribute('data-tag-source')) === 'auto' &&
+    /Auto-tagged from section/.test((await sectionChip.getAttribute('title')) ?? ''),
+  `${await sectionChip.count()} :: ${(await sectionChip.getAttribute('title')) ?? ''}`,
+);
+check(
+  'existing matching section tags are reused instead of duplicated',
+  (await page.locator('.group__title').allTextContents()).filter((title) => title === 'Risk')
+    .length === 1 && (await cardWithTitle('Mitigations').getByText('Risk').count()) > 0,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'section import adds only meaningful new tags to the vocabulary',
+  (await page.locator('.tag-manager__row').count()) === 5 &&
+    (await page.locator('.tag-manager__row[data-tag-id="executive-summary"]').count()) === 1 &&
+    (await page.locator('.tag-manager__row[data-tag-id="risk"]').count()) === 1 &&
+    (await page.locator('.tag-manager__row[data-tag-id="section-1"]').count()) === 0,
+  String(await page.locator('.tag-manager__row').count()),
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+const untaggedSectionGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Untagged$/ }),
+});
+check(
+  'generic placeholder section names stay untagged suggestions',
+  (await untaggedSectionGroup.locator('.card__name').allInnerTexts()).includes(
+    'Placeholder notes',
+  ),
+  (await untaggedSectionGroup.locator('.card__name').allInnerTexts()).join('|'),
+);
+await importFiles(sectionedPath);
+check(
+  're-importing a sectioned deck does not duplicate tags or slides',
+  (await cards()) === 13 &&
+    (await page.locator('.group__title').allTextContents()).filter(
+      (title) => title === 'Executive Summary',
+    ).length === 1,
+  `${await cards()} cards :: ${(await page.locator('.group__title').allTextContents()).join('|')}`,
 );
 
 // ---------- import: rejects bad input ----------
