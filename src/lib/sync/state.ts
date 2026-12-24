@@ -1,14 +1,20 @@
 import type {
+  ActivitySyncValue,
   DuplicatePair,
+  MovedOffVersionInfo,
   SlideContentType,
   SlidePreview,
   SlideRole,
   SlideSource,
   SlideSourceContext,
+  SlideSplitOrigin,
   SlideVisual,
   TagSignal,
+  TrashEntry,
   VersionClassification,
 } from '../types.ts';
+import type { ClassifierSettings } from '../classify.ts';
+import type { AutoTagSettings } from '../autotag.ts';
 import { canonicalJson } from './canonical.ts';
 import { SYNC_FORMAT_VERSION, SYNC_STATE_FORMAT } from './constants.ts';
 import { compareHlc, compareStamped } from './hlc.ts';
@@ -74,6 +80,17 @@ export interface ExclusionValue {
   b: string;
 }
 
+export interface SplitMarkersValue {
+  splitFrom: SlideSplitOrigin | null;
+  /** Moved-off markers keyed by canonical version content key. */
+  movedOffTo: Record<string, MovedOffVersionInfo>;
+}
+
+export interface SyncSettingsState {
+  classifier?: LwwValue<ClassifierSettings> | null;
+  autoTag?: LwwValue<AutoTagSettings> | null;
+}
+
 export interface TagCrdtState {
   id: string;
   exists: LwwValue<boolean> | null;
@@ -101,6 +118,10 @@ export interface SlideCrdtState {
   tagLinks: OrSetState<TagLinkValue>;
   suggestions: OrSetState<SuggestionValue>;
   dismissals: OrSetState<DismissalValue>;
+  /** Explicit default version key; null/absent follows latest live version. */
+  currentVersionKey?: LwwValue<string | null> | null;
+  /** Synced split/return markers. */
+  splitMarkers?: LwwValue<SplitMarkersValue> | null;
 }
 
 export interface LibraryCrdtState {
@@ -115,12 +136,20 @@ export interface LibraryCrdtState {
   tags: Record<string, TagCrdtState>;
   slides: Record<string, SlideCrdtState>;
   exclusions: OrSetState<ExclusionValue>;
+  /** Shared changelog metadata keyed by activity id; null value = removed. */
+  activity?: Record<string, LwwValue<ActivitySyncValue | null>> | undefined;
+  /** Shared trash/version-delete payloads keyed by trash entry id; null = removed. */
+  trash?: Record<string, LwwValue<TrashEntry | null>> | undefined;
+  /** Changelog undo/redo cursor; null/absent means at the tip. */
+  historyCursor?: LwwValue<number | null> | null;
 }
 
 export interface SyncState {
   format: typeof SYNC_STATE_FORMAT;
   version: typeof SYNC_FORMAT_VERSION;
   libraries: Record<string, LibraryCrdtState>;
+  /** App-level LWW settings, optional for compatibility with older state caches. */
+  settings?: SyncSettingsState | undefined;
 }
 
 export function emptyOrSet<T>(): OrSetState<T> {
@@ -430,6 +459,14 @@ function compareCreation(
 
 function joinSlide(a: SlideCrdtState, b: SlideCrdtState): SlideCrdtState {
   const earlier = compareCreation(a, b) <= 0 ? a : b;
+  const currentVersionKey = joinLwwNullable(
+    a.currentVersionKey ?? null,
+    b.currentVersionKey ?? null,
+  );
+  const splitMarkers = joinLwwNullable(
+    a.splitMarkers ?? null,
+    b.splitMarkers ?? null,
+  );
   return {
     id: a.id,
     exists: joinLwwNullable(a.exists, b.exists),
@@ -449,6 +486,8 @@ function joinSlide(a: SlideCrdtState, b: SlideCrdtState): SlideCrdtState {
     tagLinks: joinOrSet(a.tagLinks, b.tagLinks),
     suggestions: joinOrSet(a.suggestions, b.suggestions),
     dismissals: joinOrSet(a.dismissals, b.dismissals),
+    ...(currentVersionKey ? { currentVersionKey } : {}),
+    ...(splitMarkers ? { splitMarkers } : {}),
   };
 }
 
@@ -468,6 +507,20 @@ function joinLibrary(
     const existing = slides[id];
     slides[id] = existing ? joinSlide(existing, slide) : slide;
   }
+  const activity: Record<string, LwwValue<ActivitySyncValue | null>> = {};
+  for (const [id, register] of Object.entries(a.activity ?? {})) activity[id] = register;
+  for (const [id, register] of Object.entries(b.activity ?? {})) {
+    activity[id] = joinLwwNullable(activity[id] ?? null, register) ?? register;
+  }
+  const trash: Record<string, LwwValue<TrashEntry | null>> = {};
+  for (const [id, register] of Object.entries(a.trash ?? {})) trash[id] = register;
+  for (const [id, register] of Object.entries(b.trash ?? {})) {
+    trash[id] = joinLwwNullable(trash[id] ?? null, register) ?? register;
+  }
+  const historyCursor = joinLwwNullable(
+    a.historyCursor ?? null,
+    b.historyCursor ?? null,
+  );
   return {
     id: a.id,
     exists: joinLwwNullable(a.exists, b.exists),
@@ -479,6 +532,29 @@ function joinLibrary(
     tags,
     slides,
     exclusions: joinOrSet(a.exclusions, b.exclusions),
+    ...(Object.keys(activity).length > 0 ? { activity } : {}),
+    ...(Object.keys(trash).length > 0 ? { trash } : {}),
+    ...(historyCursor ? { historyCursor } : {}),
+  };
+}
+
+function joinSettings(
+  a: SyncSettingsState | undefined,
+  b: SyncSettingsState | undefined,
+): SyncSettingsState | undefined {
+  if (!a && !b) return undefined;
+  const classifier = joinLwwNullable(
+    a?.classifier ?? null,
+    b?.classifier ?? null,
+  );
+  const autoTag = joinLwwNullable(
+    a?.autoTag ?? null,
+    b?.autoTag ?? null,
+  );
+  if (!classifier && !autoTag) return undefined;
+  return {
+    ...(classifier ? { classifier } : {}),
+    ...(autoTag ? { autoTag } : {}),
   };
 }
 
@@ -491,10 +567,12 @@ export function joinSyncState(a: SyncState, b: SyncState): SyncState {
     const existing = libraries[id];
     libraries[id] = existing ? joinLibrary(existing, library) : library;
   }
+  const settings = joinSettings(a.settings, b.settings);
   return {
     format: SYNC_STATE_FORMAT,
     version: SYNC_FORMAT_VERSION,
     libraries,
+    ...(settings ? { settings } : {}),
   };
 }
 

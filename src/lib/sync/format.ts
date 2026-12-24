@@ -280,11 +280,20 @@ const KNOWN_OP_KINDS: ReadonlySet<string> = new Set<SyncOpKind>([
   'library.create',
   'library.rename',
   'library.delete',
+  'library.historyCursor.set',
   'slides.import',
   'slide.delete',
   'slide.restore',
   'slide.version.append',
   'slide.version.remove',
+  'slide.currentVersion.set',
+  'slide.splitMarkers.set',
+  'settings.classifier.set',
+  'settings.autoTag.set',
+  'activity.append',
+  'activity.remove',
+  'trash.upsert',
+  'trash.remove',
   'slide.visual.set',
   'slide.imageLabel.set',
   'slide.classification.override',
@@ -318,6 +327,17 @@ function validateKnownPayload(kind: SyncOpKind, payload: unknown): string | unde
       return undefined;
     case 'library.delete':
       return isNonEmptyString(payload.libraryId) ? undefined : 'libraryId';
+    case 'library.historyCursor.set':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (
+        payload.cursor !== null &&
+        (typeof payload.cursor !== 'number' ||
+          !Number.isSafeInteger(payload.cursor) ||
+          payload.cursor < 0)
+      ) {
+        return 'cursor';
+      }
+      return undefined;
     case 'slides.import':
       if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
       if (
@@ -356,6 +376,44 @@ function validateKnownPayload(kind: SyncOpKind, payload: unknown): string | unde
       if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
       if (!isNonEmptyString(payload.slideId)) return 'slideId';
       if (!isStringArray(payload.observedAddIds)) return 'observedAddIds';
+      return undefined;
+    case 'slide.currentVersion.set':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isNonEmptyString(payload.slideId)) return 'slideId';
+      if (payload.versionKey !== null && typeof payload.versionKey !== 'string') {
+        return 'versionKey';
+      }
+      return undefined;
+    case 'slide.splitMarkers.set':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isNonEmptyString(payload.slideId)) return 'slideId';
+      if (!isSplitMarkersValue(payload)) return 'splitMarkers';
+      return undefined;
+    case 'settings.classifier.set':
+      if (!isRecord(payload.settings) || !isClassifierSettingsValue(payload.settings)) {
+        return 'settings';
+      }
+      return undefined;
+    case 'settings.autoTag.set':
+      if (!isRecord(payload.settings) || !isAutoTagSettingsValue(payload.settings)) {
+        return 'settings';
+      }
+      return undefined;
+    case 'activity.append':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isActivitySyncValue(payload.entry)) return 'entry';
+      return undefined;
+    case 'activity.remove':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isNonEmptyString(payload.entryId)) return 'entryId';
+      return undefined;
+    case 'trash.upsert':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isTrashEntryValue(payload.entry)) return 'entry';
+      return undefined;
+    case 'trash.remove':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isNonEmptyString(payload.entryId)) return 'entryId';
       return undefined;
     case 'slide.classification.override':
       if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
@@ -690,6 +748,95 @@ function isExclusionValue(value: unknown): boolean {
   );
 }
 
+function isSplitOriginValue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.sourceSlideId) &&
+    typeof value.sourceVersionNumber === 'number' &&
+    Number.isFinite(value.sourceVersionNumber) &&
+    typeof value.splitAt === 'string'
+  );
+}
+
+function isMovedOffValue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.slideId) &&
+    typeof value.movedAt === 'string'
+  );
+}
+
+function isSplitMarkersValue(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.splitFrom !== null && !isSplitOriginValue(value.splitFrom)) return false;
+  if (!isRecord(value.movedOffTo)) return false;
+  return Object.values(value.movedOffTo).every(isMovedOffValue);
+}
+
+function isClassifierSettingsValue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.boilerplateRoles) &&
+    value.boilerplateRoles.every((entry) => typeof entry === 'string')
+  );
+}
+
+function isAutoTagSettingsValue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.sectionAutoTag === 'boolean' &&
+    Array.isArray(value.ignoredSectionNames) &&
+    value.ignoredSectionNames.every((entry) => typeof entry === 'string')
+  );
+}
+
+function isTrashEntryValue(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id)) return false;
+  if (typeof value.deletedAt !== 'string') return false;
+  if (value.kind === 'slide') {
+    return (
+      isRecord(value.slide) &&
+      isNonEmptyString(value.slide.id) &&
+      Array.isArray(value.slide.versions) &&
+      typeof value.title === 'string'
+    );
+  }
+  if (value.kind === 'version') {
+    return (
+      isNonEmptyString(value.sourceSlideId) &&
+      isRecord(value.version) &&
+      typeof value.version.title === 'string' &&
+      Array.isArray(value.version.body)
+    );
+  }
+  return false;
+}
+
+function isActivitySyncValue(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id)) return false;
+  if (!isNonEmptyString(value.at)) return false;
+  if (!isNonEmptyString(value.kind)) return false;
+  if (!isNonEmptyString(value.message)) return false;
+  if (value.slideId !== undefined && typeof value.slideId !== 'string') return false;
+  if (
+    value.versionNumber !== undefined &&
+    (typeof value.versionNumber !== 'number' || !Number.isFinite(value.versionNumber))
+  ) {
+    return false;
+  }
+  if (
+    value.trashEntryId !== undefined &&
+    typeof value.trashEntryId !== 'string'
+  ) {
+    return false;
+  }
+  if (value.groupId !== undefined && typeof value.groupId !== 'string') return false;
+  if (value.permanent !== undefined && typeof value.permanent !== 'boolean') return false;
+  return true;
+}
+
 function isTagState(
   value: unknown,
 ): value is Record<string, unknown> & { id: string } {
@@ -758,6 +905,21 @@ function isSlideState(
   if (!isOrSetState(value.tagLinks, isLinkValue)) return false;
   if (!isOrSetState(value.suggestions, isSuggestionValue)) return false;
   if (!isOrSetState(value.dismissals, isDismissalValue)) return false;
+  if (
+    value.currentVersionKey !== undefined &&
+    !isNullableLwwValue(
+      value.currentVersionKey,
+      (entry) => entry === null || typeof entry === 'string',
+    )
+  ) {
+    return false;
+  }
+  if (
+    value.splitMarkers !== undefined &&
+    !isNullableLwwValue(value.splitMarkers, isSplitMarkersValue)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -785,6 +947,47 @@ function isLibraryState(
     if (!isSlideState(slide) || slide.id !== slideId) return false;
   }
   if (!isOrSetState(value.exclusions, isExclusionValue)) return false;
+  if (value.activity !== undefined) {
+    if (!isRecord(value.activity)) return false;
+    for (const [entryId, register] of Object.entries(value.activity)) {
+      if (
+        !isLwwValue(
+          register,
+          (entry) =>
+            entry === null ||
+            (isActivitySyncValue(entry) && (entry as { id: string }).id === entryId),
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  if (value.trash !== undefined) {
+    if (!isRecord(value.trash)) return false;
+    for (const [entryId, register] of Object.entries(value.trash)) {
+      if (
+        !isLwwValue(
+          register,
+          (entry) =>
+            entry === null ||
+            (isTrashEntryValue(entry) && (entry as { id: string }).id === entryId),
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  if (
+    value.historyCursor !== undefined &&
+    !isNullableLwwValue(
+      value.historyCursor,
+      (entry) =>
+        entry === null ||
+        (typeof entry === 'number' && Number.isSafeInteger(entry) && entry >= 0),
+    )
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -800,6 +1003,21 @@ export function validateSyncState(value: unknown): ParseResult<SyncState> {
   for (const [libraryId, library] of Object.entries(value.libraries)) {
     if (!isLibraryState(library) || library.id !== libraryId) {
       return invalid('state-library-shape');
+    }
+  }
+  if (value.settings !== undefined) {
+    if (!isRecord(value.settings)) return invalid('state-settings-shape');
+    if (
+      value.settings.classifier !== undefined &&
+      !isNullableLwwValue(value.settings.classifier, isClassifierSettingsValue)
+    ) {
+      return invalid('state-settings-classifier');
+    }
+    if (
+      value.settings.autoTag !== undefined &&
+      !isNullableLwwValue(value.settings.autoTag, isAutoTagSettingsValue)
+    ) {
+      return invalid('state-settings-autotag');
     }
   }
   return { ok: true, value: value as unknown as SyncState };

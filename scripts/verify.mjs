@@ -3007,6 +3007,22 @@ check(
 );
 await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
+await page.locator('.header__history').click();
+await page.waitForSelector('#history-title');
+await page.getByRole('tab', { name: /Changelog/ }).click();
+const persistedChangelog = await page.locator('.history-activity').innerText();
+check(
+  'action changelog entries survive a reload',
+  /Import: two-slides\.pptx/.test(persistedChangelog) &&
+    /Slide details: New Topic/.test(persistedChangelog) &&
+    /Auto-tag settings updated/.test(persistedChangelog) &&
+    /Tag created: Board Pack/.test(persistedChangelog) &&
+    /Tag aliases updated: Board Pack/.test(persistedChangelog) &&
+    /Tag added: Board Pack/.test(persistedChangelog),
+  persistedChangelog,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
 
 // ---------- unreadable stored data ----------
 await page.goto(URL, { waitUntil: 'load' });
@@ -3232,21 +3248,16 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     (await pageA.locator('.card__tag', { hasText: 'SyncLive' }).count()) === 1,
   );
 
-  // Remote changes are recorded in the receiving window's Changelog.
+  // Actions from another window arrive as their real Changelog entries.
   await pageA.locator('.header__history').click();
   await pageA.waitForSelector('#history-title');
   await pageA.getByRole('tab', { name: /Changelog/ }).click();
   const syncChangelog = await pageA
-    .locator('.history-activity__item[data-activity-kind="sync"]')
+    .locator('.history-activity__item[data-activity-kind="tag"]')
     .allInnerTexts();
   check(
-    'upstream sync changes appear in the local changelog',
-    syncChangelog.some(
-      (text) =>
-        /Synced from another window or device/.test(text) &&
-        /tag added/.test(text) &&
-        /slide updated/.test(text),
-    ),
+    'actions from another window appear in the shared changelog',
+    syncChangelog.some((text) => /Tag created: SyncLive/.test(text)),
     syncChangelog.join(' | '),
   );
   await pageA.locator('.dialog__close').click();
@@ -3273,6 +3284,16 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     'synced delete propagates to the other open profile',
     (await titleCards(pageA, 'Alpha').count()) === 0,
   );
+  await pageA.locator('.header__history').click();
+  await pageA.waitForSelector('#history-title');
+  check(
+    'synced delete adds the Trash entry on the other open profile',
+    (await pageA.locator('.history-item[data-trash-kind="slide"]').count()) === 1 &&
+      /Alpha/.test(await pageA.locator('.history-item').innerText()),
+    await pageA.locator('.history-item').innerText(),
+  );
+  await pageA.locator('.dialog__close').click();
+  await pageA.waitForSelector('.drawer', { state: 'detached' });
   await pageB.locator('.toast__action').click();
   await pageA.waitForFunction(
     () =>
@@ -3282,11 +3303,17 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     undefined,
     { timeout: 15_000 },
   );
+  await pageA.locator('.header__history').click();
+  await pageA.waitForSelector('#history-title');
   check(
     'synced delete Undo propagates to the other open profile without reload',
     (await pageA.locator('.card').count()) === 4 &&
-      (await titleCards(pageA, 'Alpha').count()) === 1,
+      (await titleCards(pageA, 'Alpha').count()) === 1 &&
+      (await pageA.locator('.history-item').count()) === 0,
+    `cards ${await pageA.locator('.card').count()}, trash ${await pageA.locator('.history-item').count()}`,
   );
+  await pageA.locator('.dialog__close').click();
+  await pageA.waitForSelector('.drawer', { state: 'detached' });
 
   const syncFiles = listFilesRecursive(sharedRoot);
   const layoutOk = syncFiles.every(

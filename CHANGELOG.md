@@ -34,13 +34,16 @@ top when cutting a release — do not edit a released section.
   preview/export. Polling reads only unseen files while visible and on focus,
   ignores junk/temp/partial/unsupported files with retry, folds
   deterministically and merges remote changes into open UIs without reload or
-  feedback loops while preserving local-only
-  trash/changelog/history/split/current-pointer/settings data; the Workspace
-  panel shows connected/needs-permission/syncing/error/unsupported states with
-  reconnect and disconnect. `slide.version.remove` observed-remove version
-  deletion and additive `sourceBlobHash`/`contentHash` version fields were
-  added format-compatibly, with adapter/client/concurrency tests and a
-  two-profile browser convergence check behind the verify harness.
+  feedback loops; app settings, explicit default-version pointers, split/return
+  markers, Trash payloads, Revert/Forward cursor and shared Changelog activity
+  metadata sync through the same CRDT ops/fold/diff pipeline while history
+  snapshots, active library choice and UI state stay local. The Workspace panel shows
+  connected/needs-permission/syncing/error/unsupported states with reconnect
+  and disconnect. `slide.version.remove`, `slide.currentVersion.set`,
+  `slide.splitMarkers.set`, settings and activity ops, and additive
+  `sourceBlobHash`/`contentHash` version fields were added format-compatibly,
+  with adapter/client/concurrency tests and a two-profile browser convergence
+  check behind the verify harness.
 - Add the **Topics explorer**: a header Tools panel that ranks salient phrases
   from current slide titles/body text immediately after import with no tags;
   ranked chips show slide counts, hover/focus previews of matching slides,
@@ -89,6 +92,13 @@ top when cutting a release — do not edit a released section.
   reverted steps, a new action after reverting starts a new branch, and steps
   before an Empty trash boundary stay permanently locked. Trash, changelog and
   revert/forward state persist locally and round-trip through workspace bundles.
+- Record every library action in the Changelog: imports, tag create/rename/
+  alias/delete/add/remove/accept/dismiss, classification overrides, version
+  restores, splits/returns, keep-separate decisions, settings updates and the
+  existing trash/merge actions append timestamped kind-tagged entries with
+  revertible history; synced clients receive the same actual action entries
+  (and activity removals on Undo) through lightweight CRDT activity ops while
+  each client attaches its own local history snapshots for revert/forward.
 - Add immediate **Undo** actions for imports, duplicate merges, tag-suggest
   passes, split/return, restores and deletions, restoring the exact previous
   collection including any tags created or updated by that action.
@@ -220,10 +230,14 @@ top when cutting a release — do not edit a released section.
   tombstoned slides revive on other clients, with target version/tag/metadata
   reversals for merge undo and deterministic LWW delete/restore convergence;
   restoring a tombstoned slide also reconciles edits made before its delete.
-- Record upstream sync changes in the receiving window's Changelog with a
-  concise server-free summary (slides/tags added, removed, updated, library
-  renames, duplicate decisions and initial remote library adoption) and make
-  received content changes revertible/forwardable through the local changelog.
+- Sync all remaining app changes through the shared protocol: explicit default
+  version selection (content-keyed LWW, safe across concurrent version
+  appends), split/return `splitFrom`/`movedOffTo` markers, classifier and
+  auto-tag settings, per-library Trash payloads, the Revert/Forward cursor and
+  Changelog activity entries. Actions performed in one window appear with their
+  real message/kind in other windows' Changelogs and remain
+  revertible/forwardable; local Undo removes the synced entry and restores
+  content, Trash and cursor state consistently.
 - Show the lightbox delete action for single-version slides so deleting the
   only version still moves the slide to Trash.
 - Keep small libraries fully mounted by limiting row virtualization to large

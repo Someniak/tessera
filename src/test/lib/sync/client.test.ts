@@ -16,10 +16,15 @@ import {
 import {
   deleteSlidesFromLibrary,
   deleteVersionFromLibrary,
+  forwardLibraryHistory,
+  historyStatusOf,
+  recordLibraryAction,
   restoreTrashEntryInLibrary,
+  revertLibraryHistory,
 } from '../../../lib/trash.ts';
 import { mergeSlidesInto } from '../../../lib/duplicates.ts';
 import {
+  restoreVersion,
   returnSplitVersion,
   splitVersionToNewSlide,
 } from '../../../lib/versions.ts';
@@ -545,6 +550,9 @@ describe('SyncClient two-client convergence', () => {
     const bAfterDelete = await b.poll(initB.collection);
     const afterDelete = bAfterDelete.collection ?? initB.collection;
     expect(afterDelete.libraries[0]!.slides.map((slide) => slide.id)).not.toContain(slideId);
+    expect(afterDelete.libraries[0]!.trash?.map((entry) => entry.id)).toContain(
+      deleted.entries[0]!.id,
+    );
 
     const restored = restoreTrashEntryInLibrary(
       deleted.repository,
@@ -554,6 +562,7 @@ describe('SyncClient two-client convergence', () => {
     await a.syncLocal({ libraries: [restored.repository], activeId: libA.id });
     const bAfterRestore = await b.poll(afterDelete);
     const afterRestore = bAfterRestore.collection ?? afterDelete;
+    expect(afterRestore.libraries[0]!.trash ?? []).toEqual([]);
     expect(afterRestore.libraries[0]!.slides.map((slide) => slide.id)).toContain(slideId);
     expect(
       afterRestore.libraries[0]!.slides.find((slide) => slide.id === slideId)!
@@ -853,6 +862,211 @@ describe('SyncClient two-client convergence', () => {
       bCollection.libraries[0]!.slides.find((slide) => slide.id === slideId)!
         .tagSuggestions,
     ).toBeUndefined();
+    expect(a.getStateHash()).toBe(b.getStateHash());
+  });
+
+  it('syncs current default version, split markers and app settings', async () => {
+    const directory = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    const bridgeB = memoryDeckBridge();
+    const b = await clientFor(directory, 'device-b', createMemorySyncStore(), bridgeB);
+    const initB = await b.initialize(freshCollection());
+
+    const libA = initA.collection.libraries[0]!;
+    const first = libA.slides[0]!;
+    const twoVersions = {
+      ...first,
+      versions: [
+        ...first.versions,
+        {
+          version: 2,
+          updatedAt: '2026-02-01T00:00:00.000Z',
+          title: 'One revised',
+          body: ['second'],
+        },
+      ],
+      currentVersionNumber: 2,
+    };
+    const withTwoVersions = {
+      ...libA,
+      slides: libA.slides.map((slide) => (slide.id === first.id ? twoVersions : slide)),
+    };
+    await a.syncLocal({ libraries: [withTwoVersions], activeId: libA.id });
+    const bTwoVersions = await b.poll(initB.collection);
+    let bCollection = bTwoVersions.collection ?? initB.collection;
+
+    const restored = restoreVersion(withTwoVersions, first.id, 1);
+    expect(restored.restored).not.toBeNull();
+    await a.syncLocal({ libraries: [restored.repository], activeId: libA.id });
+    const bRestored = await b.poll(bCollection);
+    bCollection = bRestored.collection ?? bCollection;
+    const bRestoredSlide = bCollection.libraries[0]!.slides.find(
+      (slide) => slide.id === first.id,
+    )!;
+    expect(bRestoredSlide.currentVersionNumber).toBe(1);
+    expect(bRestoredSlide.versions.map((version) => version.title)).toEqual([
+      'One',
+      'One revised',
+    ]);
+
+    const split = splitVersionToNewSlide(restored.repository, first.id, 1);
+    expect(split.newSlide).not.toBeNull();
+    const splitCollection = { libraries: [split.repository], activeId: libA.id };
+    await a.syncLocal(splitCollection);
+    const bSplit = await b.poll(bCollection);
+    bCollection = bSplit.collection ?? bCollection;
+    const bSplitSource = bCollection.libraries[0]!.slides.find(
+      (slide) => slide.id === first.id,
+    )!;
+    const bSplitNew = bCollection.libraries[0]!.slides.find(
+      (slide) => slide.id === split.newSlide!.id,
+    )!;
+    expect(bSplitSource.versions.find((version) => version.version === 1)?.movedOffTo?.slideId).toBe(
+      split.newSlide!.id,
+    );
+    expect(bSplitNew.splitFrom?.sourceSlideId).toBe(first.id);
+
+    const returned = returnSplitVersion(split.repository, first.id, 1);
+    expect(returned.removedSlideId).toBe(split.newSlide!.id);
+    await a.syncLocal({ libraries: [returned.repository], activeId: libA.id });
+    const bReturned = await b.poll(bCollection);
+    bCollection = bReturned.collection ?? bCollection;
+    expect(
+      bCollection.libraries[0]!.slides.find((slide) => slide.id === first.id)!
+        .versions.find((version) => version.version === 1)?.movedOffTo,
+    ).toBeUndefined();
+    expect(
+      bCollection.libraries[0]!.slides.some((slide) => slide.id === split.newSlide!.id),
+    ).toBe(false);
+
+    const withSettings: LibraryCollection = {
+      ...bCollection,
+      classifierSettings: { boilerplateRoles: ['title', 'legal'] },
+      autoTagSettings: { sectionAutoTag: false, ignoredSectionNames: ['Board Pack'] },
+    };
+    await a.syncLocal(withSettings);
+    const bSettings = await b.poll(bCollection);
+    bCollection = bSettings.collection ?? bCollection;
+    expect(bCollection.classifierSettings).toEqual({ boilerplateRoles: ['title', 'legal'] });
+    expect(bCollection.autoTagSettings).toEqual({
+      sectionAutoTag: false,
+      ignoredSectionNames: ['Board Pack'],
+    });
+    expect(a.getStateHash()).toBe(b.getStateHash());
+  });
+
+  it('syncs changelog action entries and activity removal on local undo', async () => {
+    const directory = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    const bridgeB = memoryDeckBridge();
+    const b = await clientFor(directory, 'device-b', createMemorySyncStore(), bridgeB);
+    const initB = await b.initialize(freshCollection());
+
+    const libA = initA.collection.libraries[0]!;
+    const slideId = libA.slides[0]!.id;
+    const tagged = addManualTagToLibrary(libA, [slideId], 'planning');
+    const withAction = recordLibraryAction(
+      libA,
+      tagged,
+      'Tag added: Planning',
+      'tag',
+      new Date('2026-02-01T00:00:00.000Z'),
+    );
+    const actionCollection = { ...initA.collection, libraries: [withAction] };
+    await a.syncLocal(actionCollection);
+    const bAction = await b.poll(initB.collection);
+    let bCollection = bAction.collection ?? initB.collection;
+    expect(bCollection.libraries[0]!.activity?.map((entry) => entry.message)).toContain(
+      'Tag added: Planning',
+    );
+    expect(
+      bCollection.libraries[0]!.activity?.find((entry) => entry.message === 'Tag added: Planning')
+        ?.kind,
+    ).toBe('tag');
+    expect(bCollection.libraries[0]!.slides.find((slide) => slide.id === slideId)!.tagIds).toContain(
+      'planning',
+    );
+    expect(historyStatusOf(bCollection.libraries[0]!).canRevert).toBe(true);
+
+    // Undo locally (restore pre-action collection): activity and content leave both windows.
+    await a.syncLocal({ libraries: [libA], activeId: libA.id });
+    const bUndo = await b.poll(bCollection);
+    bCollection = bUndo.collection ?? bCollection;
+    expect(
+      (bCollection.libraries[0]!.activity ?? []).some(
+        (entry) => entry.message === 'Tag added: Planning',
+      ),
+    ).toBe(false);
+    expect(
+      bCollection.libraries[0]!.slides.find((slide) => slide.id === slideId)!.tagIds,
+    ).not.toContain('planning');
+    expect(a.getStateHash()).toBe(b.getStateHash());
+  });
+
+  it('syncs revert and forward history cursor with changelog content', async () => {
+    const directory = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    const bridgeB = memoryDeckBridge();
+    const b = await clientFor(directory, 'device-b', createMemorySyncStore(), bridgeB);
+    const initB = await b.initialize(freshCollection());
+
+    const libA = initA.collection.libraries[0]!;
+    const slideId = libA.slides[0]!.id;
+    const tagged = addManualTagToLibrary(libA, [slideId], 'planning');
+    const first = recordLibraryAction(
+      libA,
+      tagged,
+      'Tag added: Planning',
+      'tag',
+      new Date('2026-03-01T00:00:00.000Z'),
+    );
+    const deleted = deleteSlidesFromLibrary(first, [libA.slides[1]!.id], new Date('2026-03-02T00:00:00.000Z'));
+    await a.syncLocal({ libraries: [deleted.repository], activeId: libA.id });
+    const bAfterActions = await b.poll(initB.collection);
+    let bCollection = bAfterActions.collection ?? initB.collection;
+    expect(bCollection.libraries[0]!.activity).toHaveLength(2);
+
+    // Revert one action on A; B gets both content and the same cursor/undone state.
+    const reverted = revertLibraryHistory(
+      deleted.repository,
+      new Date('2026-03-03T00:00:00.000Z'),
+    );
+    expect(reverted.changed).toBe(true);
+    expect(reverted.repository.historyCursor).toBe(1);
+    await a.syncLocal({ libraries: [reverted.repository], activeId: libA.id });
+    const bReverted = await b.poll(bCollection);
+    bCollection = bReverted.collection ?? bCollection;
+    expect(bCollection.libraries[0]!.historyCursor).toBe(1);
+    expect(
+      bCollection.libraries[0]!.slides.map((slide) => slide.id),
+    ).toContain(libA.slides[1]!.id);
+    expect(historyStatusOf(bCollection.libraries[0]!).canForward).toBe(true);
+
+    // Forward back to the tip; B's cursor clears too.
+    const forwarded = forwardLibraryHistory(
+      reverted.repository,
+      new Date('2026-03-04T00:00:00.000Z'),
+    );
+    expect(forwarded.changed).toBe(true);
+    await a.syncLocal({ libraries: [forwarded.repository], activeId: libA.id });
+    const bForwarded = await b.poll(bCollection);
+    bCollection = bForwarded.collection ?? bCollection;
+    expect(bCollection.libraries[0]!.historyCursor).toBeUndefined();
+    expect(
+      bCollection.libraries[0]!.slides.map((slide) => slide.id),
+    ).not.toContain(libA.slides[1]!.id);
     expect(a.getStateHash()).toBe(b.getStateHash());
   });
 

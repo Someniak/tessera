@@ -1,4 +1,14 @@
-import type { SlideContentType, SlideRole, SlideVisual } from '../types.ts';
+import type {
+  ActivitySyncValue,
+  MovedOffVersionInfo,
+  SlideContentType,
+  SlideRole,
+  SlideSplitOrigin,
+  SlideVisual,
+  TrashEntry,
+} from '../types.ts';
+import { normalizeClassifierSettings } from '../classify.ts';
+import { normalizeAutoTagSettings } from '../autotag.ts';
 import { clampScore, isTagSignal } from '../tags.ts';
 import { canonicalJson, cloneJson } from './canonical.ts';
 import { compareHlc } from './hlc.ts';
@@ -20,6 +30,7 @@ import {
   orSetRemove,
   type LibraryCrdtState,
   type SlideCrdtState,
+  type SplitMarkersValue,
   type SuggestionValue,
   type SyncState,
   type TagCrdtState,
@@ -147,6 +158,101 @@ function contentDot(prefix: string, value: unknown): string {
   return `dot:${sha256Text(`${prefix}\u0000${canonicalJson(value)}`)}`;
 }
 
+function normaliseSplitMarkers(payload: Record<string, unknown>): SplitMarkersValue {
+  const rawSplit = payload.splitFrom;
+  let splitFrom: SlideSplitOrigin | null = null;
+  if (typeof rawSplit === 'object' && rawSplit !== null) {
+    const value = rawSplit as Record<string, unknown>;
+    if (
+      typeof value.sourceSlideId === 'string' &&
+      typeof value.sourceVersionNumber === 'number' &&
+      typeof value.splitAt === 'string'
+    ) {
+      splitFrom = {
+        sourceSlideId: value.sourceSlideId,
+        sourceVersionNumber: value.sourceVersionNumber,
+        splitAt: value.splitAt,
+      };
+    }
+  }
+  const movedOffTo: Record<string, MovedOffVersionInfo> = {};
+  if (typeof payload.movedOffTo === 'object' && payload.movedOffTo !== null) {
+    for (const [key, rawValue] of Object.entries(
+      payload.movedOffTo as Record<string, unknown>,
+    )) {
+      if (typeof rawValue !== 'object' || rawValue === null) continue;
+      const value = rawValue as Record<string, unknown>;
+      if (typeof value.slideId === 'string' && typeof value.movedAt === 'string') {
+        movedOffTo[key] = { slideId: value.slideId, movedAt: value.movedAt };
+      }
+    }
+  }
+  return { splitFrom, movedOffTo };
+}
+
+function normaliseActivitySyncValue(raw: unknown): ActivitySyncValue | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const value = raw as Record<string, unknown>;
+  if (
+    typeof value.id !== 'string' ||
+    typeof value.at !== 'string' ||
+    typeof value.kind !== 'string' ||
+    typeof value.message !== 'string' ||
+    value.id.trim() === '' ||
+    value.at.trim() === '' ||
+    value.kind.trim() === '' ||
+    value.message.trim() === ''
+  ) {
+    return undefined;
+  }
+  return {
+    id: value.id,
+    at: value.at,
+    kind: value.kind as ActivitySyncValue['kind'],
+    message: value.message,
+    ...(typeof value.slideId === 'string' ? { slideId: value.slideId } : {}),
+    ...(typeof value.versionNumber === 'number' && Number.isFinite(value.versionNumber)
+      ? { versionNumber: value.versionNumber }
+      : {}),
+    ...(typeof value.trashEntryId === 'string'
+      ? { trashEntryId: value.trashEntryId }
+      : {}),
+    ...(typeof value.groupId === 'string' && value.groupId !== ''
+      ? { groupId: value.groupId }
+      : {}),
+    ...(value.permanent === true ? { permanent: true } : {}),
+  };
+}
+
+function applySettingsOp(
+  state: SyncState,
+  op: SyncOp,
+  payload: Record<string, unknown>,
+): boolean {
+  const settings = payload.settings;
+  if (typeof settings !== 'object' || settings === null) return false;
+  state.settings ??= {};
+  if (op.kind === 'settings.classifier.set') {
+    state.settings.classifier = lwwSet(
+      state.settings.classifier ?? null,
+      op.hlc,
+      op.id,
+      normalizeClassifierSettings(settings),
+    );
+    return true;
+  }
+  if (op.kind === 'settings.autoTag.set') {
+    state.settings.autoTag = lwwSet(
+      state.settings.autoTag ?? null,
+      op.hlc,
+      op.id,
+      normalizeAutoTagSettings(settings),
+    );
+    return true;
+  }
+  return false;
+}
+
 function applyLibraryOp(
   state: SyncState,
   op: SyncOp,
@@ -174,6 +280,69 @@ function applyLibraryOp(
       library.deleted = true;
       library.deletedAt = maxNullableHlc(library.deletedAt, op.hlc);
       library.exists = lwwSet(library.exists, op.hlc, op.id, false);
+      return true;
+    }
+    case 'library.historyCursor.set': {
+      const cursor =
+        typeof payload.cursor === 'number' && Number.isSafeInteger(payload.cursor) && payload.cursor >= 0
+          ? payload.cursor
+          : null;
+      library.historyCursor = lwwSet(
+        library.historyCursor ?? null,
+        op.hlc,
+        op.id,
+        cursor,
+      );
+      return true;
+    }
+    case 'activity.append': {
+      const entry = normaliseActivitySyncValue(payload.entry);
+      if (!entry) return false;
+      library.activity ??= {};
+      library.activity[entry.id] = lwwSet(
+        library.activity[entry.id] ?? null,
+        op.hlc,
+        op.id,
+        entry,
+      );
+      return true;
+    }
+    case 'activity.remove': {
+      const entryId = typeof payload.entryId === 'string' ? payload.entryId : '';
+      if (entryId === '') return false;
+      library.activity ??= {};
+      library.activity[entryId] = lwwSet(
+        library.activity[entryId] ?? null,
+        op.hlc,
+        op.id,
+        null,
+      );
+      return true;
+    }
+    case 'trash.upsert': {
+      const rawEntry = payload.entry;
+      if (typeof rawEntry !== 'object' || rawEntry === null) return false;
+      const entry = cloneJson(rawEntry as TrashEntry);
+      if (typeof entry.id !== 'string' || entry.id === '') return false;
+      library.trash ??= {};
+      library.trash[entry.id] = lwwSet(
+        library.trash[entry.id] ?? null,
+        op.hlc,
+        op.id,
+        entry,
+      );
+      return true;
+    }
+    case 'trash.remove': {
+      const entryId = typeof payload.entryId === 'string' ? payload.entryId : '';
+      if (entryId === '') return false;
+      library.trash ??= {};
+      library.trash[entryId] = lwwSet(
+        library.trash[entryId] ?? null,
+        op.hlc,
+        op.id,
+        null,
+      );
       return true;
     }
     case 'tag.create': {
@@ -384,6 +553,32 @@ function applySlideOp(
       // Explicit Undo/Trash restore wins via the LWW exists register while
       // concurrent edits/version appends stay attached to the revived slide.
       slide.exists = lwwSet(slide.exists, op.hlc, op.id, true);
+      return true;
+    }
+    case 'slide.currentVersion.set': {
+      const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
+      if (slideId === '') return false;
+      const slide = ensureSlide(library, slideId);
+      const versionKey =
+        typeof payload.versionKey === 'string' ? payload.versionKey : null;
+      slide.currentVersionKey = lwwSet(
+        slide.currentVersionKey ?? null,
+        op.hlc,
+        op.id,
+        versionKey,
+      );
+      return true;
+    }
+    case 'slide.splitMarkers.set': {
+      const slideId = typeof payload.slideId === 'string' ? payload.slideId : '';
+      if (slideId === '') return false;
+      const slide = ensureSlide(library, slideId);
+      slide.splitMarkers = lwwSet(
+        slide.splitMarkers ?? null,
+        op.hlc,
+        op.id,
+        normaliseSplitMarkers(payload),
+      );
       return true;
     }
     case 'slide.version.append': {
@@ -675,10 +870,16 @@ export function applyOpInPlace(state: SyncState, op: SyncOp): boolean {
     typeof op.payload === 'object' && op.payload !== null
       ? (op.payload as Record<string, unknown>)
       : {};
+  if (op.kind === 'settings.classifier.set' || op.kind === 'settings.autoTag.set') {
+    return applySettingsOp(state, op, payload);
+  }
   if (op.kind === 'library.create' || op.kind === 'library.rename' || op.kind === 'library.delete' ||
+      op.kind === 'library.historyCursor.set' ||
       op.kind === 'tag.create' || op.kind === 'tag.rename' || op.kind === 'tag.aliases.set' ||
       op.kind === 'tag.delete' || op.kind === 'slides.import' ||
-      op.kind === 'duplicate.exclude.add' || op.kind === 'duplicate.exclude.remove') {
+      op.kind === 'duplicate.exclude.add' || op.kind === 'duplicate.exclude.remove' ||
+      op.kind === 'activity.append' || op.kind === 'activity.remove' ||
+      op.kind === 'trash.upsert' || op.kind === 'trash.remove') {
     return applyLibraryOp(state, op, payload);
   }
   return applySlideOp(state, op, payload);

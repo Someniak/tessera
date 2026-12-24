@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { buildRepository } from '../../../data/repository.ts';
-import type { Slide, SlideRepository } from '../../../lib/types.ts';
-import { summarizeUpstreamChange } from '../../../lib/sync/activity.ts';
+import type { ActivityEntry, Slide, SlideRepository } from '../../../lib/types.ts';
+import {
+  activityValueOf,
+  sameActivityValue,
+} from '../../../lib/sync/activity.ts';
 import {
   forwardLibraryHistory,
   historyStatusOf,
-  recordSyncedChange,
+  mergeSyncedActivity,
+  recordLibraryAction,
   revertLibraryHistory,
 } from '../../../lib/trash.ts';
 
@@ -33,97 +37,97 @@ function repoWith(slides: Slide[], name = 'Main library'): SlideRepository {
   };
 }
 
-describe('upstream sync changelog', () => {
-  it('summarizes added, removed, updated slides/tags and ignores local-only fields', () => {
-    const before = repoWith([slide('s1', 'One')]);
-    before.tags = [{ id: 't1', title: 'Old tag' }];
-    const after: SlideRepository = {
-      ...before,
-      name: 'Shared library',
-      tags: [{ id: 't1', title: 'Renamed tag' }, { id: 't2', title: 'New tag' }],
-      slides: [
-        {
-          ...slide('s1', 'One'),
-          versions: [
-            {
-              ...slide('s1', 'One').versions[0]!,
-              title: 'One edited',
-            },
-          ],
-        },
-        slide('s2', 'Two'),
-      ],
-    };
-    const message = summarizeUpstreamChange(before, after);
-    expect(message).toContain('Synced from another window or device');
-    expect(message).toContain('library renamed to “Shared library”');
-    expect(message).toContain('1 tag added');
-    expect(message).toContain('1 tag updated');
-    expect(message).toContain('1 slide added');
-    expect(message).toContain('1 slide updated');
+function entry(id: string, message: string): ActivityEntry {
+  return {
+    id,
+    at: '2026-01-02T00:00:00.000Z',
+    kind: 'tag',
+    message,
+  };
+}
 
-    const localOnly: SlideRepository = {
-      ...before,
-      slides: [
-        {
-          ...before.slides[0]!,
-          currentVersionNumber: 1,
-          splitFrom: {
-            sourceSlideId: 'other',
-            sourceVersionNumber: 1,
-            splitAt: '2026-01-02T00:00:00.000Z',
-          },
-          versions: [
-            {
-              ...before.slides[0]!.versions[0]!,
-              movedOffTo: { slideId: 'other', movedAt: '2026-01-02T00:00:00.000Z' },
-            },
-          ],
-        },
-      ],
+describe('synced changelog activity', () => {
+  it('strips local history snapshots from synced activity metadata', () => {
+    const withHistory: ActivityEntry = {
+      ...entry('a1', 'Tag added: Risk'),
+      history: { slides: [slide('s1', 'One')] },
     };
-    expect(summarizeUpstreamChange(before, localOnly)).toBeNull();
-    expect(summarizeUpstreamChange(undefined, before)).toContain('library');
+    const stripped = activityValueOf(withHistory);
+    expect(stripped).toEqual(entry('a1', 'Tag added: Risk'));
+    expect('history' in stripped).toBe(false);
+    expect(sameActivityValue(withHistory, stripped)).toBe(true);
   });
 
-  it('records a revertible changelog entry for synced content changes', () => {
+  it('records local actions with revertible history and syncs remote entries with local snapshots', () => {
     const before = repoWith([slide('s1', 'One')]);
-    const after = repoWith([slide('s1', 'One'), slide('s2', 'Two')]);
-    const recorded = recordSyncedChange(
+    const next = repoWith([slide('s1', 'One'), slide('s2', 'Two')]);
+    const recorded = recordLibraryAction(
       before,
-      after,
-      'Synced from another window or device: 1 slide added',
+      next,
+      'Import: deck.pptx',
+      'import',
       new Date('2026-01-03T00:00:00.000Z'),
     );
     expect(recorded.activity).toHaveLength(1);
-    expect(recorded.activity?.[0]?.kind).toBe('sync');
-    expect(recorded.activity?.[0]?.message).toContain('Synced from another window');
+    expect(recorded.activity?.[0]?.kind).toBe('import');
     expect(historyStatusOf(recorded).canRevert).toBe(true);
-    expect(historyStatusOf(recorded).canForward).toBe(false);
 
     const reverted = revertLibraryHistory(recorded, new Date('2026-01-03T00:01:00.000Z'));
-    expect(reverted.changed).toBe(true);
-    expect(reverted.repository.slides.map((entry) => entry.id)).toEqual(['s1']);
-    expect(historyStatusOf(reverted.repository).canForward).toBe(true);
-
+    expect(reverted.repository.slides.map((item) => item.id)).toEqual(['s1']);
     const forwarded = forwardLibraryHistory(
       reverted.repository,
       new Date('2026-01-03T00:02:00.000Z'),
     );
-    expect(forwarded.changed).toBe(true);
-    expect(forwarded.repository.slides.map((entry) => entry.id)).toEqual(['s1', 's2']);
+    expect(forwarded.repository.slides.map((item) => item.id)).toEqual(['s1', 's2']);
+
+    // Remote metadata arrives; local history snapshot is attached and revertable.
+    const remoteMetadata: ActivityEntry[] = [
+      activityValueOf(recorded.activity![0]!),
+      { ...entry('remote-1', 'Tag added: Risk'), at: '2026-01-04T00:00:00.000Z' },
+    ];
+    const merged = mergeSyncedActivity(
+      before,
+      next,
+      remoteMetadata,
+      new Set(['a1', 'remote-1']),
+    );
+    expect(merged.activity?.map((item) => item.message)).toEqual([
+      'Import: deck.pptx',
+      'Tag added: Risk',
+    ]);
+    expect(merged.activity?.[0]?.history).toBeDefined();
+    expect(merged.activity?.[1]?.history).toBeDefined();
+    expect(historyStatusOf(merged).canRevert).toBe(true);
   });
 
-  it('keeps initial remote library adoption as an informational sync entry', () => {
-    const adopted = repoWith([slide('s1', 'One')], 'Shared');
-    const recorded = recordSyncedChange(
-      undefined,
-      adopted,
-      'Synced from another window or device (1 slide)',
+  it('keeps pending local entries and drops entries removed upstream', () => {
+    const base = repoWith([slide('s1', 'One')]);
+    const action = recordLibraryAction(
+      base,
+      repoWith([slide('s1', 'One'), slide('s2', 'Two')]),
+      'Local tag action',
+      'tag',
       new Date('2026-01-03T00:00:00.000Z'),
     );
-    expect(recorded.activity).toHaveLength(1);
-    expect(recorded.activity?.[0]?.kind).toBe('sync');
-    expect(historyStatusOf(recorded).canRevert).toBe(false);
+    const syncedAction = action.activity![0]!;
+    const pendingEntry: ActivityEntry = {
+      ...entry('local-pending', 'Pending local action'),
+      history: { slides: action.slides },
+    };
+    const withPending: SlideRepository = {
+      ...action,
+      activity: [syncedAction, pendingEntry],
+    };
+    // Remote has only its own new entry; syncedAction was removed upstream.
+    const merged = mergeSyncedActivity(
+      withPending,
+      action,
+      [entry('remote-1', 'Remote action')],
+      new Set([syncedAction.id, 'remote-1']),
+    );
+    expect(merged.activity?.map((item) => item.id)).toEqual([
+      'remote-1',
+      'local-pending',
+    ]);
   });
 });

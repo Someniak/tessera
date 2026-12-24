@@ -262,7 +262,14 @@ export type ActivityKind =
   | 'restore-version'
   | 'empty-trash'
   | 'merge-slide'
-  | 'sync';
+  | 'sync'
+  | 'import'
+  | 'tag'
+  | 'version'
+  | 'classification'
+  | 'split'
+  | 'settings'
+  | 'change';
 
 /** Content state captured for changelog revert/forward navigation. */
 export interface HistoryState {
@@ -286,6 +293,9 @@ export interface ActivityEntry {
   /** Permanent boundary (Empty trash); earlier states cannot be restored. */
   permanent?: boolean | undefined;
 }
+
+/** Synced changelog metadata; history/trash snapshots stay local. */
+export type ActivitySyncValue = Omit<ActivityEntry, 'history'>;
 
 export interface LibrarySnapshot {
   id: string;

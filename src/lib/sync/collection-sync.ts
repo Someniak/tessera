@@ -1,6 +1,14 @@
 import { BRAND } from '../../brand.ts';
 import type { LibraryCollection } from '../libraries.ts';
-import { normalizeClassificationOverrides } from '../classify.ts';
+import {
+  classifierSettingsEqual,
+  normalizeClassificationOverrides,
+  normalizeClassifierSettings,
+} from '../classify.ts';
+import {
+  autoTagSettingsEqual,
+  normalizeAutoTagSettings,
+} from '../autotag.ts';
 import { normalizeDuplicateExclusions } from '../duplicates.ts';
 import { normalizeTagAliases, tagLinksOf, tagSuggestionsOf, dismissedTagIdsOf, normalizeTag, tagAliasesOf } from '../tags.ts';
 import type {
@@ -14,9 +22,12 @@ import type {
   TagSignal,
 } from '../types.ts';
 import { canonicalJson, cloneJson } from './canonical.ts';
+import { activityValueOf, sameActivityValue } from './activity.ts';
+import { mergeSyncedActivity } from '../trash.ts';
 import {
   isSlideLive,
   liveEntries,
+  type SlideCrdtState,
   type SyncState,
   type TagLinkValue,
   type VersionValue,
@@ -259,6 +270,29 @@ export function diffCollectionToOps(
     // Slides
     for (const slide of library.slides) {
       const stateSlide = stateLibrary?.slides[slide.id];
+      const localCurrent =
+        slide.currentVersionNumber !== undefined
+          ? slide.versions.find((version) => version.version === slide.currentVersionNumber)
+          : undefined;
+      const localCurrentKey = localCurrent
+        ? versionContentKey(localCurrent, deckHashes)
+        : null;
+      const localMovedOff: Record<string, NonNullable<SlideVersion['movedOffTo']>> = {};
+      for (const version of slide.versions) {
+        if (version.movedOffTo) {
+          localMovedOff[versionContentKey(version, deckHashes)] = {
+            ...version.movedOffTo,
+          };
+        }
+      }
+      const localMarkers = {
+        splitFrom: slide.splitFrom ? { ...slide.splitFrom } : null,
+        movedOffTo: localMovedOff,
+      };
+      const stateMarkers = stateSlide?.splitMarkers?.value ?? {
+        splitFrom: null,
+        movedOffTo: {},
+      };
       let projectedSlide = projectedSlides.get(slide.id);
       if (stateSlide && !isSlideLive(stateSlide)) {
         // Local Undo/Trash restore explicitly revives a tombstoned slide; the
@@ -292,6 +326,30 @@ export function diffCollectionToOps(
             },
           });
         }
+        if (localCurrentKey !== null) {
+          ops.push({
+            kind: 'slide.currentVersion.set',
+            payload: {
+              libraryId: library.id,
+              slideId: slide.id,
+              versionKey: localCurrentKey,
+            },
+          });
+        }
+        if (
+          localMarkers.splitFrom !== null ||
+          Object.keys(localMarkers.movedOffTo).length > 0
+        ) {
+          ops.push({
+            kind: 'slide.splitMarkers.set',
+            payload: {
+              libraryId: library.id,
+              slideId: slide.id,
+              splitFrom: localMarkers.splitFrom,
+              movedOffTo: localMarkers.movedOffTo,
+            },
+          });
+        }
         continue;
       }
 
@@ -308,6 +366,28 @@ export function diffCollectionToOps(
         ops.push({
           kind: 'slide.imageLabel.set',
           payload: { libraryId: library.id, slideId: slide.id, imageLabel: localLabel },
+        });
+      }
+      const stateCurrentKey = stateSlide?.currentVersionKey?.value ?? null;
+      if (localCurrentKey !== stateCurrentKey) {
+        ops.push({
+          kind: 'slide.currentVersion.set',
+          payload: {
+            libraryId: library.id,
+            slideId: slide.id,
+            versionKey: localCurrentKey,
+          },
+        });
+      }
+      if (canonicalJson(localMarkers) !== canonicalJson(stateMarkers)) {
+        ops.push({
+          kind: 'slide.splitMarkers.set',
+          payload: {
+            libraryId: library.id,
+            slideId: slide.id,
+            splitFrom: localMarkers.splitFrom,
+            movedOffTo: localMarkers.movedOffTo,
+          },
         });
       }
       const projectedOverrides = normalizeClassificationOverrides(
@@ -633,6 +713,68 @@ export function diffCollectionToOps(
       }
     }
 
+    // Trash payloads and changelog cursor (shared state).
+    const localTrash = library.trash ?? [];
+    const projectedTrash = projectedLibrary?.trash ?? [];
+    const localTrashById = new Map(localTrash.map((entry) => [entry.id, entry]));
+    for (const entry of localTrash) {
+      const stateRegister = stateLibrary?.trash?.[entry.id];
+      if (
+        !stateRegister ||
+        stateRegister.value === null ||
+        canonicalJson(stateRegister.value) !== canonicalJson(entry)
+      ) {
+        ops.push({
+          kind: 'trash.upsert',
+          payload: { libraryId: library.id, entry },
+        });
+      }
+    }
+    if (allowDeletes) {
+      for (const entry of projectedTrash) {
+        if (localTrashById.has(entry.id)) continue;
+        ops.push({
+          kind: 'trash.remove',
+          payload: { libraryId: library.id, entryId: entry.id },
+        });
+      }
+    }
+    const localCursor = library.historyCursor ?? null;
+    const stateCursor = stateLibrary?.historyCursor?.value ?? null;
+    if (localCursor !== stateCursor) {
+      ops.push({
+        kind: 'library.historyCursor.set',
+        payload: { libraryId: library.id, cursor: localCursor },
+      });
+    }
+
+    // Activity/changelog metadata (shared; local history snapshots stay local).
+    const localActivity = library.activity ?? [];
+    const projectedActivity = projectedLibrary?.activity ?? [];
+    const localActivityById = new Map(localActivity.map((entry) => [entry.id, entry]));
+    for (const entry of localActivity) {
+      const stateRegister = stateLibrary?.activity?.[entry.id];
+      if (
+        !stateRegister ||
+        stateRegister.value === null ||
+        !sameActivityValue(stateRegister.value, entry)
+      ) {
+        ops.push({
+          kind: 'activity.append',
+          payload: { libraryId: library.id, entry: activityValueOf(entry) },
+        });
+      }
+    }
+    if (allowDeletes) {
+      for (const entry of projectedActivity) {
+        if (localActivityById.has(entry.id)) continue;
+        ops.push({
+          kind: 'activity.remove',
+          payload: { libraryId: library.id, entryId: entry.id },
+        });
+      }
+    }
+
     // Merge hint: tombstone merged-away source slides atomically.
     if (
       hint &&
@@ -681,6 +823,24 @@ export function diffCollectionToOps(
     }
   }
 
+  if (next.classifierSettings !== undefined) {
+    const local = normalizeClassifierSettings(next.classifierSettings);
+    const existing = state.settings?.classifier?.value;
+    if (
+      !existing ||
+      !classifierSettingsEqual(normalizeClassifierSettings(existing), local)
+    ) {
+      ops.push({ kind: 'settings.classifier.set', payload: { settings: local } });
+    }
+  }
+  if (next.autoTagSettings !== undefined) {
+    const local = normalizeAutoTagSettings(next.autoTagSettings);
+    const existing = state.settings?.autoTag?.value;
+    if (!existing || !autoTagSettingsEqual(normalizeAutoTagSettings(existing), local)) {
+      ops.push({ kind: 'settings.autoTag.set', payload: { settings: local } });
+    }
+  }
+
   return ops;
 }
 
@@ -708,15 +868,30 @@ function findMatchingLocalVersion(
   return localVersions.find((version) => looseVersionKey(version) === key);
 }
 
-function mergeSlideLocalOnly(remote: Slide, local: Slide | undefined): Slide {
+function mergeSlideLocalOnly(
+  remote: Slide,
+  local: Slide | undefined,
+  stateSlide?: SlideCrdtState,
+): Slide {
   if (!local) return remote;
+  const hasSyncedSplit = stateSlide?.splitMarkers !== undefined && stateSlide.splitMarkers !== null;
+  const hasSyncedCurrent =
+    stateSlide?.currentVersionKey !== undefined && stateSlide.currentVersionKey !== null;
   const mergedVersions = remote.versions.map((version) => {
+    if (hasSyncedSplit) return version;
     const match = findMatchingLocalVersion(version, local.versions);
     if (!match || match.movedOffTo === undefined) return version;
     return { ...version, movedOffTo: { ...match.movedOffTo } };
   });
+  const {
+    currentVersionNumber: remoteCurrent,
+    splitFrom: remoteSplitFrom,
+    ...remoteRest
+  } = remote;
   let currentVersionNumber: number | undefined;
-  if (local.currentVersionNumber !== undefined) {
+  if (hasSyncedCurrent) {
+    currentVersionNumber = remoteCurrent;
+  } else if (local.currentVersionNumber !== undefined) {
     const localCurrent = local.versions.find(
       (version) => version.version === local.currentVersionNumber,
     );
@@ -727,11 +902,16 @@ function mergeSlideLocalOnly(remote: Slide, local: Slide | undefined): Slide {
       );
       if (match) currentVersionNumber = match.version;
     }
+  } else {
+    currentVersionNumber = remoteCurrent;
   }
+  const splitFrom = hasSyncedSplit
+    ? remoteSplitFrom
+    : (local.splitFrom ?? remoteSplitFrom);
   return {
-    ...remote,
+    ...remoteRest,
     versions: mergedVersions,
-    ...(local.splitFrom !== undefined ? { splitFrom: { ...local.splitFrom } } : {}),
+    ...(splitFrom !== undefined ? { splitFrom: { ...splitFrom } } : {}),
     ...(currentVersionNumber !== undefined ? { currentVersionNumber } : {}),
   };
 }
@@ -739,28 +919,53 @@ function mergeSlideLocalOnly(remote: Slide, local: Slide | undefined): Slide {
 function mergeLibraryLocalOnly(
   remote: SlideRepository,
   local: SlideRepository | undefined,
+  stateLibrary?: SyncState['libraries'][string],
 ): SlideRepository {
   if (!local) return remote;
   const localSlides = new Map(local.slides.map((slide) => [slide.id, slide]));
   const slides = remote.slides.map((slide) =>
-    mergeSlideLocalOnly(slide, localSlides.get(slide.id)),
+    mergeSlideLocalOnly(slide, localSlides.get(slide.id), stateLibrary?.slides[slide.id]),
   );
-  return {
-    ...remote,
+  const syncedTrashIds = new Set(Object.keys(stateLibrary?.trash ?? {}));
+  const remoteTrash = remote.trash ?? [];
+  const remoteTrashIds = new Set(remoteTrash.map((entry) => entry.id));
+  const localPendingTrash = (local.trash ?? []).filter(
+    (entry) => !syncedTrashIds.has(entry.id) && !remoteTrashIds.has(entry.id),
+  );
+  const trash = [...remoteTrash, ...localPendingTrash];
+  const hasSyncedCursor =
+    stateLibrary?.historyCursor !== undefined && stateLibrary.historyCursor !== null;
+  const {
+    historyCursor: remoteHistoryCursor,
+    trash: _remoteTrash,
+    ...remoteRest
+  } = remote;
+  const historyCursor = hasSyncedCursor
+    ? remoteHistoryCursor
+    : (local.historyCursor ?? remoteHistoryCursor);
+  const base: SlideRepository = {
+    ...remoteRest,
     slides,
-    ...(local.trash !== undefined ? { trash: local.trash } : {}),
-    ...(local.activity !== undefined ? { activity: local.activity } : {}),
+    ...(trash.length > 0 ? { trash } : {}),
     ...(local.historyBase !== undefined ? { historyBase: local.historyBase } : {}),
-    ...(local.historyCursor !== undefined ? { historyCursor: local.historyCursor } : {}),
+    ...(historyCursor !== undefined ? { historyCursor } : {}),
     ...(local.snapshots.length > 0 ? { snapshots: local.snapshots } : {}),
   };
+  const syncedActivityIds = new Set(Object.keys(stateLibrary?.activity ?? {}));
+  return mergeSyncedActivity(
+    local,
+    base,
+    remote.activity ?? [],
+    syncedActivityIds,
+  );
 }
 
 /**
- * Applies folded remote state to the live UI while keeping local-only fields
- * (trash, changelog, snapshots, current pointer, split markers, active library
- * and classifier settings). Libraries removed by a sync tombstone are dropped;
- * local libraries not yet in the CRDT state are retained until emitted.
+ * Applies folded remote state to the live UI while preserving local-only
+ * history snapshots, active library choice and transient UI state. Synced
+ * content, settings, Trash, Changelog metadata, cursor, current-version and
+ * split markers use the folded state; libraries removed by a sync tombstone
+ * are dropped while local libraries not yet in CRDT state stay until emitted.
  */
 export function mergeProjectedIntoLocal(
   remote: LibraryCollection,
@@ -770,7 +975,7 @@ export function mergeProjectedIntoLocal(
   const localById = new Map(local.libraries.map((library) => [library.id, library]));
   const remoteIds = new Set(remote.libraries.map((library) => library.id));
   const libraries = remote.libraries.map((library) =>
-    mergeLibraryLocalOnly(library, localById.get(library.id)),
+    mergeLibraryLocalOnly(library, localById.get(library.id), state?.libraries[library.id]),
   );
   for (const library of local.libraries) {
     if (remoteIds.has(library.id)) continue;
@@ -789,14 +994,19 @@ export function mergeProjectedIntoLocal(
     : ids.has(remote.activeId)
       ? remote.activeId
       : libraries[0]?.id ?? '';
+  const hasSyncedClassifier = state?.settings?.classifier !== undefined && state.settings.classifier !== null;
+  const hasSyncedAutoTag = state?.settings?.autoTag !== undefined && state.settings.autoTag !== null;
+  const classifierSettings = hasSyncedClassifier
+    ? remote.classifierSettings
+    : (local.classifierSettings ?? remote.classifierSettings);
+  const autoTagSettings = hasSyncedAutoTag
+    ? remote.autoTagSettings
+    : (local.autoTagSettings ?? remote.autoTagSettings);
   return {
     libraries,
     activeId,
-    ...(local.classifierSettings !== undefined
-      ? { classifierSettings: local.classifierSettings }
-      : remote.classifierSettings !== undefined
-        ? { classifierSettings: remote.classifierSettings }
-        : {}),
+    ...(classifierSettings !== undefined ? { classifierSettings } : {}),
+    ...(autoTagSettings !== undefined ? { autoTagSettings } : {}),
   };
 }
 
@@ -865,11 +1075,12 @@ export function adoptProjectionIntoLocal(
     : ids.has(remote.activeId)
       ? remote.activeId
       : libraries[0]?.id ?? '';
+  const classifierSettings = local.classifierSettings ?? remote.classifierSettings;
+  const autoTagSettings = local.autoTagSettings ?? remote.autoTagSettings;
   return {
     libraries,
     activeId,
-    ...(local.classifierSettings !== undefined
-      ? { classifierSettings: local.classifierSettings }
-      : {}),
+    ...(classifierSettings !== undefined ? { classifierSettings } : {}),
+    ...(autoTagSettings !== undefined ? { autoTagSettings } : {}),
   };
 }

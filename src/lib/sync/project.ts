@@ -1,5 +1,6 @@
 import type { LibraryCollection } from '../libraries.ts';
 import type {
+  ActivitySyncValue,
   DuplicatePair,
   Slide,
   SlideRepository,
@@ -7,8 +8,14 @@ import type {
   Tag,
   TagLink,
   TagSuggestion,
+  TrashEntry,
 } from '../types.ts';
-import { normalizeClassificationOverrides, normalizeVersionClassification } from '../classify.ts';
+import {
+  normalizeClassificationOverrides,
+  normalizeClassifierSettings,
+  normalizeVersionClassification,
+} from '../classify.ts';
+import { normalizeAutoTagSettings } from '../autotag.ts';
 import { normalizeDuplicateExclusions } from '../duplicates.ts';
 import { normalizeSourceContext } from '../source.ts';
 import { normalizeTag, signalPriority } from '../tags.ts';
@@ -132,9 +139,20 @@ function projectSlide(
 ): Slide | undefined {
   const versionEntries = liveEntries(slide.versions);
   if (versionEntries.length === 0) return undefined;
-  const versions = versionEntries.map((entry, index) =>
-    versionFromValue(entry.value, index + 1),
-  );
+  const versionKeys = versionEntries.map((entry) => canonicalJson(entry.value));
+  const movedOffMap = slide.splitMarkers?.value?.movedOffTo ?? {};
+  const versions = versionEntries.map((entry, index) => {
+    const projected = versionFromValue(entry.value, index + 1);
+    const movedOff = movedOffMap[versionKeys[index]!];
+    return movedOff ? { ...projected, movedOffTo: { ...movedOff } } : projected;
+  });
+  let currentVersionNumber: number | undefined;
+  const currentKey = slide.currentVersionKey?.value;
+  if (typeof currentKey === 'string') {
+    const index = versionKeys.indexOf(currentKey);
+    if (index >= 0) currentVersionNumber = index + 1;
+  }
+  const splitFrom = slide.splitMarkers?.value?.splitFrom;
 
   const linkEntries = liveEntries(slide.tagLinks).filter(
     (entry) => tagDeletedFilter(tagStates[entry.value.tagId], entry.hlc),
@@ -292,6 +310,8 @@ function projectSlide(
     tagIds,
     visual,
     versions,
+    ...(currentVersionNumber !== undefined ? { currentVersionNumber } : {}),
+    ...(splitFrom ? { splitFrom: { ...splitFrom } } : {}),
     ...(tagLinks.length > 0 ? { tagLinks } : {}),
     ...(tagSuggestions.length > 0 ? { tagSuggestions } : {}),
     ...(dismissedTagIds.length > 0 ? { dismissedTagIds } : {}),
@@ -338,6 +358,21 @@ function projectLibrary(library: LibraryCrdtState): SlideRepository {
       (pair) => validSlideIds.has(pair.a) && validSlideIds.has(pair.b),
     );
   const exclusions = normalizeDuplicateExclusions(liveExclusions, validSlideIds);
+  const activity = Object.values(library.activity ?? {})
+    .map((register) => register.value)
+    .filter((value): value is ActivitySyncValue => value !== null)
+    .sort((a, b) => compareText(a.at, b.at) || compareText(a.id, b.id))
+    .map((entry) => ({ ...entry }));
+  const trash = Object.values(library.trash ?? {})
+    .map((register) => register.value)
+    .filter((value): value is TrashEntry => value !== null)
+    .sort((a, b) => compareText(a.deletedAt, b.deletedAt) || compareText(a.id, b.id))
+    .map((entry) => cloneJson(entry));
+  const cursor = library.historyCursor?.value;
+  const historyCursor =
+    typeof cursor === 'number' && cursor >= 0 && cursor < activity.length
+      ? cursor
+      : undefined;
 
   const updatedHlc = library.maxHlc ?? library.createdHlc;
   const repository: SlideRepository = {
@@ -347,6 +382,9 @@ function projectLibrary(library: LibraryCrdtState): SlideRepository {
     tags,
     slides,
     snapshots: [],
+    ...(activity.length > 0 ? { activity } : {}),
+    ...(trash.length > 0 ? { trash } : {}),
+    ...(historyCursor !== undefined ? { historyCursor } : {}),
     ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
   };
   return repository;
@@ -381,7 +419,18 @@ export function projectCollection(
     requested !== undefined && libraries.some((library) => library.id === requested)
       ? requested
       : libraries[0]?.id ?? '';
-  return { libraries, activeId: preserved };
+  const classifierSettings = state.settings?.classifier?.value;
+  const autoTagSettings = state.settings?.autoTag?.value;
+  return {
+    libraries,
+    activeId: preserved,
+    ...(classifierSettings
+      ? { classifierSettings: normalizeClassifierSettings(classifierSettings) }
+      : {}),
+    ...(autoTagSettings
+      ? { autoTagSettings: normalizeAutoTagSettings(autoTagSettings) }
+      : {}),
+  };
 }
 
 /**

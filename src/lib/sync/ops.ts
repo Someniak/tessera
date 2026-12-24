@@ -1,16 +1,22 @@
 import type {
+  ActivitySyncValue,
   ClassificationOverrides,
+  MovedOffVersionInfo,
   SlidePreview,
   SlideRole,
   SlideContentType,
   SlideSource,
   SlideSourceContext,
+  SlideSplitOrigin,
   SlideVisual,
   TagLink,
   TagSignal,
   TagSuggestion,
+  TrashEntry,
   VersionClassification,
 } from '../types.ts';
+import type { ClassifierSettings } from '../classify.ts';
+import type { AutoTagSettings } from '../autotag.ts';
 import { SYNC_FORMAT_VERSION, SYNC_OP_FORMAT } from './constants.ts';
 import { HlcClock } from './hlc.ts';
 import type { Hlc } from './hlc.ts';
@@ -50,6 +56,7 @@ export interface OpPayloadMap {
   'library.create': { libraryId: string; name: string };
   'library.rename': { libraryId: string; name: string };
   'library.delete': { libraryId: string };
+  'library.historyCursor.set': { libraryId: string; cursor: number | null };
   'slides.import': { libraryId: string; slides: SlideImportInput[] };
   'slide.delete': { libraryId: string; slideId: string };
   /** Explicit Undo/Trash restore; revives a slide tombstoned by slide.delete/merge. */
@@ -64,6 +71,25 @@ export interface OpPayloadMap {
     slideId: string;
     observedAddIds: string[];
   };
+  'slide.currentVersion.set': {
+    libraryId: string;
+    slideId: string;
+    /** Canonical version content key, or null for the default latest version. */
+    versionKey: string | null;
+  };
+  'slide.splitMarkers.set': {
+    libraryId: string;
+    slideId: string;
+    splitFrom: SlideSplitOrigin | null;
+    /** Moved-off markers keyed by canonical version content key. */
+    movedOffTo: Record<string, MovedOffVersionInfo>;
+  };
+  'settings.classifier.set': { settings: ClassifierSettings };
+  'settings.autoTag.set': { settings: AutoTagSettings };
+  'activity.append': { libraryId: string; entry: ActivitySyncValue };
+  'activity.remove': { libraryId: string; entryId: string };
+  'trash.upsert': { libraryId: string; entry: TrashEntry };
+  'trash.remove': { libraryId: string; entryId: string };
   'slide.visual.set': {
     libraryId: string;
     slideId: string;

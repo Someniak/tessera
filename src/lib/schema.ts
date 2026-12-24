@@ -99,6 +99,13 @@ const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'empty-trash',
   'merge-slide',
   'sync',
+  'import',
+  'tag',
+  'version',
+  'classification',
+  'split',
+  'settings',
+  'change',
 ];
 
 function isActivityKind(value: unknown): value is ActivityKind {

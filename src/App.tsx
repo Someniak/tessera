@@ -16,7 +16,7 @@ import {
   reviewSuggestionSlides,
   selectionWarnings,
 } from './lib/assistant.ts';
-import type { SlideRepository } from './lib/types.ts';
+import type { ActivityKind, SlideRepository } from './lib/types.ts';
 import { buildDeck, downloadBlob } from './lib/download.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
@@ -85,6 +85,7 @@ import {
 import { autoTagUntaggedSlides } from './lib/topicTags.ts';
 import { TagManager } from './components/TagManager.tsx';
 import {
+  classifierSettingsEqual,
   normalizeClassifierSettings,
   setActiveClassifierSettings,
   setClassificationOverrideInLibrary,
@@ -92,6 +93,7 @@ import {
   type ClassifierSettings,
 } from './lib/classify.ts';
 import {
+  autoTagSettingsEqual,
   normalizeAutoTagSettings,
   setActiveAutoTagSettings,
   type AutoTagSettings,
@@ -122,7 +124,6 @@ import {
   querySyncPermission,
   requestSyncPermission,
   supportsSyncFolder,
-  summarizeUpstreamChange,
   SyncClient,
   type SyncMergeHint,
 } from './lib/sync/index.ts';
@@ -143,7 +144,7 @@ import {
   emptyTrashInLibrary,
   forwardLibraryHistory,
   historyStatusOf,
-  recordSyncedChange,
+  recordLibraryAction,
   restoreTrashEntryInLibrary,
   revertLibraryHistory,
   trashMergedSlides,
@@ -373,21 +374,10 @@ export function App() {
   }, []);
 
   const applyRemoteCollection = useCallback((next: LibraryCollection): void => {
-    const previous = collectionRef.current;
-    const previousById = new Map(previous.libraries.map((library) => [library.id, library]));
-    const now = new Date();
-    let changed = false;
-    const libraries = next.libraries.map((library) => {
-      const message = summarizeUpstreamChange(previousById.get(library.id), library);
-      if (!message) return library;
-      changed = true;
-      return recordSyncedChange(previousById.get(library.id), library, message, now);
-    });
-    const enriched: LibraryCollection = changed ? { ...next, libraries } : next;
-    lastSyncedLocalRef.current = enriched;
-    remoteAppliedRef.current = enriched;
-    collectionRef.current = enriched;
-    setCollection(enriched);
+    lastSyncedLocalRef.current = next;
+    remoteAppliedRef.current = next;
+    collectionRef.current = next;
+    setCollection(next);
   }, []);
 
   const connectSyncFolder = useCallback(
@@ -839,6 +829,7 @@ export function App() {
     (
       change: (repository: SlideRepository) => SlideRepository,
       snapshotMessage?: string,
+      activityKind: ActivityKind = 'change',
     ): boolean => {
       const previous = collectionRef.current;
       let changed = false;
@@ -846,9 +837,16 @@ export function App() {
         const updated = change(library);
         if (updated === library) return library;
         changed = true;
-        return snapshotMessage && updated.slides !== library.slides
-          ? recordSnapshot(updated, snapshotMessage)
-          : updated;
+        if (!snapshotMessage) return updated;
+        const withActivity = recordLibraryAction(
+          library,
+          updated,
+          snapshotMessage,
+          activityKind,
+        );
+        return updated.slides !== library.slides
+          ? recordSnapshot(withActivity, snapshotMessage)
+          : withActivity;
       });
       if (!changed) return false;
       collectionRef.current = next;
@@ -859,20 +857,40 @@ export function App() {
   );
 
   const handleCreateTag = useCallback(
-    (title: string): boolean =>
-      mutateActiveLibrary((repo) => createTagInLibrary(repo, title).repository),
+    (title: string): boolean => {
+      const display = title.trim().replace(/\s+/g, ' ');
+      return mutateActiveLibrary(
+        (repo) => createTagInLibrary(repo, title).repository,
+        `Tag created: ${display}`,
+        'tag',
+      );
+    },
     [mutateActiveLibrary],
   );
 
   const handleRenameTag = useCallback(
-    (tagId: string, title: string): boolean =>
-      mutateActiveLibrary((repo) => renameTagInLibrary(repo, tagId, title)),
+    (tagId: string, title: string): boolean => {
+      const library = activeLibrary(collectionRef.current);
+      const oldTitle = library.tags.find((tag) => tag.id === tagId)?.title ?? tagId;
+      return mutateActiveLibrary(
+        (repo) => renameTagInLibrary(repo, tagId, title),
+        `Tag renamed: ${oldTitle} → ${title.trim()}`,
+        'tag',
+      );
+    },
     [mutateActiveLibrary],
   );
 
   const handleSetTagAliases = useCallback(
-    (tagId: string, aliases: string): boolean =>
-      mutateActiveLibrary((repo) => setTagAliasesInLibrary(repo, tagId, aliases)),
+    (tagId: string, aliases: string): boolean => {
+      const library = activeLibrary(collectionRef.current);
+      const title = library.tags.find((tag) => tag.id === tagId)?.title ?? tagId;
+      return mutateActiveLibrary(
+        (repo) => setTagAliasesInLibrary(repo, tagId, aliases),
+        `Tag aliases updated: ${title}`,
+        'tag',
+      );
+    },
     [mutateActiveLibrary],
   );
 
@@ -884,6 +902,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => deleteTagFromLibrary(repo, tagId),
         `Tag deleted: ${tagTitle}`,
+        'tag',
       );
     },
     [mutateActiveLibrary],
@@ -896,6 +915,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => addManualTagToLibrary(repo, slideIds, tagId),
         `Tag added: ${tagTitle}`,
+        'tag',
       );
     },
     [mutateActiveLibrary],
@@ -908,6 +928,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => removeTagFromLibrary(repo, slideIds, tagId),
         `Tag removed: ${tagTitle}`,
+        'tag',
       );
     },
     [mutateActiveLibrary],
@@ -920,6 +941,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => createAndApplyTagToLibrary(repo, slideIds, display).repository,
         `Tag created: ${display}`,
+        'tag',
       );
     },
     [mutateActiveLibrary],
@@ -930,26 +952,34 @@ export function App() {
       const library = activeLibrary(collectionRef.current);
       const tagTitle =
         label ?? library.tags.find((tag) => tag.id === tagId)?.title ?? tagId;
-      mutateActiveLibrary((repo) => {
-        let next = repo;
-        for (const slideId of slideIds) {
-          next = acceptTagSuggestionInLibrary(next, slideId, tagId).repository;
-        }
-        return next;
-      }, `Tag suggestion accepted: ${tagTitle}`);
+      mutateActiveLibrary(
+        (repo) => {
+          let next = repo;
+          for (const slideId of slideIds) {
+            next = acceptTagSuggestionInLibrary(next, slideId, tagId).repository;
+          }
+          return next;
+        },
+        `Tag suggestion accepted: ${tagTitle}`,
+        'tag',
+      );
     },
     [mutateActiveLibrary],
   );
 
   const handleDismissSuggestions = useCallback(
     (slideIds: readonly string[], tagId: string): void => {
-      mutateActiveLibrary((repo) => {
-        let next = repo;
-        for (const slideId of slideIds) {
-          next = dismissTagSuggestionInLibrary(next, slideId, tagId);
-        }
-        return next;
-      }, 'Tag suggestion dismissed');
+      mutateActiveLibrary(
+        (repo) => {
+          let next = repo;
+          for (const slideId of slideIds) {
+            next = dismissTagSuggestionInLibrary(next, slideId, tagId);
+          }
+          return next;
+        },
+        'Tag suggestion dismissed',
+        'tag',
+      );
     },
     [mutateActiveLibrary],
   );
@@ -959,6 +989,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => acceptTagSuggestionGroupInLibrary(repo, tagId, label).repository,
         `Tag suggestion accepted: ${label}`,
+        'tag',
       );
     },
     [mutateActiveLibrary],
@@ -969,6 +1000,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => dismissTagSuggestionGroupInLibrary(repo, tagId),
         'Tag suggestions dismissed',
+        'tag',
       );
     },
     [mutateActiveLibrary],
@@ -986,13 +1018,6 @@ export function App() {
       );
       return;
     }
-    const updated = recordSnapshot(
-      result.repository,
-      `Suggestions: ${result.taggedSlides} tagged, ${result.suggestedSlides} suggested`,
-    );
-    const next = updateActive(previous, () => updated);
-    collectionRef.current = next;
-    setCollection(next);
     const parts: string[] = [];
     if (result.taggedSlides > 0) {
       parts.push(
@@ -1004,6 +1029,12 @@ export function App() {
         `suggested tags for ${result.suggestedSlides} slide${result.suggestedSlides === 1 ? '' : 's'}`,
       );
     }
+    const summary = `Suggestions: ${result.taggedSlides} tagged, ${result.suggestedSlides} suggested`;
+    const updated = recordSnapshot(result.repository, summary);
+    const withActivity = recordLibraryAction(library, updated, parts.join('; '), 'tag');
+    const next = updateActive(previous, () => withActivity);
+    collectionRef.current = next;
+    setCollection(next);
     pushNotice(`${parts.join('; ')}.`, 'success', {
       label: 'Undo',
       onClick: () => {
@@ -1022,6 +1053,7 @@ export function App() {
       mutateActiveLibrary(
         (repo) => setClassificationOverrideInLibrary(repo, slideId, update),
         `Slide details: ${title}`,
+        'classification',
       );
     },
     [mutateActiveLibrary],
@@ -1037,11 +1069,14 @@ export function App() {
       if (!restoredFrom) return;
       const result = restoreVersion(library, slideId, versionNumber);
       if (!result.restored) return;
-      const updated = recordSnapshot(
-        result.repository,
-        `Restore v${versionNumber}: ${restoredFrom.title}`,
+      const message = `Restored v${versionNumber} of “${restoredFrom.title}” as current`;
+      const withActivity = recordLibraryAction(
+        library,
+        recordSnapshot(result.repository, `Restore v${versionNumber}: ${restoredFrom.title}`),
+        message,
+        'version',
       );
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => withActivity);
       collectionRef.current = next;
       setCollection(next);
       pushNotice(
@@ -1070,11 +1105,14 @@ export function App() {
       if (!source) return;
       const result = splitVersionToNewSlide(library, slideId, versionNumber);
       if (!result.newSlide) return;
-      const updated = recordSnapshot(
-        result.repository,
-        `Split v${versionNumber} of ${source.title} into a new slide`,
+      const message = `Split v${versionNumber} of “${source.title}” into a new slide`;
+      const withActivity = recordLibraryAction(
+        library,
+        recordSnapshot(result.repository, message),
+        message,
+        'split',
       );
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => withActivity);
       collectionRef.current = next;
       setCollection(next);
       pushNotice(
@@ -1103,11 +1141,14 @@ export function App() {
         pushNotice(info?.reason ?? 'This split slide cannot be returned.', 'error');
         return;
       }
-      const updated = recordSnapshot(
-        result.repository,
-        `Return split slide to v${versionNumber}`,
+      const message = `Returned split slide to v${versionNumber}`;
+      const withActivity = recordLibraryAction(
+        library,
+        recordSnapshot(result.repository, message),
+        message,
+        'split',
       );
-      const next = updateActive(previous, () => updated);
+      const next = updateActive(previous, () => withActivity);
       collectionRef.current = next;
       setCollection(next);
       setSelectedIds((selected) =>
@@ -1331,7 +1372,11 @@ export function App() {
 
   const handleKeepSlidesSeparate = useCallback(
     (slideIds: readonly string[]): void => {
-      const changed = mutateActiveLibrary((repo) => keepSlidesSeparateGroup(repo, slideIds));
+      const changed = mutateActiveLibrary(
+        (repo) => keepSlidesSeparateGroup(repo, slideIds),
+        'Marked slides as separate',
+        'change',
+      );
       if (changed) pushNotice('Marked slides as separate.');
     },
     [mutateActiveLibrary, pushNotice],
@@ -1387,8 +1432,18 @@ export function App() {
         previous,
         prepared.map((entry) => entry.request),
       );
-      collectionRef.current = applied.collection;
-      setCollection(applied.collection);
+      const importMessage = `Import: ${prepared
+        .map((entry) => entry.request.fileName)
+        .join(', ')}`;
+      const withActivity = recordLibraryAction(
+        activeLibrary(previous),
+        activeLibrary(applied.collection),
+        importMessage,
+        'import',
+      );
+      const nextCollection = updateActive(applied.collection, () => withActivity);
+      collectionRef.current = nextCollection;
+      setCollection(nextCollection);
 
       const importedCount = applied.summary.slidesAdded + applied.summary.versionsAppended;
       const undo: NoticeAction | undefined =
@@ -1563,9 +1618,29 @@ export function App() {
   );
 
   const handleRenameLibrary = useCallback((id: string, name: string) => {
-    const next = renameLibrary(collectionRef.current, id, name);
-    collectionRef.current = next;
-    setCollection(next);
+    const previous = collectionRef.current;
+    const next = renameLibrary(previous, id, name);
+    if (next === previous) return;
+    const before = previous.libraries.find((library) => library.id === id);
+    const after = next.libraries.find((library) => library.id === id);
+    const updated =
+      before && after
+        ? {
+            ...next,
+            libraries: next.libraries.map((library) =>
+              library.id === id
+                ? recordLibraryAction(
+                    before,
+                    after,
+                    `Library renamed to “${after.name}”`,
+                    'change',
+                  )
+                : library,
+            ),
+          }
+        : next;
+    collectionRef.current = updated;
+    setCollection(updated);
   }, []);
 
   const handleDeleteLibrary = useCallback((id: string) => {
@@ -1665,13 +1740,52 @@ export function App() {
   const handleClassifierSettingsChange = useCallback((next: ClassifierSettings) => {
     const normalized = normalizeClassifierSettings(next);
     setActiveClassifierSettings(normalized);
-    setCollection((previous) => ({ ...previous, classifierSettings: normalized }));
+    const previous = collectionRef.current;
+    if (
+      classifierSettingsEqual(
+        normalizeClassifierSettings(previous.classifierSettings),
+        normalized,
+      )
+    ) {
+      return;
+    }
+    const library = activeLibrary(previous);
+    const updatedLibrary = recordLibraryAction(
+      library,
+      library,
+      'Classifier settings updated',
+      'settings',
+    );
+    const updated = updateActive(
+      { ...previous, classifierSettings: normalized },
+      () => updatedLibrary,
+    );
+    collectionRef.current = updated;
+    setCollection(updated);
   }, []);
 
   const handleAutoTagSettingsChange = useCallback((next: AutoTagSettings) => {
     const normalized = normalizeAutoTagSettings(next);
     setActiveAutoTagSettings(normalized);
-    setCollection((previous) => ({ ...previous, autoTagSettings: normalized }));
+    const previous = collectionRef.current;
+    const previousSettings = normalizeAutoTagSettings(previous.autoTagSettings);
+    if (autoTagSettingsEqual(previousSettings, normalized)) {
+      return;
+    }
+    const updated = updateActive(
+      { ...previous, autoTagSettings: normalized },
+      (library) =>
+        previousSettings.sectionAutoTag === normalized.sectionAutoTag
+          ? library
+          : recordLibraryAction(
+              library,
+              library,
+              'Auto-tag settings updated',
+              'settings',
+            ),
+    );
+    collectionRef.current = updated;
+    setCollection(updated);
   }, []);
 
   const handleAssistantBadgeChange = useCallback(
