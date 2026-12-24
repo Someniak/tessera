@@ -10,6 +10,7 @@ import {
   toolButton,
   writeDeck,
   writeImportFolder,
+  writeSectionedDeck,
 } from './fixtures.mjs';
 
 const BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
@@ -551,6 +552,95 @@ check(
   'Undo restores the pre-import versions',
   undoCards.every((c) => c.v === 1) && !undoCards.some((c) => c.name === 'New Topic'),
   JSON.stringify(undoCards),
+);
+
+// ---------- import: PowerPoint sections auto-create and apply tags ----------
+await fresh();
+const sectionedPath = await writeSectionedDeck(
+  'sectioned-deck',
+  [
+    { title: 'Highlights', body: ['First point'] },
+    { title: 'Next steps', body: ['Second point'] },
+    { title: 'Mitigations', body: ['Third point'] },
+    { title: 'Placeholder notes', body: ['Fourth point'] },
+  ],
+  [
+    { name: 'Executive Summary', slideIndexes: [0, 1] },
+    { name: 'Risk', slideIndexes: [2] },
+    { name: 'Section 1', slideIndexes: [3] },
+  ],
+);
+await importFiles(sectionedPath);
+check(
+  'importing a sectioned deck creates a normalized tag for the new section',
+  (await page.locator('.group__title').allTextContents()).includes('Executive Summary'),
+  (await page.locator('.group__title').allTextContents()).join('|'),
+);
+const executiveGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Executive Summary$/ }),
+});
+const executiveCards = executiveGroup.locator('.card');
+check(
+  'every slide in a repeated PowerPoint section gets the section tag',
+  (await executiveCards.count()) === 2 &&
+    (await executiveCards.allInnerTexts()).every((text) => /Executive Summary/.test(text)),
+  String(await executiveCards.count()),
+);
+const sectionChip = executiveCards
+  .first()
+  .locator('.card__tag', { hasText: 'Executive Summary' });
+check(
+  'auto-applied section tags carry section provenance',
+  (await sectionChip.count()) === 1 &&
+    (await sectionChip.getAttribute('data-tag-source')) === 'auto' &&
+    /Auto-tagged from section/.test((await sectionChip.getAttribute('title')) ?? ''),
+  `${await sectionChip.count()} :: ${(await sectionChip.getAttribute('title')) ?? ''}`,
+);
+check(
+  'existing matching section tags are reused instead of duplicated',
+  (await page.locator('.group__title').allTextContents()).filter((title) => title === 'Risk')
+    .length === 1 && (await cardWithTitle('Mitigations').getByText('Risk').count()) > 0,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'section import adds only meaningful new tags to the vocabulary',
+  (await page.locator('.tag-manager__row').count()) === 5 &&
+    (await page.locator('.tag-manager__row[data-tag-id="executive-summary"]').count()) === 1 &&
+    (await page.locator('.tag-manager__row[data-tag-id="risk"]').count()) === 1 &&
+    (await page.locator('.tag-manager__row[data-tag-id="section-1"]').count()) === 0,
+  String(await page.locator('.tag-manager__row').count()),
+);
+await page.getByRole('tab', { name: /Suggestions/ }).click();
+check(
+  'generic placeholder section names produce neither a tag nor a suggestion',
+  (await page.locator('.tag-manager__suggestion[data-tag-id="section-1"]').count()) === 0 &&
+    (await page.locator('.tag-manager__suggestion[data-tag-id="default-section"]').count()) === 0,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+const reviewSectionGroup = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
+});
+const placeholderNotesCard = cardWithTitle('Placeholder notes');
+check(
+  'generic placeholder section names leave slides needing review without section chips',
+  (await reviewSectionGroup.locator('.card__name').allInnerTexts()).includes(
+    'Placeholder notes',
+  ) &&
+    (await placeholderNotesCard
+      .locator('.card__suggestions .suggestion', { hasText: /Section 1/ })
+      .count()) === 0,
+  (await reviewSectionGroup.locator('.card__name').allInnerTexts()).join('|'),
+);
+await importFiles(sectionedPath);
+check(
+  're-importing a sectioned deck does not duplicate tags or slides',
+  (await cards()) === 13 &&
+    (await page.locator('.group__title').allTextContents()).filter(
+      (title) => title === 'Executive Summary',
+    ).length === 1,
+  `${await cards()} cards :: ${(await page.locator('.group__title').allTextContents()).join('|')}`,
 );
 
 // ---------- import: rejects bad input ----------
@@ -1353,15 +1443,18 @@ await fresh();
 const settingsTrigger = page.getByRole('button', { name: 'Settings', exact: true });
 await settingsTrigger.click();
 await page.waitForSelector('#settings-title');
-const roleBoxes = page.locator('.settings-role input[type="checkbox"]');
+const classifierCard = page.locator('.settings-card').filter({
+  has: page.locator('#settings-classifier-title'),
+});
+const roleBoxes = classifierCard.locator('.settings-role input[type="checkbox"]');
 check(
   'Settings opens a classifier configurator with five default boilerplate roles',
   (await page.locator('#settings-title').innerText()) === 'Settings' &&
     (await roleBoxes.count()) === 7 &&
-    (await page.locator('.settings-role input:checked').count()) === 5,
-  `${await roleBoxes.count()} roles, ${await page.locator('.settings-role input:checked').count()} checked`,
+    (await classifierCard.locator('.settings-role input:checked').count()) === 5,
+  `${await roleBoxes.count()} roles, ${await classifierCard.locator('.settings-role input:checked').count()} checked`,
 );
-const titleRoleBox = page.locator('.settings-role input').first();
+const titleRoleBox = classifierCard.locator('.settings-role input').first();
 check(
   'Project Plan is classified as a boilerplate title by default',
   (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'true',
@@ -1371,17 +1464,131 @@ await page.waitForTimeout(120);
 check(
   'changing boilerplate roles updates the derived card flag immediately',
   (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'false' &&
-    /4 of 7 roles marked/.test(await page.locator('.settings-card__summary').innerText()),
-  await page.locator('.settings-card__summary').innerText(),
+    /4 of 7 roles marked/.test(await classifierCard.locator('.settings-card__summary').innerText()),
+  await classifierCard.locator('.settings-card__summary').innerText(),
 );
-await page.locator('.settings-card__foot').getByRole('button', { name: 'Reset defaults' }).click();
+await classifierCard.locator('.settings-card__foot').getByRole('button', { name: 'Reset defaults' }).click();
 await page.waitForTimeout(120);
 check(
   'Reset defaults restores the built-in boilerplate roles',
-  (await page.locator('.settings-role input:checked').count()) === 5 &&
+  (await classifierCard.locator('.settings-role input:checked').count()) === 5 &&
     (await cardWithTitle('Project Plan').getAttribute('data-boilerplate')) === 'true',
 );
 await settingsTrigger.click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+// ---------- settings: section auto-tagging toggle and ignored names ----------
+await fresh();
+const openSettings = async () => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.waitForSelector('#settings-title');
+};
+const closeSettings = async () => {
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.drawer', { state: 'detached' });
+};
+const autoTagCard = () =>
+  page.locator('.settings-card').filter({
+    has: page.locator('#settings-autotag-title'),
+  });
+await openSettings();
+check(
+  'Settings defaults section auto-tagging on with the placeholder ignore list',
+  (await autoTagCard().getByRole('checkbox').isChecked()) &&
+    (await autoTagCard()
+      .getByRole('textbox', { name: 'Ignored section names' })
+      .inputValue()) === 'Untitled, Untitled Section, Default Section' &&
+    /Section auto-tagging on/.test(
+      await autoTagCard().locator('.settings-card__summary').innerText(),
+    ) &&
+    /3 ignored/.test(await autoTagCard().locator('.settings-card__summary').innerText()),
+  await autoTagCard().locator('.settings-card__summary').innerText(),
+);
+await autoTagCard().getByRole('checkbox').uncheck();
+await autoTagCard()
+  .getByRole('textbox', { name: 'Ignored section names' })
+  .fill('Untitled\nUntitled Section\nDefault Section\nBoard Pack');
+await page.waitForTimeout(120);
+check(
+  'section auto-tag settings update summary and accept newline-separated ignore names',
+  (await autoTagCard().getByRole('checkbox').isChecked()) === false &&
+    /Suggestions only/.test(await autoTagCard().locator('.settings-card__summary').innerText()) &&
+    /4 ignored/.test(await autoTagCard().locator('.settings-card__summary').innerText()),
+  await autoTagCard().locator('.settings-card__summary').innerText(),
+);
+await closeSettings();
+const governancePath = await writeSectionedDeck(
+  'governance-deck',
+  [
+    { title: 'Board notes', body: ['One'] },
+    { title: 'Launch notes', body: ['Two'] },
+  ],
+  [
+    { name: 'Board Pack', slideIndexes: [0] },
+    { name: 'Launch Plan', slideIndexes: [1] },
+  ],
+);
+await importFiles(governancePath);
+const offGroups = await page.locator('.group__title').allTextContents();
+const offReview = page.locator('.group').filter({
+  has: page.locator('.group__title', { hasText: /^Needs review$/ }),
+});
+check(
+  'with section auto-tagging off, meaningful sections stay suggestions and ignored names are dropped',
+  (await cards()) === 11 &&
+    !offGroups.includes('Launch Plan') &&
+    !offGroups.includes('Board Pack') &&
+    (await offReview.locator('.card__name').allInnerTexts()).join('|') ===
+      'Board notes|Launch notes' &&
+    (await cardWithTitle('Launch notes')
+      .locator('.card__suggestions .suggestion', { hasText: 'Launch Plan' })
+      .count()) === 1 &&
+    (await cardWithTitle('Board notes')
+      .locator('.card__suggestions .suggestion', { hasText: 'Board Pack' })
+      .count()) === 0,
+  `${await cards()} cards :: ${offGroups.join('|')}`,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'disabled section auto-tagging creates no section tags',
+  (await page.locator('.tag-manager__row[data-tag-id="launch-plan"]').count()) === 0 &&
+    (await page.locator('.tag-manager__row[data-tag-id="board-pack"]').count()) === 0,
+);
+await page.locator('.dialog__close').click();
+await page.waitForSelector('.drawer', { state: 'detached' });
+
+await fresh();
+await openSettings();
+await autoTagCard()
+  .getByRole('textbox', { name: 'Ignored section names' })
+  .fill('Untitled, Untitled Section, Default Section, Board Pack');
+await page.waitForTimeout(120);
+await closeSettings();
+await importFiles(governancePath);
+const onGroups = await page.locator('.group__title').allTextContents();
+check(
+  'custom ignored section names are dropped while other sections still auto-tag',
+  (await cards()) === 11 &&
+    onGroups.includes('Launch Plan') &&
+    !onGroups.includes('Board Pack') &&
+    (await cardWithTitle('Launch notes')
+      .locator('.card__tag', { hasText: 'Launch Plan' })
+      .getAttribute('data-tag-source')) === 'auto' &&
+    (await cardWithTitle('Board notes')
+      .locator('.card__suggestions .suggestion', { hasText: 'Board Pack' })
+      .count()) === 0,
+  `${await cards()} cards :: ${onGroups.join('|')}`,
+);
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+check(
+  'custom ignored section names do not enter the tag vocabulary',
+  (await page.locator('.tag-manager__row[data-tag-id="launch-plan"]').count()) === 1 &&
+    (await page.locator('.tag-manager__row[data-tag-id="board-pack"]').count()) === 0,
+  String(await page.locator('.tag-manager__row').count()),
+);
+await page.locator('.dialog__close').click();
 await page.waitForSelector('.drawer', { state: 'detached' });
 
 // ---------- delete, trash, restore and changelog ----------
@@ -2396,6 +2603,18 @@ await page.goto(BASE, { waitUntil: 'load' });
 await page.locator('#import-file').setInputFiles(twoPath);
 await page.waitForSelector('.toast__text', { timeout: 15_000 });
 await page.waitForTimeout(800);
+await page.getByRole('button', { name: 'Settings', exact: true }).click();
+await page.waitForSelector('#settings-title');
+const persistedAutoCard = page.locator('.settings-card').filter({
+  has: page.locator('#settings-autotag-title'),
+});
+await persistedAutoCard.getByRole('checkbox').uncheck();
+await persistedAutoCard
+  .getByRole('textbox', { name: 'Ignored section names' })
+  .fill('Untitled, Untitled Section, Default Section, Board Pack');
+await page.waitForTimeout(800);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.drawer', { state: 'detached' });
 const storedDecks = await page.evaluate(
   () =>
     new Promise((resolve) => {
@@ -2444,6 +2663,23 @@ check(
   ),
   (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
 );
+await openSettings();
+const persistedSectionCard = page.locator('.settings-card').filter({
+  has: page.locator('#settings-autotag-title'),
+});
+check(
+  'section auto-tag settings survive a reload',
+  (await persistedSectionCard.getByRole('checkbox').isChecked()) === false &&
+    /Board Pack/.test(
+      await persistedSectionCard
+        .getByRole('textbox', { name: 'Ignored section names' })
+        .inputValue(),
+    ),
+  await persistedSectionCard
+    .getByRole('textbox', { name: 'Ignored section names' })
+    .inputValue(),
+);
+await closeSettings();
 const persistCard = cardWithTitle('New Topic');
 await persistCard.getByRole('button', { name: 'Edit details for New Topic' }).click();
 await persistCard

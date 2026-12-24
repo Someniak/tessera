@@ -21,14 +21,17 @@ top when cutting a release — do not edit a released section.
   boilerplate filters and Reset, and offer **Select all visible** for the
   current result. Extraction/ranking stays offline, deterministic and
   boilerplate-suppressed, while topic-to-tag suggestions remain internal.
-- Add a **Needs review** review inbox and inline suggestion chips: slides with
-  no applied tag (including slides carrying only low-confidence suggestions)
-  lead under **Needs review** and in the tag filter instead of "Untagged", while
-  tagged slides still list once under their primary tag. Slide cards show their
-  pending suggestions directly as one-click Accept/Create and Dismiss chips with
-  a visible signal reason, keyboard accessible and no longer hidden behind the
-  tag popover; accepting still creates a proposed tag when needed and both
-  actions record snapshots and keep dismissals across re-imports.
+- Auto-create normalized, deduplicated library tags from meaningful PowerPoint
+  section names on import and apply each section's tag to every slide in that
+  section with `section` provenance and score 1; ignored/placeholder names
+  (configurable list defaulting to `Untitled`, `Untitled Section`,
+  `Default Section`, plus blank, numeric-only and generic `Section 1`/`Slide 1`
+  style names) are dropped entirely with no tag or suggestion, repeated or
+  re-matched sections reuse one deterministic tag, re-imports stay idempotent,
+  manual tags and dismissals still win, and decks without sections fall back to
+  the existing signals. Settings adds a section auto-tagging toggle (default
+  on; when off section names stay suggestions) and an editable ignored-names
+  list, persisted locally and round-tripped through workspace bundles.
 - Add a **Needs review** review inbox and a **Review suggestions** section in
   Assistant: slides with no applied tag (including slides carrying only
   low-confidence suggestions) lead under **Needs review** and in the tag filter
@@ -113,9 +116,10 @@ top when cutting a release — do not edit a released section.
   high-confidence title/body similarity with deck-aware thresholds and
   near-tie/exclusion guards; medium-confidence or unmatched slides appended as
   new; deterministic offline auto-tagging from sections, divider propagation,
-  vocabulary aliases, TF-IDF similarity and corpus topic suggestions without
-  ever auto-creating tags; manual tags win and dismissed suggestions persist;
-  one batch summary toast with Undo for the exact pre-import collection.
+  vocabulary aliases, TF-IDF similarity and corpus topic suggestions where only
+  PowerPoint sections auto-create normalized tags and other signals stay
+  suggestions; manual tags win and dismissed suggestions persist; one batch
+  summary toast with Undo for the exact pre-import collection.
 - Add lazy full-text **search** with a cached BM25 index, stopword-only/blank
   query fast paths, ranked snippets, deferred query input, per-object tokenized
   text caching and highlights.

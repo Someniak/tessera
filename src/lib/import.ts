@@ -8,7 +8,12 @@ import type {
 import { numericSuffix } from './ids.ts';
 import { recordSnapshot } from './history.ts';
 import { activeLibrary, updateActive, type LibraryCollection } from './libraries.ts';
-import { computeAutoTags, dividerTitlesForDeck } from './autotag.ts';
+import {
+  computeAutoTags,
+  dividerTitlesForDeck,
+  ensureSectionTag,
+  shouldAutoCreateSectionTag,
+} from './autotag.ts';
 import { applyTagCandidates } from './tags.ts';
 import { applyTopicTagsToSlides } from './topicTags.ts';
 import { classifyImportedSlide } from './classify.ts';
@@ -197,7 +202,7 @@ function applyRequest(
   // deck are not candidates until the next deck, while similarity tagging can
   // still see them as newly tagged context.
   const matchingSlides: Slide[] = [...repo.slides];
-  const tags: Tag[] = [...repo.tags];
+  let tags: Tag[] = [...repo.tags];
   const dividerTitles = dividerTitlesForDeck(request.slides);
   let slidesAdded = 0;
   let versionsAppended = 0;
@@ -310,6 +315,16 @@ function applyRequest(
       touch(targetSlide.id);
     }
 
+    // Meaningful PowerPoint section names are the author's own taxonomy:
+    // normalise them into the library vocabulary (deduplicated against
+    // existing titles and aliases) before evaluating signals, so the section
+    // signal applies to every slide in the section at full confidence. When
+    // section auto-tagging is disabled or the name is ignored, no tag is
+    // created; ignored names are also dropped from the signal pass.
+    if (imported.section && shouldAutoCreateSectionTag(imported.section)) {
+      const ensured = ensureSectionTag(tags, imported.section);
+      tags = ensured.tags;
+    }
     const dividerTitle = dividerTitles[index];
     const candidates = computeAutoTags(
       { title: imported.title, body: imported.body },

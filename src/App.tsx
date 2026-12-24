@@ -90,6 +90,11 @@ import {
   type ClassificationOverrideUpdate,
   type ClassifierSettings,
 } from './lib/classify.ts';
+import {
+  normalizeAutoTagSettings,
+  setActiveAutoTagSettings,
+  type AutoTagSettings,
+} from './lib/autotag.ts';
 import { adoptDecks, getAllDecks, pruneDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
 import {
@@ -194,6 +199,11 @@ export function App() {
     setActiveClassifierSettings(normalized);
     return normalized;
   }, [collection.classifierSettings]);
+  const autoTagSettings = useMemo(() => {
+    const normalized = normalizeAutoTagSettings(collection.autoTagSettings);
+    setActiveAutoTagSettings(normalized);
+    return normalized;
+  }, [collection.autoTagSettings]);
   const suggestedTagGroups = useMemo(
     () => collectTagSuggestions(repository),
     [repository],
@@ -1427,6 +1437,12 @@ export function App() {
     setCollection((previous) => ({ ...previous, classifierSettings: normalized }));
   }, []);
 
+  const handleAutoTagSettingsChange = useCallback((next: AutoTagSettings) => {
+    const normalized = normalizeAutoTagSettings(next);
+    setActiveAutoTagSettings(normalized);
+    setCollection((previous) => ({ ...previous, autoTagSettings: normalized }));
+  }, []);
+
   const handleAssistantBadgeChange = useCallback(
     (count: number, warning: boolean) => {
       setAssistantBadge((previous) =>
@@ -1884,7 +1900,7 @@ export function App() {
           <SidePanelHeader
             id="settings-title"
             title="Settings"
-            subtitle="Configure the automatic slide classifier."
+            subtitle="Configure automatic classification and section tagging."
             icon={<SettingsIcon size={18} />}
             onClose={() => setSettingsOpen(false)}
           />
@@ -1892,6 +1908,8 @@ export function App() {
             <SettingsPanel
               settings={classifierSettings}
               onChange={handleClassifierSettingsChange}
+              autoTagSettings={autoTagSettings}
+              onAutoTagChange={handleAutoTagSettingsChange}
             />
           </div>
         </Drawer>
