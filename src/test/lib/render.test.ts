@@ -12,9 +12,13 @@ vi.mock('@aiden0z/pptx-renderer', () => ({
 
 import { resetDecks, storeDeck } from '../../lib/decks.ts';
 import {
+  clearPreviewPresentations,
   getCachedPresentation,
+  getCachedPreviewPresentation,
   loadPresentation,
+  loadPreviewPresentation,
   MAX_CACHED_PRESENTATIONS,
+  MAX_CACHED_PREVIEW_PRESENTATIONS,
   prunePresentationCache,
   resetPresentationCache,
 } from '../../lib/render.ts';
@@ -50,5 +54,24 @@ describe('parsed presentation cache', () => {
     prunePresentationCache(new Set([keep.id]));
     expect(getCachedPresentation(keep.id)).not.toBeNull();
     expect(getCachedPresentation(drop.id)).toBeNull();
+  });
+
+  it('caches preview-only packages separately and clears them on close', async () => {
+    const key = 'import-review:1:0';
+    expect(await loadPreviewPresentation(key, new ArrayBuffer(4))).not.toBeNull();
+    expect(getCachedPreviewPresentation(key)).not.toBeNull();
+    expect(getCachedPresentation(key)).toBeNull();
+
+    // Collection-prune never drops pending preview packages.
+    prunePresentationCache(new Set());
+    expect(getCachedPreviewPresentation(key)).not.toBeNull();
+
+    for (let index = 0; index <= MAX_CACHED_PREVIEW_PRESENTATIONS; index += 1) {
+      await loadPreviewPresentation(`import-review:1:${index + 1}`, new ArrayBuffer(4));
+    }
+    expect(getCachedPreviewPresentation(key)).toBeNull();
+
+    clearPreviewPresentations();
+    expect(getCachedPreviewPresentation('import-review:1:1')).toBeNull();
   });
 });

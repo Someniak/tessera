@@ -350,8 +350,9 @@ scan a chosen folder and its subfolders (using `showDirectoryPicker()` where
 available, with a `webkitdirectory` picker fallback), or drop files anywhere on
 the page. Parsing starts immediately and opens an **Import review** drawer
 before anything is filed: it summarises new, changed and unchanged slides, shows
-existing/incoming previews side by side for changed slides, lists tags that will
-be added, and reports skipped files. Confirm to import or cancel to leave the
+existing/incoming previews side by side for changed slides (rendered from the
+real slide package, matching the library thumbnails), lists tags that will be
+added, and reports skipped files. Confirm to import or cancel to leave the
 library untouched; **Skip unchanged slides** is on by default so unchanged
 matches stay completely untouched (including explicit version pointers), and
 can be unchecked to include them. Each batch is parsed in an inline Web Worker

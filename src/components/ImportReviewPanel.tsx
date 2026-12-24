@@ -1,11 +1,18 @@
-import type { ImportReview, ImportReviewSlide } from '../lib/import.ts';
+import { useCallback, useState } from 'react';
+import type { ImportRequest, ImportReview, ImportReviewSlide } from '../lib/import.ts';
 import type { IngestFailure } from '../lib/ingest.ts';
-import type { SlidePreview } from '../lib/types.ts';
+import { getDeck } from '../lib/decks.ts';
+import type { SlidePreview, SlideSource } from '../lib/types.ts';
+import { useNearViewport } from '../lib/viewport.ts';
+import { RenderedSlide } from './RenderedSlide.tsx';
 import { SlidePreviewCanvas } from './SlidePreview.tsx';
 import { AlertIcon } from './icons.tsx';
 
 interface ImportReviewPanelProps {
   review: ImportReview;
+  requests: readonly ImportRequest[];
+  /** Unique per review so pending preview presentations never collide. */
+  reviewKey: string;
   failures: readonly IngestFailure[];
   skipUnchanged: boolean;
   onSkipUnchangedChange: (skip: boolean) => void;
@@ -21,26 +28,66 @@ const STATUS_LABEL: Record<ImportReviewSlide['status'], string> = {
 
 function PreviewShot({
   preview,
+  source,
+  bytes,
   title,
   label,
 }: {
   preview: SlidePreview | undefined;
+  source?: SlideSource | undefined;
+  bytes?: ArrayBuffer | undefined;
   title: string;
   label: string;
 }) {
+  const { ref: frameRef, near } = useNearViewport<HTMLSpanElement>('600px');
+  const [aspect, setAspect] = useState<number | null>(null);
+  const [ready, setReady] = useState(false);
+  const canRender =
+    source !== undefined && (bytes !== undefined || getDeck(source.deckId) !== undefined);
+  const showLive = near && canRender && ready;
+  const ratio = preview
+    ? preview.width / preview.height
+    : aspect ?? 16 / 9;
+  const onAspect = useCallback((next: number) => {
+    if (!Number.isFinite(next) || next <= 0) return;
+    setAspect((previous) =>
+      previous !== null && Math.abs(previous - next) < 1e-4 ? previous : next,
+    );
+  }, []);
+  const onReady = useCallback(() => setReady(true), []);
+  const onNotReady = useCallback(() => setReady(false), []);
+
   return (
     <span className="import-review__shot">
       <span
+        ref={frameRef}
         className="import-review__shot-frame"
         role="img"
         aria-label={`${label} preview: ${title}`}
-        style={preview ? { aspectRatio: `${preview.width} / ${preview.height}` } : undefined}
+        style={{ aspectRatio: String(ratio) }}
       >
-        {preview ? (
+        {showLive ? null : preview ? (
           <SlidePreviewCanvas preview={preview} />
         ) : (
-          <span className="import-review__shot-fallback">{title}</span>
+          <span className="import-review__shot-fallback">
+            {canRender ? 'Rendering preview…' : 'No preview available'}
+          </span>
         )}
+        {near && canRender && source ? (
+          <RenderedSlide
+            source={source}
+            bytes={bytes}
+            cacheKey={`review:${source.deckId}:${source.index}:${label}`}
+            rasterWidth={1}
+            rasterQuality={0.8}
+            active
+            cacheActive={false}
+            priority="visible"
+            onAspect={onAspect}
+            onReady={onReady}
+            onNotReady={onNotReady}
+          />
+        ) : null}
       </span>
       <span className="import-review__shot-label">{label}</span>
     </span>
@@ -65,6 +112,8 @@ function metaFor(slide: ImportReviewSlide): string {
 
 export function ImportReviewPanel({
   review,
+  requests,
+  reviewKey,
   failures,
   skipUnchanged,
   onSkipUnchangedChange,
@@ -163,7 +212,13 @@ export function ImportReviewPanel({
             ) : null}
 
             <ol className="import-review__slides">
-              {file.slides.map((slide) => (
+              {file.slides.map((slide) => {
+                const incomingBytes = requests[fileIndex]?.bytes;
+                const incomingSource: SlideSource = {
+                  deckId: `import-review:${reviewKey}:${fileIndex}`,
+                  index: slide.slideIndex,
+                };
+                return (
                 <li
                   className={`import-review__slide import-review__slide--${slide.status}`}
                   data-status={slide.status}
@@ -174,6 +229,7 @@ export function ImportReviewPanel({
                       <>
                         <PreviewShot
                           preview={slide.existingPreview}
+                          source={slide.existingSource}
                           title={slide.existingTitle ?? slide.title}
                           label={`Existing${
                             slide.existingVersionNumber !== undefined
@@ -183,6 +239,8 @@ export function ImportReviewPanel({
                         />
                         <PreviewShot
                           preview={slide.preview}
+                          source={incomingSource}
+                          bytes={incomingBytes}
                           title={slide.title}
                           label={`Incoming${
                             slide.nextVersionNumber !== undefined
@@ -194,6 +252,8 @@ export function ImportReviewPanel({
                     ) : (
                       <PreviewShot
                         preview={slide.preview ?? slide.existingPreview}
+                        source={incomingSource}
+                        bytes={incomingBytes}
                         title={slide.title}
                         label={
                           slide.status === 'new'
@@ -215,7 +275,8 @@ export function ImportReviewPanel({
                     <span className="import-review__meta">{metaFor(slide)}</span>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ol>
           </section>
         ))}
