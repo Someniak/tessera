@@ -52,6 +52,8 @@ export interface OpPayloadMap {
   'library.delete': { libraryId: string };
   'slides.import': { libraryId: string; slides: SlideImportInput[] };
   'slide.delete': { libraryId: string; slideId: string };
+  /** Explicit Undo/Trash restore; revives a slide tombstoned by slide.delete/merge. */
+  'slide.restore': { libraryId: string; slideId: string };
   'slide.version.append': {
     libraryId: string;
     slideId: string;

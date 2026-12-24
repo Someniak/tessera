@@ -226,6 +226,44 @@ describe('CRDT merge semantics', () => {
     expect(forward.collection.libraries[0]!.slides).toEqual([]);
   });
 
+  it('revives a tombstoned slide only via explicit slide.restore and stays order-independent', () => {
+    const base = libraryAndSlideBase();
+    const deleter = makeDevice('device-a', { now: 3_000 });
+    const restorer = makeDevice('device-b', { now: 4_000 });
+    const editor = makeDevice('device-c', { now: 2_000 });
+    const deleteSlide = deleter.emit('slide.delete', {
+      libraryId: 'lib-1',
+      slideId: 's1',
+    });
+    const restoreSlide = restorer.emit('slide.restore', {
+      libraryId: 'lib-1',
+      slideId: 's1',
+    });
+    const editVersion = editor.emit('slide.version.append', {
+      libraryId: 'lib-1',
+      slideId: 's1',
+      version: { updatedAt: '2026-01-02T00:00:00.000Z', title: 'Edited', body: ['x'] },
+    });
+    const forward = fold([...base.layers, deleteSlide, editVersion, restoreSlide]);
+    const reverse = fold([...base.layers, restoreSlide, editVersion, deleteSlide]);
+    expect(forward.hash).toBe(reverse.hash);
+    expect(forward.collection.libraries[0]!.slides.map((slide) => slide.id)).toEqual([
+      's1',
+    ]);
+    expect(
+      forward.collection.libraries[0]!.slides[0]!.versions.map((version) => version.title),
+    ).toEqual(['Slide 1', 'Edited']);
+
+    const laterDelete = makeDevice('device-d', { now: 5_000 }).emit('slide.delete', {
+      libraryId: 'lib-1',
+      slideId: 's1',
+    });
+    expect(
+      fold([...base.layers, deleteSlide, restoreSlide, laterDelete]).collection
+        .libraries[0]!.slides,
+    ).toEqual([]);
+  });
+
   it('resolves concurrent tag rename by HLC/device tie-break and tag delete deterministically', () => {
     const base = libraryAndSlideBase();
     const a = makeDevice('device-a', { now: 2_000 });

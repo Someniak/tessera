@@ -14,7 +14,13 @@ import type {
   TagSignal,
 } from '../types.ts';
 import { canonicalJson, cloneJson } from './canonical.ts';
-import { liveEntries, type SyncState, type TagLinkValue, type VersionValue } from './state.ts';
+import {
+  isSlideLive,
+  liveEntries,
+  type SyncState,
+  type TagLinkValue,
+  type VersionValue,
+} from './state.ts';
 import type { SyncOpInput, VersionInput } from './ops.ts';
 import { projectCollection } from './project.ts';
 
@@ -253,7 +259,15 @@ export function diffCollectionToOps(
     // Slides
     for (const slide of library.slides) {
       const stateSlide = stateLibrary?.slides[slide.id];
-      if (stateSlide?.deleted) continue;
+      if (stateSlide && !isSlideLive(stateSlide)) {
+        // Local Undo/Trash restore explicitly revives a tombstoned slide; the
+        // CRDT kept its versions/tag data while hidden.
+        ops.push({
+          kind: 'slide.restore',
+          payload: { libraryId: library.id, slideId: slide.id },
+        });
+        continue;
+      }
       const projectedSlide = projectedSlides.get(slide.id);
       if (!projectedSlide) {
         const versions = slide.versions;
@@ -643,7 +657,8 @@ export function diffCollectionToOps(
         ) {
           continue;
         }
-        if (stateLibrary?.slides[slide.id]?.deleted) continue;
+        const stateSlide = stateLibrary?.slides[slide.id];
+        if (stateSlide && !isSlideLive(stateSlide)) continue;
         ops.push({
           kind: 'slide.delete',
           payload: { libraryId: library.id, slideId: slide.id },

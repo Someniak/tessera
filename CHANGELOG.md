@@ -215,6 +215,10 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Propagate synced Undo actions correctly: slide delete Undo/Trash restore,
+  merge undo and split-return undo emit an explicit `slide.restore` op so
+  tombstoned slides revive on other clients, with target version/tag/metadata
+  reversals for merge undo and deterministic LWW delete/restore convergence.
 - Show the lightbox delete action for single-version slides so deleting the
   only version still moves the slide to Trash.
 - Keep small libraries fully mounted by limiting row virtualization to large

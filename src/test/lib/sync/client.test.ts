@@ -13,6 +13,10 @@ import {
   renameTagInLibrary,
 } from '../../../lib/tags.ts';
 import {
+  deleteSlidesFromLibrary,
+  restoreTrashEntryInLibrary,
+} from '../../../lib/trash.ts';
+import {
   createMemorySyncStore,
   InMemorySyncDirectory,
   opsDirPath,
@@ -500,6 +504,55 @@ describe('SyncClient two-client convergence', () => {
       .at(-1)!;
     const layerText = new TextDecoder().decode(directory.peekRaw(lastLayerPath)!);
     expect(layerText).toContain('slides.merge');
+
+    // Undo the merge locally (the pre-merge collection) and propagate it.
+    await a.syncLocal({ libraries: [addedSlide], activeId: libA.id });
+    const bAfterUndo = await b.poll(bAfterMerge.collection ?? mergeBase);
+    const undone = bAfterUndo.collection ?? bAfterMerge.collection ?? mergeBase;
+    expect(
+      undone.libraries[0]!.slides.map((slide) => slide.id).sort(),
+    ).toEqual(addedSlide.slides.map((slide) => slide.id).sort());
+    expect(
+      undone.libraries[0]!.slides.find((slide) => slide.id === addedSlide.slides[0]!.id)!
+        .versions.map((version) => version.title),
+    ).toEqual(['One']);
+    expect(a.getStateHash()).toBe(b.getStateHash());
+  });
+
+  it('propagates local delete Undo/Trash restore back to the other client', async () => {
+    const directory = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    const bridgeB = memoryDeckBridge();
+    const b = await clientFor(directory, 'device-b', createMemorySyncStore(), bridgeB);
+    const initB = await b.initialize(freshCollection());
+
+    const libA = initA.collection.libraries[0]!;
+    const slideId = libA.slides[0]!.id;
+    const deleted = deleteSlidesFromLibrary(libA, [slideId]);
+    expect(deleted.entries).toHaveLength(1);
+    await a.syncLocal({ libraries: [deleted.repository], activeId: libA.id });
+    const bAfterDelete = await b.poll(initB.collection);
+    const afterDelete = bAfterDelete.collection ?? initB.collection;
+    expect(afterDelete.libraries[0]!.slides.map((slide) => slide.id)).not.toContain(slideId);
+
+    const restored = restoreTrashEntryInLibrary(
+      deleted.repository,
+      deleted.entries[0]!.id,
+    );
+    expect(restored.restored).toBeDefined();
+    await a.syncLocal({ libraries: [restored.repository], activeId: libA.id });
+    const bAfterRestore = await b.poll(afterDelete);
+    const afterRestore = bAfterRestore.collection ?? afterDelete;
+    expect(afterRestore.libraries[0]!.slides.map((slide) => slide.id)).toContain(slideId);
+    expect(
+      afterRestore.libraries[0]!.slides.find((slide) => slide.id === slideId)!
+        .versions.map((version) => version.title),
+    ).toEqual(['One']);
+    expect(a.getStateHash()).toBe(b.getStateHash());
   });
 
   it('folds layers identically under shuffled delivery', async () => {

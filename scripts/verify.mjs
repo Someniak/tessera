@@ -3232,6 +3232,42 @@ check('start fresh clears the storage warning', (await page.locator('.storage-ba
     (await pageA.locator('.card__tag', { hasText: 'SyncLive' }).count()) === 1,
   );
 
+  // Delete then Undo on B propagates both the tombstone and the restore to A.
+  const titleCards = (p, title) =>
+    p.locator('.card').filter({
+      has: p.locator('.card__name', { hasText: new RegExp('^' + title + '$') }),
+    });
+  await titleCards(pageB, 'Alpha')
+    .getByRole('button', { name: 'Delete Alpha' })
+    .click();
+  await pageB.waitForSelector('.toast__action');
+  await pageA.waitForFunction(
+    () =>
+      ![...document.querySelectorAll('.card__name')].some(
+        (el) => el.textContent?.trim() === 'Alpha',
+      ),
+    undefined,
+    { timeout: 15_000 },
+  );
+  check(
+    'synced delete propagates to the other open profile',
+    (await titleCards(pageA, 'Alpha').count()) === 0,
+  );
+  await pageB.locator('.toast__action').click();
+  await pageA.waitForFunction(
+    () =>
+      [...document.querySelectorAll('.card__name')].some(
+        (el) => el.textContent?.trim() === 'Alpha',
+      ),
+    undefined,
+    { timeout: 15_000 },
+  );
+  check(
+    'synced delete Undo propagates to the other open profile without reload',
+    (await pageA.locator('.card').count()) === 4 &&
+      (await titleCards(pageA, 'Alpha').count()) === 1,
+  );
+
   const syncFiles = listFilesRecursive(sharedRoot);
   const layoutOk = syncFiles.every(
     (entry) =>

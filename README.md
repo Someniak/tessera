@@ -641,8 +641,11 @@ sync client: local mutations emit minimal op layers, imports write deck blobs
 once, polling reads only unseen files tracked locally, and folded remote state
 merges into the live UI while preserving trash, changelog, history snapshots,
 the current-version pointer, split markers and classifier settings as local-only
-data. Per-profile device identity, sequence and HLC state persist locally and
-are never synced. Safari/Firefox fall back clearly to workspace bundles. See
+data. Undo/Trash restore of deleted slides, merge undo and split-return undo
+propagate through explicit `slide.restore` ops plus target reversals; library
+deletion remains a permanent tombstone. Per-profile device identity, sequence
+and HLC state persist locally and are never synced. Safari/Firefox fall back
+clearly to workspace bundles. See
 [docs/sync-format.md](docs/sync-format.md) for the format, op mapping and sync
 scope.
 

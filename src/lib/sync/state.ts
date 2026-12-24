@@ -85,8 +85,9 @@ export interface TagCrdtState {
 
 export interface SlideCrdtState {
   id: string;
+  /** Liveness LWW register; slide.restore can explicitly set it back to true. */
   exists: LwwValue<boolean> | null;
-  /** Permanent delete tombstone: concurrent edits never resurrect a slide. */
+  /** Historical delete marker retained for format compatibility; liveness uses exists. */
   deleted: boolean;
   deletedAt: Hlc | null;
   createdHlc: Hlc | null;
@@ -246,7 +247,7 @@ export function isTagLive(tag: TagCrdtState): boolean {
 }
 
 export function isSlideLive(slide: SlideCrdtState): boolean {
-  return !slide.deleted && slide.exists?.value === true;
+  return slide.exists?.value === true;
 }
 
 /** True when an add dot predates a tag delete and must not resurface. */
