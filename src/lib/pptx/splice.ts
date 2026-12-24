@@ -150,10 +150,20 @@ function parseContentTypes(xml: string): ContentTypes {
   return { defaults, overrides };
 }
 
-async function loadSource(deckId: string): Promise<SourceDeck | null> {
-  const stored = getDeck(deckId);
-  if (!stored) return null;
-  const zip = await JSZip.loadAsync(stored.bytes);
+/** Looks up original package bytes by deck id, for main-thread or worker export. */
+export type DeckBytesLookup = (deckId: string) => ArrayBuffer | undefined;
+
+function defaultDeckBytes(deckId: string): ArrayBuffer | undefined {
+  return getDeck(deckId)?.bytes;
+}
+
+async function loadSource(
+  deckId: string,
+  lookup: DeckBytesLookup,
+): Promise<SourceDeck | null> {
+  const bytes = lookup(deckId);
+  if (!bytes) return null;
+  const zip = await JSZip.loadAsync(bytes);
   const presentation = zip.file('ppt/presentation.xml');
   const presentationRels = zip.file('ppt/_rels/presentation.xml.rels');
   const contentTypes = zip.file('[Content_Types].xml');
@@ -433,13 +443,14 @@ function slideSizeOf(source: SourceDeck): string {
 
 export async function buildLosslessDeck(
   slides: readonly ExportSlide[],
+  lookup: DeckBytesLookup = defaultDeckBytes,
 ): Promise<LosslessDeck | null> {
   if (slides.length === 0) return null;
   if (slides.some((slide) => !slide.source)) return null;
 
   const cache = new Map<string, SourceDeck | null>();
   const load = async (id: string): Promise<SourceDeck | null> => {
-    if (!cache.has(id)) cache.set(id, await loadSource(id));
+    if (!cache.has(id)) cache.set(id, await loadSource(id, lookup));
     return cache.get(id) ?? null;
   };
 

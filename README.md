@@ -114,8 +114,9 @@ img-src data: blob:; font-src data:; worker-src blob:; connect-src 'none';
 form-action 'none'; object-src 'none'; base-uri 'none'
 ```
 
-`worker-src blob:` covers the inline worker that builds workspace zips; it
-allows a local blob worker, not a network worker.
+`worker-src blob:` covers the inline workers that build workspace zips, parse
+imported `.pptx` files and build exported decks; it allows a local blob worker,
+not a network worker.
 
 The dev server strips the tag (it needs same-origin modules and the HMR socket);
 the production build keeps it. `frame-ancestors` and `sandbox` are ignored in a
@@ -338,13 +339,19 @@ Two modes:
 
 Mixed page sizes are flagged before export (from preview geometry, without
 building the package): PowerPoint uses the first slide's page size for the whole
-deck. The file name is editable and downloads straight to the browser.
+deck. The file name is editable and downloads straight to the browser. Deck
+assembly (lossless splicing and zip generation) runs in an inline Web Worker,
+with a main-thread fallback, so exporting large decks does not block the UI.
 
 **Import** — zero-question ingest. The single header **Import** menu offers
 **Files** to pick one or several `.pptx`/`.pptm` files and **Folder** to scan a
 chosen folder and its subfolders (using `showDirectoryPicker()` where available,
 with a `webkitdirectory` picker fallback), or drop files anywhere on the page;
-parsing starts immediately with no options dialog. Folder scans collect only `.pptx`
+parsing starts immediately with no options dialog. Each batch is parsed in an
+inline Web Worker (one worker for all valid files, preserving input order and
+isolating per-file failures), with a main-thread fallback when Workers are
+unavailable or fail; original bytes are copied for the worker and kept intact
+for persistence/export. Folder scans collect only `.pptx`
 and `.pptm` files in sorted path order and skip hidden/system folders, non-
 presentations and Office temp files such as `~$deck.pptx`. Slide order is
 resolved through `presentation.xml` relationships, and the original package is
@@ -487,6 +494,9 @@ src/
     workspace.ts             portable .zip bundle export/import
     workspace-format.ts      zip/manifest format shared with the worker
     workspace-worker.ts      off-main-thread workspace zip worker
+    worker-task.ts           shared inline-worker request/fallback plumbing
+    ingest-worker.ts         off-main-thread .pptx parsing worker
+    export-worker.ts         off-main-thread deck zip worker
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
     history.ts               content hashing and legacy snapshot helpers
@@ -515,6 +525,7 @@ src/
     format.ts                date formatting
     pptx/write.ts            generated OOXML parts (fallback only)
     pptx/splice.ts           lossless export by copying original parts
+    pptx/assemble.ts         .pptx zip assembly shared with the export worker
     pptx/read.ts             .pptx parsing
     pptx/preview.ts          slide geometry capture for thumbnails
   test/
@@ -609,8 +620,9 @@ network call:
   libraries as new libraries (nothing is replaced), with fresh ids and remapped
   deck pointers and keep-separate slide references.
 
-The workspace zip is built in an inline worker, so exporting a large library
-does not block the UI thread.
+Workspace zips, `.pptx` import parsing and deck export all run in inline
+workers with main-thread fallbacks, so heavy operations do not block the UI
+thread.
 
 Workspace bundles are whole-file snapshots: concurrent editors can overwrite
 each other (OneDrive usually leaves a conflict copy), so download or import

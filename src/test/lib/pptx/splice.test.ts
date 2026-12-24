@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { resetDecks, storeDeck } from '../../../lib/decks.ts';
+import { getDeck, resetDecks, storeDeck } from '../../../lib/decks.ts';
 import type { ExportSlide } from '../../../lib/selection.ts';
+import { assembleDeck } from '../../../lib/pptx/assemble.ts';
 import { buildLosslessDeck } from '../../../lib/pptx/splice.ts';
 import { buildPptxParts } from '../../../lib/pptx/write.ts';
 
@@ -122,6 +123,22 @@ describe('buildLosslessDeck', () => {
 
   it('falls back when a slide has no retained source', async () => {
     expect(await buildLosslessDeck([{ title: 'Generated', body: [] }])).toBeNull();
+  });
+
+  it('builds a lossless deck from an explicit deck-bytes lookup', async () => {
+    const { deckId, slideXml } = await sourceDeck();
+    const bytes = getDeck(deckId)?.bytes;
+    const built = await assembleDeck(
+      [{ title: 'Kept slide', body: [], source: { deckId, index: 0 } }],
+      (id) => (id === deckId ? bytes : undefined),
+    );
+
+    expect(built.lossless).toBe(true);
+    expect(built.mixedSizes).toBe(false);
+    const zip = await JSZip.loadAsync(built.blob);
+    const written = zip.file('ppt/slides/slide1.xml');
+    expect(written).not.toBeNull();
+    expect(await written!.async('string')).toBe(slideXml);
   });
 
   it('writes one slide part per selected slide, in plan order', async () => {
