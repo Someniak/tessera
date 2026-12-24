@@ -13,7 +13,7 @@ import {
 } from 'react';
 import type { SlideContentType, SlideRepository } from '../lib/types.ts';
 import { filterSearchResults, type SlideSearchResult } from '../lib/search.ts';
-import { NEEDS_REVIEW, groupByTag, type SlideGroup } from '../lib/grouping.ts';
+import { NEEDS_REVIEW, groupByTag, needsReview, type SlideGroup } from '../lib/grouping.ts';
 import { DEFAULT_PAGE_SIZE, paginateFlat, paginateGroups } from '../lib/pagination.ts';
 import {
   adaptiveOverscan,
@@ -139,7 +139,7 @@ const EMPTY_VIRTUAL_WINDOW: VirtualWindow = {
 
 export type SelectionFilter = 'all' | 'selected';
 
-const UNTAGGED_FILTER = '__untagged__';
+const NEEDS_REVIEW_FILTER = '__needs_review__';
 
 interface SlidePickerProps {
   repository: SlideRepository;
@@ -508,7 +508,7 @@ export function SlidePicker({
   );
 
   useEffect(() => {
-    if (tag === 'all' || tag === UNTAGGED_FILTER) return;
+    if (tag === 'all' || tag === NEEDS_REVIEW_FILTER) return;
     if (!repository.tags.some((candidate) => candidate.id === tag)) setTag('all');
   }, [repository.tags, tag]);
 
@@ -524,15 +524,15 @@ export function SlidePicker({
 
   const visible = useMemo(() => {
     const filteredResults = filterSearchResults(results, {
-      tagId: tag === 'all' || tag === UNTAGGED_FILTER ? undefined : tag,
+      tagId: tag === 'all' || tag === NEEDS_REVIEW_FILTER ? undefined : tag,
       contentType: contentType === 'all' ? undefined : contentType,
       deckName: deck === 'all' ? undefined : deck,
       section: section === 'all' ? undefined : section,
       hideBoilerplate,
     });
     const tagFiltered =
-      tag === UNTAGGED_FILTER
-        ? filteredResults.filter((result) => result.slide.tagIds.length === 0)
+      tag === NEEDS_REVIEW_FILTER
+        ? filteredResults.filter((result) => needsReview(result.slide))
         : filteredResults;
     return filterSearchResultsByTopics(tagFiltered, activeTopics);
   }, [
@@ -1175,8 +1175,8 @@ export function SlidePicker({
                   onChange={(event) => setTag(event.target.value)}
                 >
                   <option value="all">All tags</option>
-                  <option value={UNTAGGED_FILTER}>
-                    Untagged ({repository.slides.filter((slide) => slide.tagIds.length === 0).length})
+                  <option value={NEEDS_REVIEW_FILTER}>
+                    Needs review ({repository.slides.filter(needsReview).length})
                   </option>
                   {repository.tags.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>

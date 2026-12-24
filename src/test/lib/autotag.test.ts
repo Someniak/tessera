@@ -342,6 +342,7 @@ describe('signal combination and confidence routing', () => {
 describe('auto-tagging during import', () => {
   it('suggests unmatched section names and auto-applies existing tags', () => {
     const repo = buildRepository(new Date(NOW));
+    repo.tags.push({ id: 'risk', title: 'Risk' });
     const next = fileImportedSlides(repo, {
       fileName: 'summary.pptx',
       slides: [
@@ -389,6 +390,7 @@ describe('auto-tagging during import', () => {
 
   it('propagates divider tags through import and only suggests unknown divider names', () => {
     const repo = buildRepository(new Date(NOW));
+    repo.tags.push({ id: 'risk', title: 'Risk' });
     const next = fileImportedSlides(repo, {
       fileName: 'deck.pptx',
       slides: [
@@ -445,6 +447,10 @@ describe('auto-tagging during import', () => {
 
   it('versioned re-import merges auto tags without duplicates and respects dismissals', () => {
     const repo = buildRepository(new Date(NOW));
+    repo.tags.push(
+      { id: 'planning', title: 'Planning' },
+      { id: 'risk', title: 'Risk' },
+    );
     const first = fileImportedSlides(repo, {
       fileName: 'plan.pptx',
       slides: [{ title: 'Plan', body: ['Alpha', 'Beta'], section: 'Planning' }],
@@ -487,6 +493,10 @@ describe('auto-tagging during import', () => {
 
   it('never replaces manual tags when re-importing with auto signals', () => {
     const repo = buildRepository(new Date(NOW));
+    repo.tags.push(
+      { id: 'planning', title: 'Planning' },
+      { id: 'risk', title: 'Risk' },
+    );
     repo.slides.push({
       id: 'manual-slide',
       number: 1,
