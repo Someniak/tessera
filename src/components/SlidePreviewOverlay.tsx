@@ -275,6 +275,18 @@ export function SlideLightbox({
             </p>
           </div>
           <div className="slide-lightbox__head-actions">
+            {!canCompare && !compareMode && onDeleteVersion ? (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm slide-lightbox__icon-btn slide-lightbox__delete"
+                aria-label={`Delete v${selectedVersion.version}`}
+                data-tooltip={`Delete v${selectedVersion.version}`}
+                data-tooltip-pos="bottom"
+                onClick={() => onDeleteVersion(selectedVersion.version)}
+              >
+                <TrashIcon size={16} />
+              </button>
+            ) : null}
             {hasReturnMenu && !compareMode ? (
               <div className="slide-lightbox__actions-wrap" ref={actionsMenuRef}>
                 <button
