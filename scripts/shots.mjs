@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seedLibrary } from './fixtures.mjs';
+import { openToolPanel, seedLibrary, writeDeck } from './fixtures.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173/';
@@ -27,12 +27,16 @@ const fresh = async (options) => {
   await page.waitForSelector('.card');
 };
 
-// 1 — default workspace
+const openTool = (tool) => openToolPanel(page, tool);
+
+// 1 — default workspace (calm toolbar, tools closed, grid immediately visible)
 await fresh();
 await shot('01-workspace');
 
 // 2 — all-versions export mode
 await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+await page.waitForSelector('#selection-order');
+await page.locator('#selection-order').getByRole('button', { name: 'Export slides' }).click();
 await page.waitForSelector('.drawer');
 await page.selectOption('select[aria-label="Including versions"]', 'withHistory');
 await shot('02-export-all-versions');
@@ -40,9 +44,9 @@ await page.locator('.dialog__close').click();
 
 // 3 — selected-only filter
 await fresh();
-await page.locator('.card').nth(0).click();
-await page.locator('.card').nth(1).click();
-await page.locator('.pill', { hasText: 'Selected' }).click();
+await page.locator('.card__meta').nth(0).click();
+await page.locator('.card__meta').nth(1).click();
+await page.locator('.scope-switch__btn[data-scope="selected"]').click();
 await shot('03-selected-filter');
 
 // 4 — list layout with a whole tag selected
@@ -54,31 +58,101 @@ await page.getByRole('button', { name: 'Grid layout' }).click();
 
 // 4b — the flat pool, no grouping
 await fresh();
-await page.locator('.pill', { hasText: 'Grouped' }).click();
+await page.locator('.toolbar__toggle', { hasText: 'Grouped' }).click();
 await shot('05-ungrouped');
 
-// 5 — import dialog, empty
-await fresh();
-await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-await page.waitForSelector('.drawer');
-await shot('06-import-dialog');
+// 5 — empty library
+await page.goto(URL, { waitUntil: 'load' });
+await page.waitForSelector('.empty');
+await shot('06-empty-library');
 
-// 6 — import dialog with a parsed file
-const samplePath = path.join(OUT, 'Sample Deck.pptx');
-await page.setInputFiles('input[type=file]', samplePath);
-await page.waitForSelector('.import-summary', { timeout: 10000 });
-await shot('07-import-ready');
+// 6 — zero-question import summary with Undo
+const samplePath = await writeDeck('sample-deck', ['Sample Deck', 'Second Slide']);
+await page.locator('#import-file').setInputFiles(samplePath);
+await page.waitForSelector('.toast__text', { timeout: 10_000 });
+await page.waitForTimeout(250);
+await shot('07-import-summary');
 
 // 7 — after a successful import
-await page.selectOption('#import-versioning', 'replace');
-await page.selectOption('#import-position', 'start');
-await page.locator('.dialog__footer .btn--primary').click();
-await page.waitForTimeout(500);
+await page.locator('.toast__close').click();
+await page.waitForTimeout(250);
 await shot('08-after-import');
 
-// 8 — narrow viewport
+// 8 — tag vocabulary manager
+await fresh();
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+await shot('09-tag-manager');
+await page.locator('.dialog__close').click();
+
+// 9 — review inbox with suggestions behind the card tag popover
+await fresh({ review: true });
+await page.getByRole('button', { name: 'Edit tags for Review queue' }).click();
+await page.locator('.tag-picker__popover').waitFor();
+await shot('10-review-inbox');
+
+// 10 — filters popover with hide boilerplate and a source section facet
+await fresh();
+await page.locator('.filters-trigger').click();
+await page.waitForSelector('.filters-popover');
+await shot('11a-filters-popover');
+await page.locator('.filters-popover').getByRole('button', { name: 'Hide boilerplate', exact: true }).click();
+await page.selectOption('select[aria-label="Filter by section"]', 'Strategy');
+await page.keyboard.press('Escape');
+await shot('11-boilerplate-and-context');
+
+// 11 — manual classification editor on a card
+await fresh();
+const detailsCard = page.locator('.card').filter({
+  has: page.locator('.card__name', { hasText: /^Agenda$/ }),
+});
+await detailsCard.hover();
+await detailsCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
+await page.locator('.details-editor__popover').waitFor();
+await shot('12-details-editor');
+
+// 12 — tag manager with aggregated suggested tags
+await fresh({ review: true });
+await page.getByRole('button', { name: 'Tags', exact: true }).click();
+await page.waitForSelector('#tags-title');
+await page.getByRole('tab', { name: /Suggestions/ }).click();
+await shot('13-tag-manager-suggestions');
+await page.locator('.dialog__close').click();
+
+// 13 — duplicate review inside Assistant with diffs and provenance
+await fresh({ duplicates: true });
+await openTool('assistant');
+await page.waitForSelector('#duplicates-panel');
+await shot('15-duplicates');
+
+// 14 — selection assistant with candidates, coverage hints and warnings
+await fresh({ duplicates: true });
+await page
+  .locator('.card')
+  .filter({ has: page.locator('.card__name', { hasText: /^Context$/ }) })
+  .locator('.card__meta')
+  .click();
+await openTool('assistant');
+await page.waitForSelector('#selection-assistant');
+await shot('16-selection-assistant');
+
+// 15 — unified selection order panel with reordered items
+await fresh();
+for (const title of ['Risks', 'Current state', 'Next steps']) {
+  await page
+    .locator('.card')
+    .filter({ has: page.locator('.card__name', { hasText: new RegExp(`^${title}$`) }) })
+    .locator('.card__meta')
+    .click();
+}
+await openTool('shortlist');
+await page.waitForSelector('#selection-order');
+await page.locator('#selection-order').getByRole('button', { name: 'Move Current state up' }).click();
+await shot('17-selection-order');
+
+// 16 — narrow viewport
 await page.setViewportSize({ width: 720, height: 1100 });
 await fresh();
-await shot('11-narrow');
+await shot('14-narrow');
 
 await browser.close();

@@ -1,52 +1,138 @@
-import { useCallback, useState } from 'react';
-import type { Slide } from '../lib/types.ts';
+import { memo, useCallback, useEffect, useState } from 'react';
+import type { Slide, SlideSource, SlideVersion } from '../lib/types.ts';
 import { currentVersion } from '../lib/selection.ts';
+import { resolvedVisual } from '../lib/classify.ts';
+import { DEFAULT_SLIDE_ASPECT, thumbnailAspect } from '../lib/thumbnail.ts';
+import { useNearViewportTiers } from '../lib/viewport.ts';
 import { AlertIcon, LeafIcon } from './icons.tsx';
 import { SlidePreviewCanvas } from './SlidePreview.tsx';
 import { RenderedSlide } from './RenderedSlide.tsx';
+import {
+  thumbnailCacheKey,
+  thumbnailRasterProfile,
+} from '../lib/thumbnails/index.ts';
 
 interface SlideThumbProps {
   slide: Slide;
+  /** Render a historical version instead of the slide's current version. */
+  versionOverride?: SlideVersion | undefined;
 }
 
-/** A rendition of the slide: the original package rendered in the browser when
- *  available, otherwise the captured geometry or the stylised CSS stand-in. */
-export function SlideThumb({ slide }: SlideThumbProps) {
-  const version = currentVersion(slide);
+/** Geometry preview mounts a little outside the viewport. */
+export const THUMBNAIL_PREVIEW_MARGIN = 480;
+/** Real pptx-renderer output only activates in a tight viewport band. */
+export const THUMBNAIL_RENDER_MARGIN = 160;
+
+/**
+ * A rendition of the slide: the original package rendered in the browser when
+ * available, otherwise the captured geometry or the stylised CSS stand-in.
+ * Far from the viewport only an aspect-ratio placeholder stays in the DOM; the
+ * heavy preview and rendered-slide layers mount while near and are disposed
+ * again when the card scrolls away.
+ */
+export const SlideThumb = memo(function SlideThumb({ slide, versionOverride }: SlideThumbProps) {
+  const version = versionOverride ?? currentVersion(slide);
+  const rasterProfile = thumbnailRasterProfile();
+  const cacheKey = thumbnailCacheKey(slide, version, { profile: rasterProfile });
+  const { ref, near: tiers } = useNearViewportTiers<HTMLSpanElement>([
+    THUMBNAIL_PREVIEW_MARGIN,
+    THUMBNAIL_RENDER_MARGIN,
+    0,
+  ]);
+  const near = tiers[0] ?? false;
+  const renderNear = tiers[1] ?? false;
+  const visible = tiers[2] ?? false;
   const [aspect, setAspect] = useState<number | null>(null);
-  const onAspect = useCallback((ratio: number) => setAspect(ratio), []);
+  const [readySource, setReadySource] = useState<SlideSource | null>(null);
+  const preview = version.preview;
+  const source = version.source;
+  const hasPreview = preview !== undefined;
+  const previewAspect = hasPreview ? thumbnailAspect(preview) : null;
+  const ratio = previewAspect ?? aspect ?? DEFAULT_SLIDE_ASPECT;
+
+  const onAspect = useCallback(
+    (next: number) => {
+      if (hasPreview) return;
+      if (!Number.isFinite(next) || next <= 0) return;
+      setAspect((previous) =>
+        previous !== null && Math.abs(previous - next) < 1e-4 ? previous : next,
+      );
+    },
+    [hasPreview],
+  );
+
+  const onReady = useCallback(() => {
+    if (!source) return;
+    setReadySource((previous) => (previous === source ? previous : source));
+  }, [source]);
+
+  const onNotReady = useCallback(() => {
+    if (!source) return;
+    setReadySource((previous) => (previous === source ? null : previous));
+  }, [source]);
+
+  useEffect(() => {
+    if (!near) {
+      setReadySource((previous) => (previous === null ? previous : null));
+    }
+  }, [near]);
+
+  // Retire the preview while a cached `<img>` or live stage is ready in the
+  // near window; when the card leaves, the geometry preview takes over again.
+  const renderedReady = near && source !== undefined && readySource === source;
 
   return (
     <span
       className="thumb-wrap"
-      style={aspect === null ? undefined : { aspectRatio: String(aspect) }}
+      ref={ref}
+      style={{ aspectRatio: String(ratio) }}
     >
-      {version.preview ? (
-        <span className="thumb thumb--preview">
-          <SlidePreviewCanvas preview={version.preview} />
-        </span>
+      {!near ? (
+        <span className="thumb thumb--placeholder" aria-hidden="true" />
       ) : (
-        <Fallback slide={slide} title={version.title} />
+        <>
+          {renderedReady ? null : hasPreview ? (
+            <span className="thumb thumb--preview">
+              <SlidePreviewCanvas preview={preview} />
+            </span>
+          ) : (
+            <Fallback slide={slide} title={version.title} />
+          )}
+          {near && source ? (
+            <RenderedSlide
+              source={source}
+              cacheKey={cacheKey}
+              rasterWidth={rasterProfile.width}
+              rasterQuality={rasterProfile.quality}
+              active={renderNear}
+              cacheActive={near}
+              priority={visible ? 'visible' : 'deferred'}
+              onAspect={onAspect}
+              onReady={onReady}
+              onNotReady={onNotReady}
+            />
+          ) : null}
+        </>
       )}
-      {version.source ? <RenderedSlide source={version.source} onAspect={onAspect} /> : null}
     </span>
   );
-}
+});
 
 function Fallback({ slide, title }: { slide: Slide; title: string }) {
+  const visual = resolvedVisual(slide);
   return (
-    <span className="thumb" data-visual={slide.visual}>
-      {slide.visual === 'image' ? (
+    <span className="thumb" data-visual={visual}>
+      {visual === 'image' ? (
         <span className="thumb__image">{slide.imageLabel ?? title}</span>
       ) : (
-        <Content slide={slide} title={title} />
+        <Content visual={visual} title={title} />
       )}
     </span>
   );
 }
 
-function Content({ slide, title }: { slide: Slide; title: string }) {
-  switch (slide.visual) {
+function Content({ visual, title }: { visual: Slide['visual']; title: string }) {
+  switch (visual) {
     case 'title':
       return (
         <>
@@ -142,6 +228,43 @@ function Content({ slide, title }: { slide: Slide; title: string }) {
               ✓<span className="thumb__line" style={{ width: `${78 - i * 14}%` }} />
             </span>
           ))}
+        </>
+      );
+
+    case 'table':
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          <span className="thumb__table">
+            {[0, 1, 2].map((row) => (
+              <span className="thumb__table-row" key={row}>
+                <span />
+                <span />
+                <span />
+              </span>
+            ))}
+          </span>
+        </>
+      );
+
+    case 'kpi':
+      return (
+        <>
+          <span className="thumb__label">{title}</span>
+          <span className="thumb__kpi-row">
+            <span className="thumb__kpi" />
+            <span className="thumb__kpi" />
+            <span className="thumb__kpi" />
+          </span>
+        </>
+      );
+
+    case 'quote':
+      return (
+        <>
+          <span className="thumb__quote-mark">“</span>
+          <span className="thumb__quote">{title}</span>
+          <span className="thumb__line thumb__line--short" />
         </>
       );
 

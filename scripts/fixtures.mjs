@@ -1,18 +1,21 @@
 // Shared browser-test fixtures. The app starts empty, so each run builds the
-// library it needs by importing generated .pptx decks through the real UI.
+// library it needs: either by importing generated .pptx decks through the real
+// zero-question import flow, or by restoring a workspace bundle that carries
+// the tagged fixture libraries (import itself no longer asks for a tag).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { buildPptxParts } from '../src/lib/pptx/write.ts';
+import { buildWorkspaceZip } from '../src/lib/workspace-format.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TMP = path.join(ROOT, 'tmp');
 
 /**
- * Topic buckets used by the browser checks. Importing each deck under its tag
- * gives the same grouped library shape the UI is designed around:
- * Planning 4, Metrics 2, Risk 2, Delivery 1.
+ * Topic buckets used by the browser checks. The workspace seed tags the slides
+ * with these buckets so the grouped library shape the UI is designed around is
+ * preserved: Planning 4, Metrics 2, Risk 2, Delivery 1.
  */
 export const LIBRARY_GROUPS = [
   { tag: 'planning', titles: ['Project Plan', 'Agenda', 'Context', 'Roadmap'] },
@@ -21,54 +24,411 @@ export const LIBRARY_GROUPS = [
   { tag: 'delivery', titles: ['Next steps'] },
 ];
 
+const TAG_TITLES = {
+  planning: 'Planning',
+  metrics: 'Metrics',
+  risk: 'Risk',
+  delivery: 'Delivery',
+};
+
 export const ALL_TITLES = LIBRARY_GROUPS.flatMap((group) => group.titles);
+
+/**
+ * Shared salient phrases on content slides so the seeded browser fixture feeds
+ * deterministic topic tag suggestions (each phrase appears on two content
+ * slides, below the auto-promotion threshold).
+ */
+const TOPIC_LINE_BY_TITLE = {
+  Context: 'Rollout Milestones',
+  Roadmap: 'Rollout Milestones',
+  'Current state': 'Retention Metrics',
+  'Key findings': 'Retention Metrics',
+  Risks: 'Delivery Risks',
+  Opportunities: 'Delivery Risks',
+};
+
+export function bodyLinesFor(title, revised = false) {
+  const lines = [`${title} overview`];
+  const topicLine = TOPIC_LINE_BY_TITLE[title];
+  if (topicLine) lines.push(topicLine);
+  if (revised) lines.push(`${title} follow-up`);
+  return lines;
+}
 
 function slidesFor(titles, revised) {
   return titles.map((title) => ({
     title,
-    body: revised ? [`${title} overview`, `${title} follow-up`] : [`${title} overview`],
+    body: bodyLinesFor(title, revised),
   }));
+}
+
+async function deckBuffer(titles, revised) {
+  const zip = new JSZip();
+  for (const [part, xml] of Object.entries(buildPptxParts(slidesFor(titles, revised)))) {
+    zip.file(part, xml);
+  }
+  return zip.generateAsync({ type: 'nodebuffer' });
 }
 
 /** Writes a valid .pptx for the given titles using the app's own writer. */
 export async function writeDeck(name, titles, revised = false) {
   fs.mkdirSync(TMP, { recursive: true });
-  const zip = new JSZip();
-  for (const [part, xml] of Object.entries(buildPptxParts(slidesFor(titles, revised)))) {
-    zip.file(part, xml);
-  }
-  const buffer = await zip.generateAsync({ type: 'nodebuffer' });
   const file = path.join(TMP, `${name}.pptx`);
-  fs.writeFileSync(file, buffer);
+  fs.writeFileSync(file, await deckBuffer(titles, revised));
   return file;
 }
 
-/** Drives the import dialog once. */
-export async function importDeck(page, file, options = {}) {
-  const { tag = 'unsorted', versioning = 'replace', position = 'end' } = options;
-  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
-  await page.waitForSelector('.drawer');
-  await page.setInputFiles('input[type=file]', file);
-  await page.waitForSelector('.import-summary', { timeout: 15_000 });
-  await page.selectOption('#import-tag', tag);
-  await page.selectOption('#import-versioning', versioning);
-  await page.selectOption('#import-position', position);
-  await page.locator('.dialog__footer .btn--primary').click();
-  await page.waitForTimeout(450);
+/**
+ * Builds a folder tree for the "Import folder" path: entries with `titles`
+ * become real .pptx files, plain `content` entries become ignored junk.
+ */
+export async function writeImportFolder(name, entries) {
+  const folder = path.join(TMP, name);
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.mkdirSync(folder, { recursive: true });
+  for (const entry of entries) {
+    const target = path.join(folder, entry.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (entry.titles) {
+      fs.writeFileSync(target, await deckBuffer(entry.titles, entry.revised ?? false));
+    } else {
+      fs.writeFileSync(target, entry.content ?? '');
+    }
+  }
+  return folder;
+}
+
+function toArrayBuffer(buffer) {
+  return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+}
+
+const SECTION_BY_GROUP = {
+  planning: 'Strategy',
+  metrics: 'Results',
+  risk: 'Risks',
+  delivery: 'Delivery',
+};
+
+function seededClassification(title) {
+  const role = title === 'Project Plan' ? 'title' : title === 'Agenda' ? 'agenda' : 'content';
+  const roleSignal = role === 'content' ? 'body:text' : 'title:keyword';
+  return {
+    role: {
+      value: role,
+      confidence: role === 'content' ? 0.62 : 0.84,
+      signals: [{ id: roleSignal, weight: role === 'content' ? 1.1 : 3.2 }],
+    },
+    contentType: {
+      value: 'text',
+      confidence: 0.6,
+      signals: [{ id: 'baseline:text', weight: 1 }],
+    },
+  };
+}
+
+function seededSourceContext(group, deckName, index) {
+  const section = SECTION_BY_GROUP[group.tag] ?? group.tag;
+  return {
+    deckName,
+    section,
+    index,
+    total: group.titles.length,
+    ...(index > 0
+      ? { previous: { index: index - 1, title: group.titles[index - 1] } }
+      : {}),
+    ...(index + 1 < group.titles.length
+      ? { next: { index: index + 1, title: group.titles[index + 1] } }
+      : {}),
+  };
 }
 
 /**
- * Imports the standard library. `versionAll` gives every slide a second
- * version, so history-mode export has superseded versions to write.
+ * Builds a workspace bundle with the tagged fixture library. Workspace import
+ * is the additive restore path, so it is the natural way to seed tag groups
+ * now that importing a deck files slides untagged (tagging is a later step).
  */
-export async function seedLibrary(page, { versionAll = false } = {}) {
+export async function writeWorkspaceSeed({
+  versionAll = false,
+  review = false,
+  duplicates = false,
+  mixedSizes = false,
+  untagged = false,
+  large = false,
+} = {}) {
+  fs.mkdirSync(TMP, { recursive: true });
+  const now = new Date().toISOString();
+  const decks = [];
+  const slides = [];
+  let number = 0;
+
   for (const group of LIBRARY_GROUPS) {
-    await importDeck(page, await writeDeck(`${group.tag}-v1`, group.titles), { tag: group.tag });
+    const v1Path = await writeDeck(`${group.tag}-v1`, group.titles);
+    const v1Id = `seed-deck-${group.tag}-v1`;
+    decks.push({
+      id: v1Id,
+      name: `${group.tag}-v1.pptx`,
+      importedAt: now,
+      bytes: toArrayBuffer(fs.readFileSync(v1Path)),
+    });
+
+    let v2Id = null;
     if (versionAll) {
-      await importDeck(page, await writeDeck(`${group.tag}-v2`, group.titles, true), {
-        tag: group.tag,
-        versioning: 'newVersions',
+      const v2Path = await writeDeck(`${group.tag}-v2`, group.titles, true);
+      v2Id = `seed-deck-${group.tag}-v2`;
+      decks.push({
+        id: v2Id,
+        name: `${group.tag}-v2.pptx`,
+        importedAt: now,
+        bytes: toArrayBuffer(fs.readFileSync(v2Path)),
+      });
+    }
+
+    group.titles.forEach((title, index) => {
+      number += 1;
+      const classification = seededClassification(title);
+      const preview = mixedSizes
+        ? {
+            width: group.tag === 'metrics' ? 9144000 : 12192000,
+            height: 6858000,
+            background: '#ffffff',
+            shapes: [],
+          }
+        : undefined;
+      const versions = [
+        {
+          version: 1,
+          updatedAt: now,
+          title,
+          body: bodyLinesFor(title, false),
+          source: { deckId: v1Id, index },
+          classification,
+          ...(preview ? { preview } : {}),
+          sourceContext: seededSourceContext(group, `${group.tag}-v1.pptx`, index),
+        },
+      ];
+      if (v2Id) {
+        versions.push({
+          version: 2,
+          updatedAt: now,
+          title,
+          body: bodyLinesFor(title, true),
+          source: { deckId: v2Id, index },
+          classification,
+          ...(preview ? { preview } : {}),
+          sourceContext: seededSourceContext(group, `${group.tag}-v2.pptx`, index),
+        });
+      }
+      slides.push({
+        id: `seed-slide-${group.tag}-${index + 1}`,
+        number,
+        tagIds: [group.tag],
+        visual: 'text',
+        versions,
+      });
+    });
+  }
+
+  if (duplicates) {
+    // Two cross-deck, reworded-title variants that the duplicate panel should
+    // offer for merge or keep-separate review.
+    number += 1;
+    slides.push({
+      id: 'seed-slide-duplicate-context',
+      number,
+      tagIds: ['planning'],
+      visual: 'text',
+      versions: [
+        {
+          version: 1,
+          updatedAt: now,
+          title: 'Context Overview',
+          body: [...bodyLinesFor('Context'), 'New rollout note'],
+          classification: seededClassification('Context'),
+          sourceContext: {
+            deckName: 'planning-v2.pptx',
+            section: 'Strategy',
+            index: 2,
+            total: 4,
+            previous: { index: 1, title: 'Agenda' },
+            next: { index: 3, title: 'Roadmap' },
+          },
+        },
+      ],
+    });
+    number += 1;
+    slides.push({
+      id: 'seed-slide-duplicate-findings',
+      number,
+      tagIds: ['metrics'],
+      visual: 'text',
+      versions: [
+        {
+          version: 1,
+          updatedAt: now,
+          title: 'Key Findings Update',
+          body: [...bodyLinesFor('Key findings'), 'Updated retention note'],
+          classification: seededClassification('Key findings'),
+          sourceContext: {
+            deckName: 'metrics-v2.pptx',
+            section: 'Results',
+            index: 1,
+            total: 2,
+            previous: { index: 0, title: 'Current state' },
+          },
+        },
+      ],
+    });
+  }
+
+  if (untagged) {
+    // Three untagged content slides sharing a multi-word phrase. Workspace
+    // restore bypasses ingest auto-tagging, so the Manage tags auto-tag action
+    // can promote "Field Readiness" on demand.
+    const untaggedSlides = [
+      ['Field Readiness Checklist', 'Pilot checklist'],
+      ['Field Readiness Review', 'Owner rota'],
+      ['Field Readiness Notes', 'Launch details'],
+    ];
+    untaggedSlides.forEach(([title, line], index) => {
+      number += 1;
+      slides.push({
+        id: `seed-slide-untagged-${index + 1}`,
+        number,
+        tagIds: [],
+        visual: 'text',
+        versions: [
+          {
+            version: 1,
+            updatedAt: now,
+            title,
+            body: [line],
+            classification: seededClassification(title),
+            sourceContext: {
+              deckName: 'untagged-v1.pptx',
+              index,
+              total: untaggedSlides.length,
+            },
+          },
+        ],
+      });
+    });
+  }
+
+  if (review) {
+    number += 1;
+    slides.push({
+      id: 'seed-slide-review-1',
+      number,
+      tagIds: [],
+      tagSuggestions: [
+        { tagId: 'metrics', signal: 'vocabulary', score: 0.45 },
+        { tagId: 'appendix', signal: 'divider', score: 0.4, label: 'Appendix' },
+      ],
+      visual: 'text',
+      versions: [
+        {
+          version: 1,
+          updatedAt: now,
+          title: 'Review queue',
+          body: ['Needs a topic'],
+          classification: seededClassification('Review queue'),
+          sourceContext: {
+            deckName: 'review-v1.pptx',
+            section: 'Review',
+            index: 0,
+            total: 1,
+          },
+        },
+      ],
+    });
+  }
+
+  if (large) {
+    // Push the Planning group (and the whole library) well past the picker's
+    // page size so browser tests can exercise progressive card loading.
+    for (let index = 0; index < 231; index += 1) {
+      number += 1;
+      const title = `Large slide ${index + 1}`;
+      slides.push({
+        id: `seed-slide-large-${index + 1}`,
+        number,
+        tagIds: ['planning'],
+        visual: 'text',
+        versions: [
+          {
+            version: 1,
+            updatedAt: now,
+            title,
+            body: [`${title} overview`],
+            classification: seededClassification(title),
+            sourceContext: {
+              deckName: 'large-v1.pptx',
+              section: 'Strategy',
+              index,
+              total: 231,
+            },
+          },
+        ],
       });
     }
   }
+
+  const collection = {
+    activeId: 'seed-library',
+    libraries: [
+      {
+        id: 'seed-library',
+        name: 'Main library',
+        updatedAt: now,
+        tags: LIBRARY_GROUPS.map((group) => ({
+          id: group.tag,
+          title: TAG_TITLES[group.tag] ?? group.tag,
+        })),
+        slides,
+        snapshots: [],
+      },
+    ],
+  };
+
+  const bytes = await buildWorkspaceZip(collection, decks);
+  const suffix = `${versionAll ? 'all' : ''}${review ? '-review' : ''}${duplicates ? '-duplicates' : ''}${mixedSizes ? '-mixed' : ''}${untagged ? '-untagged' : ''}${large ? '-large' : ''}`;
+  const file = path.join(
+    TMP,
+    suffix === '' ? 'seed-workspace.zip' : `seed-workspace-${suffix}.zip`,
+  );
+  fs.writeFileSync(file, bytes);
+  return file;
+}
+
+/** Imports one or more presentations through the zero-question file input. */
+export async function importDeck(page, files) {
+  await page.locator('#import-file').setInputFiles(files);
+  await page.waitForTimeout(500);
+}
+
+/** The header tool button for a tool id (assistant, shortlist). */
+export function toolButton(page, tool) {
+  return page.locator(`.header [data-tool="${tool}"]`);
+}
+
+/** Opens the shared right-hand tools panel on the requested tool. */
+export async function openToolPanel(page, tool) {
+  const button = toolButton(page, tool);
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await page.waitForSelector('#tools-panel');
+}
+
+/** Imports the standard tagged library via the Workspace restore path. */
+export async function seedLibrary(page, options = {}) {
+  const workspaceZip = await writeWorkspaceSeed(options);
+  await page.getByRole('button', { name: /Workspace and backup/ }).click();
+  await page.waitForSelector('#workspace-title');
+  await page.locator('#workspace-file').setInputFiles(workspaceZip);
+  await page.locator('.toast__text').filter({ hasText: 'Imported' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.drawer', { state: 'detached' });
+  await page.waitForSelector('.card');
+  await page.waitForSelector('.header [data-tool="assistant"]');
+  const close = page.locator('.toast__close');
+  if ((await close.count()) > 0) await close.first().click();
 }

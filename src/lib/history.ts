@@ -1,5 +1,6 @@
 import type { LibrarySnapshot, SlideRepository } from './types.ts';
 import { hashSlides } from './hash.ts';
+import { normalizeDuplicateExclusions } from './duplicates.ts';
 
 let counter = 0;
 
@@ -21,18 +22,27 @@ export function snapshot(
   message: string,
   now: Date = new Date(),
 ): LibrarySnapshot {
+  const exclusions = normalizeDuplicateExclusions(
+    repository.duplicateExclusions,
+    new Set(repository.slides.map((slide) => slide.id)),
+  );
   return {
     id: nextSnapshotId(now),
-    hash: hashSlides(repository.slides),
+    hash: hashSlides(repository.slides, exclusions),
     createdAt: now.toISOString(),
     message,
     slides: cloneSlides(repository),
+    ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
   };
 }
 
 /** The current content hash, whether or not it has been snapshotted yet. */
 export function currentHash(repository: SlideRepository): string {
-  return hashSlides(repository.slides);
+  const exclusions = normalizeDuplicateExclusions(
+    repository.duplicateExclusions,
+    new Set(repository.slides.map((slide) => slide.id)),
+  );
+  return hashSlides(repository.slides, exclusions);
 }
 
 /** Records the current state as a new history entry. */
@@ -68,7 +78,15 @@ export function restoreSnapshot(
   if (!target) return { repository, restored: null };
 
   const restored = JSON.parse(JSON.stringify(target.slides)) as SlideRepository['slides'];
-  const next: SlideRepository = { ...repository, slides: restored, updatedAt: now.toISOString() };
+  const validIds = new Set(restored.map((slide) => slide.id));
+  const exclusions = normalizeDuplicateExclusions(target.duplicateExclusions, validIds);
+  const { duplicateExclusions: _previous, ...rest } = repository;
+  const next: SlideRepository = {
+    ...rest,
+    slides: restored,
+    updatedAt: now.toISOString(),
+    ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
+  };
 
   return {
     repository: {

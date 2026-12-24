@@ -1,6 +1,10 @@
 import type { StoredDeck } from './decks.ts';
 import { stripSnapshots, type LibraryCollection } from './libraries.ts';
-import { isLibraryCollection, isStoredDeck } from './schema.ts';
+import {
+  isLibraryCollection,
+  isStoredDeck,
+  normalizeLibraryCollection,
+} from './schema.ts';
 
 /**
  * Local persistence in IndexedDB. The app has no backend and no network, so
@@ -103,7 +107,10 @@ export async function loadPersistedState(): Promise<LoadResult> {
     if (!isStoredCollection(stored)) return { status: 'invalid', state: null, raw: stored };
     return {
       status: 'loaded',
-      state: { collection: stored.collection, decks: decks.filter(isStoredDeck) },
+      state: {
+        collection: normalizeLibraryCollection(stored.collection),
+        decks: decks.filter(isStoredDeck),
+      },
       raw: stored,
     };
   } catch {

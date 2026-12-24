@@ -5,8 +5,21 @@ import type { StoredDeck } from './decks.ts';
 import { getAllDecks, storeDeck } from './decks.ts';
 import { createSlideId } from './import.ts';
 import type { LibraryCollection } from './libraries.ts';
-import { isLibraryCollection } from './schema.ts';
-import type { Slide, SlideRepository } from './types.ts';
+import {
+  isLibraryCollection,
+  normalizeLibraryCollection,
+  normalizeSlideForStorage,
+} from './schema.ts';
+import type {
+  ActivityEntry,
+  HistoryState,
+  Slide,
+  SlideRepository,
+  SlideVersion,
+  TrashEntry,
+} from './types.ts';
+import { normalizeTag } from './tags.ts';
+import { remapDuplicateExclusions } from './duplicates.ts';
 import {
   WORKSPACE_FORMAT,
   WORKSPACE_VERSION,
@@ -82,7 +95,7 @@ export async function readWorkspaceBundle(
     if (!present.has(id)) throw new Error(`The workspace is missing deck ${id}.`);
   }
 
-  return { collection: document.collection, decks };
+  return { collection: normalizeLibraryCollection(document.collection), decks };
 }
 
 /**
@@ -118,22 +131,50 @@ export function mergeWorkspace(
   for (const source of contents.collection.libraries) {
     const name = uniqueLibraryName(usedNames, source.name);
     usedNames.add(name);
-    const slides = source.slides.map((slide) => remapSlide(slide, deckIds));
+    const slideIdMap = new Map<string, string>();
+    for (const oldId of collectSlideIds(source)) {
+      slideIdMap.set(oldId, createSlideId());
+    }
+    const slides = source.slides.map((slide) =>
+      remapSlideWithMap(slide, slideIdMap, deckIds),
+    );
+    const trash = (source.trash ?? []).map((entry) =>
+      remapTrashEntry(entry, slideIdMap, deckIds),
+    );
+    const activity = (source.activity ?? []).map((entry) =>
+      remapActivityEntry(entry, slideIdMap, deckIds),
+    );
+    const historyBase = remapHistoryState(source.historyBase, slideIdMap, deckIds);
+    const historyCursor =
+      typeof source.historyCursor === 'number' && Number.isFinite(source.historyCursor)
+        ? Math.min(Math.max(0, Math.floor(source.historyCursor)), activity.length)
+        : undefined;
+    const exclusions = remapDuplicateExclusions(source.duplicateExclusions, slideIdMap);
     addedSlides += slides.length;
     imported.push({
       id: createLibraryId(),
       name,
       updatedAt: at,
-      tags: source.tags.map((tag) => ({ ...tag })),
+      tags: source.tags.map((tag) => normalizeTag({ ...tag })),
       slides,
+      ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
+      ...(trash.length > 0 ? { trash } : {}),
+      ...(activity.length > 0 ? { activity } : {}),
+      ...(historyBase !== undefined ? { historyBase } : {}),
+      ...(historyCursor !== undefined && historyCursor < activity.length
+        ? { historyCursor }
+        : {}),
       snapshots: [],
     });
   }
 
+  const classifierSettings =
+    existing.classifierSettings ?? contents.collection.classifierSettings;
   return {
     collection: {
       libraries: [...base, ...imported],
       activeId: imported[0]?.id ?? existing.activeId,
+      ...(classifierSettings !== undefined ? { classifierSettings } : {}),
     },
     decks,
     addedLibraries: imported.length,
@@ -160,18 +201,180 @@ function buildInWorker(
   });
 }
 
-function remapSlide(slide: Slide, deckIds: ReadonlyMap<string, string>): Slide {
+function remapSlide(
+  slide: Slide,
+  deckIds: ReadonlyMap<string, string>,
+  mappedId?: string,
+): Slide {
+  const normalized = normalizeSlideForStorage(slide);
+  const {
+    tagIds,
+    tagLinks,
+    tagSuggestions,
+    dismissedTagIds,
+    versions,
+    ...rest
+  } = normalized;
   return {
-    ...slide,
-    id: createSlideId(),
-    tagIds: [...slide.tagIds],
-    versions: slide.versions.map((version) => {
-      const { source, ...rest } = version;
-      const mapped = source ? deckIds.get(source.deckId) : undefined;
+    ...rest,
+    id: mappedId ?? createSlideId(),
+    tagIds: [...tagIds],
+    ...(tagLinks !== undefined
+      ? { tagLinks: tagLinks.map((link) => ({ ...link })) }
+      : {}),
+    ...(tagSuggestions !== undefined
+      ? { tagSuggestions: tagSuggestions.map((suggestion) => ({ ...suggestion })) }
+      : {}),
+    ...(dismissedTagIds !== undefined
+      ? { dismissedTagIds: [...dismissedTagIds] }
+      : {}),
+    versions: versions.map((version) => remapVersionReferences(version, deckIds)),
+  };
+}
+
+function collectSlideIds(library: SlideRepository): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const add = (id: string | undefined): void => {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  };
+  const addSlides = (slides: readonly Slide[] | undefined): void => {
+    for (const slide of slides ?? []) add(slide.id);
+  };
+  const addTrash = (trash: readonly TrashEntry[] | undefined): void => {
+    for (const entry of trash ?? []) {
+      if (entry.kind === 'slide') add(entry.slide.id);
+    }
+  };
+  const addState = (state: HistoryState | undefined): void => {
+    if (!state) return;
+    addSlides(state.slides);
+    addTrash(state.trash);
+  };
+  addSlides(library.slides);
+  addTrash(library.trash);
+  addState(library.historyBase);
+  for (const entry of library.activity ?? []) addState(entry.history);
+  return ids;
+}
+
+function remapSlideWithMap(
+  slide: Slide,
+  slideIdMap: ReadonlyMap<string, string>,
+  deckIds: ReadonlyMap<string, string>,
+): Slide {
+  const mappedId = slideIdMap.get(slide.id);
+  return remapSplitReferences(remapSlide(slide, deckIds, mappedId), slideIdMap);
+}
+
+function remapHistoryState(
+  state: HistoryState | undefined,
+  slideIdMap: ReadonlyMap<string, string>,
+  deckIds: ReadonlyMap<string, string>,
+): HistoryState | undefined {
+  if (!state) return undefined;
+  const exclusions = remapDuplicateExclusions(state.duplicateExclusions, slideIdMap);
+  const trash = (state.trash ?? []).map((entry) =>
+    remapTrashEntry(entry, slideIdMap, deckIds),
+  );
+  return {
+    slides: state.slides.map((slide) => remapSlideWithMap(slide, slideIdMap, deckIds)),
+    ...(exclusions.length > 0 ? { duplicateExclusions: exclusions } : {}),
+    ...(trash.length > 0 ? { trash } : {}),
+  };
+}
+
+function remapActivityEntry(
+  entry: ActivityEntry,
+  slideIdMap: ReadonlyMap<string, string>,
+  deckIds: ReadonlyMap<string, string>,
+): ActivityEntry {
+  const mappedSlideId = entry.slideId ? slideIdMap.get(entry.slideId) : undefined;
+  const history = remapHistoryState(entry.history, slideIdMap, deckIds);
+  const { history: _oldHistory, ...rest } = entry;
+  return {
+    ...rest,
+    ...(mappedSlideId !== undefined ? { slideId: mappedSlideId } : {}),
+    ...(history !== undefined ? { history } : {}),
+  };
+}
+
+function remapTrashEntry(
+  entry: TrashEntry,
+  slideIdMap: ReadonlyMap<string, string>,
+  deckIds: ReadonlyMap<string, string>,
+): TrashEntry {
+  if (entry.kind === 'slide') {
+    const mappedExclusions = remapDuplicateExclusions(entry.duplicateExclusions, slideIdMap);
+    const { duplicateExclusions: _oldExclusions, ...rest } = entry;
+    return {
+      ...rest,
+      slide: remapSlideWithMap(entry.slide, slideIdMap, deckIds),
+      ...(mappedExclusions.length > 0 ? { duplicateExclusions: mappedExclusions } : {}),
+    };
+  }
+  const mappedSourceId = slideIdMap.get(entry.sourceSlideId) ?? `orphaned-${entry.id}`;
+  const mappedVersion = remapVersionReferences(entry.version, deckIds, slideIdMap);
+  const { splitFrom, ...metaRest } = entry.slideMeta;
+  const mappedSplitFrom =
+    splitFrom && slideIdMap.has(splitFrom.sourceSlideId)
+      ? { ...splitFrom, sourceSlideId: slideIdMap.get(splitFrom.sourceSlideId)! }
+      : undefined;
+  return {
+    ...entry,
+    sourceSlideId: mappedSourceId,
+    version: mappedVersion,
+    slideMeta: {
+      ...metaRest,
+      ...(mappedSplitFrom !== undefined ? { splitFrom: mappedSplitFrom } : {}),
+    },
+  };
+}
+
+function remapVersionReferences(
+  version: SlideVersion,
+  deckIds: ReadonlyMap<string, string>,
+  slideIdMap?: ReadonlyMap<string, string>,
+): SlideVersion {
+  const { source, movedOffTo, ...versionRest } = version;
+  const mappedSource = source ? deckIds.get(source.deckId) : undefined;
+  const mappedMovedOffTo = movedOffTo
+    ? slideIdMap?.get(movedOffTo.slideId)
+    : undefined;
+  return {
+    ...versionRest,
+    body: [...version.body],
+    ...(source && mappedSource ? { source: { ...source, deckId: mappedSource } } : {}),
+    ...(movedOffTo && mappedMovedOffTo
+      ? { movedOffTo: { ...movedOffTo, slideId: mappedMovedOffTo } }
+      : {}),
+  };
+}
+
+function remapSplitReferences(
+  slide: Slide,
+  slideIdMap: ReadonlyMap<string, string>,
+): Slide {
+  const { splitFrom, versions, ...rest } = slide;
+  const mappedSource = splitFrom ? slideIdMap.get(splitFrom.sourceSlideId) : undefined;
+  return {
+    ...rest,
+    ...(splitFrom && mappedSource
+      ? { splitFrom: { ...splitFrom, sourceSlideId: mappedSource } }
+      : {}),
+    versions: versions.map((version) => {
+      if (!version.movedOffTo) return version;
+      const mappedTarget = slideIdMap.get(version.movedOffTo.slideId);
+      if (!mappedTarget) {
+        const { movedOffTo: _moved, ...versionRest } = version;
+        return versionRest;
+      }
       return {
-        ...rest,
-        body: [...version.body],
-        ...(source && mapped ? { source: { ...source, deckId: mapped } } : {}),
+        ...version,
+        movedOffTo: { ...version.movedOffTo, slideId: mappedTarget },
       };
     }),
   };

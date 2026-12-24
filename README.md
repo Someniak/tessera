@@ -9,31 +9,61 @@ React + TypeScript + Vite, no backend.
 ```
 SlideRepository ──owns──► Slide ──history──► SlideVersion
                               │
-                              └── tags (topic labels)
+                              └── tags (durable vocabulary)
 
 selected Slide ids ──planExport()──► deck ──► .pptx
 ```
 
-- **Slide** is the unit of ownership. It has an id, one or more topic tags, a
+- **Slide** is the unit of ownership. It has an id, one or more tags, a
   visual type, and an append-only version history. A slide exists whether or not
   it has ever been exported.
 - **SlideRepository** is the flat pool and the source of truth. Imported slides
   are *filed* here, not into a deck.
-- **Tag** is a topic label for browsing. It implies no order — slides are not
-  chapters of a narrative, they are reusable pieces.
+- **Tag** is a durable, user-owned vocabulary label for browsing, grouping and
+  search. It implies no order — slides are not chapters of a narrative, they
+  are reusable pieces. Deck/section metadata stays source context, not a tag.
+- **Suggestion** is a proposed tag awaiting a decision. Topic phrases, sections,
+  divider titles, vocabulary and similarity can suggest labels, but new tags are
+  only created by the user or by accepting a suggestion.
 - **Deck** is derived, never stored. `planExport()` resolves a selection into an
   ordered set of slides, and that is the only place a deck exists.
 
-Each slide is listed once, under its primary (first) tag, so the pool reads as
-distinct slides rather than duplicates. A slide's other tags stay visible on the
-card and still match the tag filter. Slides with no tag appear under *Untagged*.
-The **Grouped / Ungrouped** toggle flattens the pool entirely when you would
-rather scan it as one list.
+Each slide is listed once, under its primary (first manual, otherwise strongest
+auto) tag, so the pool reads as distinct slides rather than duplicates. A
+slide's other tags stay visible on the card and still match the tag filter.
+Slides with no applied tag appear first under **Untagged**, which is also
+available from the tag filter. The **Grouped / Ungrouped** toggle flattens the
+pool entirely when you would rather scan it as one list.
 
 Consequences worth knowing: exporting a subset never removes or rewrites the
 slides left out; the same slide can appear in any number of exported decks; and
 re-importing a slide whose title already exists appends a version instead of
 duplicating the slide.
+
+### Workspace layout
+
+The dark header stays for library switching, search, file actions, and the
+**Workspace**, **History**, **Import**, **Assistant**, **Settings** and **Export**
+buttons (Assistant and Export carry count/warning badges; History shows the
+trash count). Below it, a sticky library bar groups
+controls into three calm clusters: **scope** (All slides / Selected + Clear +
+bulk tag when a selection exists), **filters** (Tag, Type and a **Tags** manager
+button, plus a **Filters** popover with a **Source** group for Deck/Section and
+Hide boilerplate), and **view** (Grouped/Ungrouped and grid/list). Only one
+right-hand tools panel is mounted at a time and it starts closed, so the grid
+stays at the top of the page. On wide screens it is a fixed side sheet anchored
+directly beneath the dark header that slides over the right edge (including the
+library bar on that side) without reflowing or shrinking the card grid; its
+close button sits in the panel heading so tabs are not repeated. On narrow
+screens the panel becomes a modal overlay sheet with its own tab strip.
+Card action icons (Tag, Details, Compare versions when multi-version, Move to
+trash) stay compact in a subtle action group and are always visible on
+touch/narrow layouts. There is no separate shortlist:
+the checkbox selection is the ordered export composition. Export, Workspace
+and tag-manager drawers also slide over the right edge directly beneath the
+fixed dark header (covering the library bar on that side), so the header buttons
+never move or reflow; they close the tools panel so two right-hand surfaces
+never fight for the same edge.
 
 ![The slide library](docs/screenshots/workspace.png)
 
@@ -98,36 +128,279 @@ SharePoint sync runs outside the app, so the offline guarantee is unchanged.
 
 ## Features
 
-**Browse & select** — the pool grouped by topic tag (or flattened with
-Grouped/Ungrouped), tag select all/clear, All/Selected filters, tag and type
-filters, search, and grid or list layout.
+**Browse & select** — the pool grouped by tag (or flattened with
+Grouped/Ungrouped), tag select all/clear, All/Selected scope, tag and type
+filters, a **Filters** popover for Deck/Section/Hide boilerplate with an active
+count badge and Reset, search, and grid or list layout. Cards keep the
+thumbnail, title, version/time, a single muted source-context + classification
+meta line, and removable tag chips; hovering a thumbnail shows a larger floating
+preview beside the card, and clicking the picture opens a lightbox dialog with
+arrow-key and subtle previous/next buttons to page through the current library
+order (click the title/meta area or checkbox to select); the primary tag group header is the only
+place that says **Untagged**. Large libraries use row-based card
+virtualization: only cards in the viewport plus adaptive overscan (70% of
+viewport height, clamped to 400–800px) stay mounted (grouped, ungrouped and
+ranked search; grid and list rows), with measured row heights keyed by layout,
+column count/effective column width and row content signature, persisted in a
+bounded 400-entry LRU localStorage cache and reused as initial heights so
+reloads avoid spacer jumps while fresh measurements still win. Height-preserving
+top/bottom spacers keep scroll position stable. Focused cards and open popovers stay mounted until focus
+leaves. A polite status reports "Showing X–Y of Z"; when IntersectionObserver
+or ResizeObserver is unavailable the picker falls back to 48-card paging with a
+visible "Load more slides" button. Virtualized rows paint and measure normally
+(the non-virtual paging fallback still uses `content-visibility: auto` with
+remembered intrinsic sizes): row height reports are coalesced into one re-layout
+per batch, and the passive rAF-throttled scroll listener tracks scroll offset in
+a ref and commits React state only when the mounted row window changes. The
+sticky library bar uses an opaque background instead of backdrop blur, and card
+hover changes border colour without transform/shadow transitions to keep scroll
+frames paint-light; cards also drop the resting box shadow and action/check
+transitions for cheaper per-row paint.
 
-**Export** — composes the selected slides into a genuine `.pptx` package. An
-imported slide keeps its original OOXML part, so export copies that part and
-everything it depends on (layout, master, theme, media) into the new package and
-rewrites only relationship targets. The slide XML is byte-for-byte the source,
-which means PowerPoint opens the exported slide exactly as it was imported.
+Thumbnails use two tiers: captured geometry previews mount in a 480px near
+window, while real `pptx-renderer` output only activates within 160px of the
+viewport (visible cards get priority over deferred overscan cards in the shared
+time-sliced render scheduler). Deck packages parse lazily once per deck and
+symbol-bullet normalisation checks inline font families before any computed
+style query.
+
+**Version compare** — the slide lightbox (opened by clicking a slide picture)
+shows the all-versions strip, a **Decks** history row with per-deck version
+counts (active deck highlighted, clickable to jump), and a **Compare versions** mode
+with before/after panes, base/compare selectors and a toggleable change
+highlight. When both versions carry captured preview geometry, matched shapes
+are diffed into normalized highlight boxes (added, changed, moved, removed);
+otherwise a line-level text diff is shown. The current/default version is marked
+green on its version chip, and symbol buttons offer **restore** (make that
+existing version current without deleting or renumbering any newer versions),
+**split** (fork the viewed version into a new independent single-version slide,
+marking the source version gray as **moved off** with an option to return it
+unless the split slide has since gained versions or been matched/merged away)
+and **compare** as symbol buttons separated from the view controls in the
+toolbar. Multi-version cards also carry a compare-versions action in
+the card action group. Comparisons are read-only, deterministic and offline.
+
+Rendered thumbnails are also cached as optimized WebP/JPEG raster blobs in a
+separate per-device IndexedDB database `tessera-thumbnails` (`thumbnails`
+store). Raster width is DPR/card-size aware (clamped to about 384–512px with
+DPR capped at 2); encoding prefers `OffscreenCanvas.convertToBlob` off the main
+thread and falls back to DOM canvas `toBlob`, WebP→JPEG, then no-cache on
+failure. The key embeds the raster width, quality and cache format version plus
+either immutable source deck id + slide index or slide/version content and
+resolved visual for source-less versions, so tuning dimensions or bumping the
+format invalidates old entries. A synchronous memory hot LRU plus in-flight
+lookup and capture dedupe serve remounts; cached `<img>` output mounts in the
+480px near window using a bounded warm object-URL/decode LRU (URLs are revoked
+on LRU eviction, prune or cache clear, not every unmount), without parsing the
+deck or calling `pptx-renderer`. Geometry previews stay visible until decode and
+any miss/failure falls back to the live renderer. Raster capture runs at idle
+priority with bounded concurrency and is cancelled when the card leaves. After
+import/library load a conservative idle pre-warm queue renders a bounded batch
+of source-backed slides, one at a time, pausing while the tab is hidden or
+scrolling recently and skipping cached/visible cards so the first scroll hits
+warm thumbnails. The cache is derived data only: it is never included in
+library/workspace bundles or sync layers, and is pruned conservatively for
+unreferenced versions/decks. Size policy is a bounded LRU of 300 entries or
+48 MB (48 hot records and 96 warm object URLs in memory), with all storage
+errors/quota failures falling back to memory-only operation.
+
+**Topic suggestions** — topic extraction is an internal suggestion source, not
+a separate panel, filter or tag-creating feature: there is no Topics tool, topic
+chip bar or topic filter, and topic phrases never create or auto-apply tags.
+The extractor reads current-version slide titles and body text, builds salient
+multi-word phrases with TF-IDF-style scoring (title-weighted), and suppresses
+boilerplate-role slides, repeated template/footer lines (≥60% of slides),
+near-zero-IDF terms and one-off phrases (tiny corpora allow single-slide
+phrases). Single generic words are deliberately excluded to keep suggestions
+readable. Qualifying phrases (at least two words, ≥2 slides or a one-slide
+phrase in a tiny corpus) become low-confidence suggestions capped below the
+auto-apply threshold, with at most 3 topic suggestions per slide. Existing tags
+use their stable id; new labels carry their display phrase and deterministic id.
+Manual tags and dismissals always win, re-runs are idempotent, and suggestions
+from section, divider, vocabulary and similarity signals are preserved when
+topic suggestions merge in. Topic extraction caches per-version tokenized fields
+(line keys, segments) across repeated passes, and the import auto-tag pass stays
+synchronous so `applyImportBatch` can return the exact previous collection for
+atomic Undo and one deterministic snapshot; to keep that path fast it reuses
+per-version weighted text counts, prepared vocabulary-name tokens and a
+precomputed TF-IDF similarity corpus, and only re-runs topic extraction when the
+slide versions actually change.
+
+**Duplicates** — duplicate review lives inside **Assistant** as part of the
+selection flow. With no selection, Assistant shows library-wide duplicate
+suggestions and its toolbar badge reports their count; with a selection, it
+focuses on duplicate clusters involving the selected slides (with selection
+warnings still flagging selected variants).
+Similarity combines normalised title
+and body overlap (weighted toward title, with cross-deck thresholds preferred
+over same-deck ones); per-slide title/body/deck profiles are prepared once and
+memoized per immutable version object, and an inverted title-token index prunes
+pairs that share no title token (their score is capped at 0.4, below every
+threshold) while preserving the exact greedy complete-link clustering result; boilerplate roles (`title`, `agenda`, `divider`, `closing`,
+`legal`) are excluded so generic closing/agenda slides do not flood candidates.
+Each cluster shows confidence, similarity score, shared terms, "seen in N decks
+/ M versions" provenance and candidate thumbnails with source context and a
+body/title diff from the reference variant. **Merge into this** picks the main
+slide, appends duplicate version histories chronologically with sequential
+version numbers, merges tags (manual provenance wins), suggestions, dismissals
+and override inheritance, removes the duplicate slides and records an undoable
+snapshot. **Keep separate** persists a symmetric pair exclusion that survives
+reloads and workspace export/import and is never suggested or auto-merged again.
+Cards also show a subtle provenance badge such as `2 versions · 2 decks` when a
+slide has history across versions/decks.
+
+**Search** — the full-text BM25 index is built lazily the first time a
+searchable query runs (blank or stopword-only queries never build it), reused
+while the repository object is unchanged, and driven by a deferred query value
+so typing stays responsive; tokenized version/tag text is cached per immutable
+object and results still refresh to the exact ranking. The search toolbar badge
+is unchanged.
+
+**Selection assistant** — the header **Assistant** button opens it on demand in
+the shared tools drawer; its header badge flags non-blocking warnings even while closed
+(warnings stay live, while more-like-this and coverage/topic work is skipped
+until the panel is open, and the duplicate badge computation is deferred one
+render after repository edits so cards stay immediate). Opening Assistant with
+nothing selected shows compact guidance plus library-wide duplicate suggestions
+rather than empty sections. **More like this** ranks unselected candidates
+by the best title/body similarity to any selected slide (the same deterministic
+Dice comparison used for duplicates, weighted 0.75) combined with Jaccard tag
+overlap (0.25), skipping boilerplate-role candidates by default; each candidate
+shows its match score, reason, and a one-click **Add** that keeps the existing
+selection. **Warnings** flag selected near-duplicate variants, selected
+boilerplate roles (`title`, `agenda`, `divider`, `closing`, `legal`) and mixed
+page sizes derived from preview dimensions — all non-blocking, with resolve
+hints such as **Deselect boilerplate**. **Coverage ideas** suggest missing tags
+and salient phrase groups that have unselected slides available, with a
+deterministic sample slide and one-click **Add sample**. The same warnings and hints appear in the
+Export drawer before export, and never disable the Export button.
+
+**Export composition** — selection and export composition are one ordered
+working set. Checking a card appends it to the selection; unchecking removes
+it. The header **Export** button opens the Export panel listing the selected
+slides in export order, where items can be removed,
+reordered by drag-and-drop or keyboard move up/down buttons, exported, or
+cleared. From there **Export slides** opens the final options drawer for
+versions, file name and download. Reordering changes only this session-only
+order: the library, pool numbering and slide content stay untouched, and
+clearing leaves the library intact.
+
+**History, trash and changelog** — deleting a slide from its card action
+(or deleting a slide's only version from the lightbox) moves the full slide
+snapshot to a durable per-library **Trash** with an immediate Undo toast.
+Deleting an individual version from the lightbox trashes that version while
+moving the current pointer to the nearest active version when needed; the
+deleted version can be restored to its original number (or a fresh number if
+reused meanwhile) or, if its source slide is gone, as a new single-version
+slide. The header **History** panel has **Trash** (restore/empty with
+confirmation) and **Changelog** tabs recording deletes, restores, empties and
+automatic duplicate merges; merged-away slides also land in Trash. The
+Changelog tab has **Revert** and **Forward** controls that step through those
+actions (grouped actions move as one step) and show undone entries dimmed.
+Reverting past a step whose payload is still in Trash is allowed; **Empty
+trash** is a permanent boundary, so earlier steps stay locked and cannot be
+reverted or forwarded across. Trash, changelog and revert/forward state persist
+locally and round-trip through workspace bundles; workspace exports include
+decks referenced only by trashed or historical states.
+
+**Export** — composes the ordered selection into a genuine `.pptx` package. An imported slide keeps its original
+OOXML part, so export copies that part and everything it depends on (layout,
+master, theme, media) into the new package and rewrites only relationship
+targets. The slide XML is byte-for-byte the source, which means PowerPoint opens
+the exported slide exactly as it was imported.
 Two modes:
 
 - *Latest only* — one slide per selected slide.
 - *All versions* — every saved version of each selected slide, oldest first.
 
-Mixed page sizes are flagged: PowerPoint uses the first slide's page size for
-the whole deck. The file name is editable and downloads straight to the browser.
+Mixed page sizes are flagged before export (from preview geometry, without
+building the package): PowerPoint uses the first slide's page size for the whole
+deck. The file name is editable and downloads straight to the browser.
 
-**Import** — reads a `.pptx` via drag-and-drop or file picker, resolves slide
-order through `presentation.xml` relationships, and extracts title and body
-text. The original package is stored in IndexedDB and rehydrated on load, so
-thumbnails and export both work from the real slide rather than a
-reconstruction. Two versioning modes:
+**Import** — zero-question ingest. The single header **Import** menu offers
+**Files** to pick one or several `.pptx`/`.pptm` files and **Folder** to scan a
+chosen folder and its subfolders (using `showDirectoryPicker()` where available,
+with a `webkitdirectory` picker fallback), or drop files anywhere on the page;
+parsing starts immediately with no options dialog. Folder scans collect only `.pptx`
+and `.pptm` files in sorted path order and skip hidden/system folders, non-
+presentations and Office temp files such as `~$deck.pptx`. Slide order is
+resolved through `presentation.xml` relationships, and the original package is
+stored in IndexedDB and rehydrated on load, so thumbnails and export both work
+from the real slide rather than a reconstruction.
 
-- *Create new versions* — an imported slide whose title matches an existing
-  slide appends a version to that slide.
-- *Add as new slides* — always files new slides.
+Versioning is automatic. The same similarity engine used by duplicate review
+scores normalised title and body together (title-weighted, deck-aware). An
+imported slide appends a version when it matches an existing slide at high
+confidence — including slightly reworded titles — or when its normalised title
+matches exactly with body Dice similarity ≥ 0.5, with no near-tie between
+candidates and no keep-separate decision in the way. Medium-confidence, ambiguous
+or unmatched slides are appended at the end of the pool for review in the
+Duplicates panel; existing tags are kept when versioning.
 
-New slides are filed under a chosen tag (or left Untagged), optionally after an
-existing slide. Versioning into a slide keeps its existing tags and adds the new
-one rather than re-filing it away from its other topics.
+Version identity is content-aware: each imported slide stores a fingerprint of its raw slide XML and referenced package parts, and an equivalent existing version is reused instead of appended. When tools rewrite XML/metadata without changing the rendered slide, identical captured preview geometry is treated as equivalent too. Re-importing only advances a version when the slide really changed.
+
+Import also auto-tags slides offline and deterministically, but never creates
+new tags on its own. PowerPoint sections (`p14:sectionLst`) apply an existing
+matching tag or suggest the section name; conservative body-less divider slides
+propagate an existing tag to the slides that follow or suggest an unmatched
+title; tag titles and aliases match slide vocabulary; TF-IDF similarity to
+already-tagged slides applies a clearly dominant existing tag; and a corpus-wide
+topic suggestion pass runs on slides created or versioned by the batch (all
+decks in one import share the pass). New labels from any signal stay as
+suggestions until accepted, and rejected auto tags stay dismissed across
+re-imports. Manual tags always win and are never replaced; auto-tagged chips are
+visibly distinguished on cards. Old libraries without provenance treat their
+existing tags as manual.
+
+**Slide structure** — every imported version gets deterministic offline
+classification with a confidence and the evidence signals that fired. Roles are
+`title`, `agenda`, `divider`, `content`, `closing`, `legal` and `team`; content
+types are `text`, `chart`, `table`, `image`, `kpi` and `quote` (doughnut/pie
+charts keep the `donut` visual fallback). Cues come from OOXML (layout type/name,
+placeholders, chart parts and chart types, tables, pictures, font sizes), slide
+preview geometry (image/table/box area ratios), deck position and text patterns
+(keywords, numbered lists, number/percent/currency density, quoted single
+paragraphs). Manual **Details** overrides on a card take precedence for role or
+content type, can be reset to **Auto**, and survive persistence, workspace
+round-trips and versioned re-imports; a new version updates auto values only when
+no manual override exists. Legacy slides without classification metadata fall
+back to their existing visual (`title`/`agenda` roles, `chart`/`donut`/`image`
+content types, otherwise `content`/`text`).
+
+Each version also stores source context: source deck file name, PowerPoint
+section, zero-based slide index, deck length and adjacent slide titles/indices.
+Cards combine this source context and the role/content classification into one
+muted meta line, with tooltips for neighbours and classification evidence. The
+library **Filters** popover can filter by **Deck** and **Section** independently
+of tags and search. **Hide boilerplate** (default off) hides slides whose
+resolved role is marked boilerplate (`title`, `agenda`, `divider`, `closing` or
+`legal` by default; `team` is off because team/about slides can carry
+substantive content). The header **Settings** button opens the auto-classifier
+configurator where any role list can be marked/unmarked as boilerplate, with
+Reset defaults; settings persist in the collection and workspace bundles. Boilerplate
+stays searchable while the toggle is off.
+
+**Tagging** — tags are library-owned and editable, and there is one tag editor
+everywhere. Cards show applied tags as chips (click a chip to filter, `×` to
+remove; auto tags are dashed and explain their signal) plus a single **+ Tag**
+button that carries a badge when suggestions exist. The shared tag popover on
+cards, bulk selection and group headers combines applied tags (with partial
+states and search), quick create-and-add, and up to four suggested tags with
+Accept/Create or Dismiss actions; more suggestions link to the Tags drawer. The
+**Tags** button beside the Tag filter opens one manager with two tabs: **Tags**
+for create, rename, aliases and delete (purging slides, suggestions and
+dismissals), and **Suggestions** for the aggregated review inbox with slide
+counts, signal/score tooltips, Accept/Create and Dismiss. A **Suggest tags for
+untagged slides** action runs vocabulary/similarity plus the topic pass on
+slides with no applied tags, records a snapshot and offers Undo; it only
+applies existing matching tags and stores everything else as suggestions. Bulk
+tag actions work on the current selection and on any group header (including
+**Untagged**). All tag vocabulary and slide provenance changes persist locally
+and round-trip through workspace bundles.
+
+One toast summarizes the batch (files, slides added, versions appended, skipped
+files) and offers **Undo**, which restores the exact pre-import collection
+including any tags created or updated by auto-tagging.
 
 ## Fidelity
 
@@ -152,9 +425,13 @@ bullets (Wingdings/Symbol) are mapped to Unicode glyphs in the preview only.
 ```
 src/
   App.tsx                    shell: library collection, header, wiring
-  components/                SlidePicker, SlideCard, SlideThumb, RenderedSlide,
-                             ExportPanel, ImportDialog, WorkspacePanel,
-                             StorageBanner, SaveStatus, icons
+  components/                SlidePicker, SlideCard, TagPicker, TagManager,
+                             FiltersControl, ToolsDrawer, ImportMenu, SelectionOrderPanel,
+                             DuplicatesPanel, SelectionAssistant,
+                             SlideDetailsEditor, SlideThumb, RenderedSlide,
+                             HistoryPanel, SettingsPanel, SidePanelHeader,
+                             ExportPanel, WorkspacePanel, StorageBanner, SaveStatus,
+                             icons
   data/repository.ts         empty library factory + default topic tags
   lib/
     types.ts                 Slide, SlideVersion, LibrarySnapshot, SlideRepository
@@ -168,11 +445,25 @@ src/
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
     history.ts               hash-based snapshots and library restore
+    trash.ts                 soft delete, trash restore, empty trash, changelog
     hash.ts                  content fingerprint for a library state
     selection.ts             selection, tag toggling, deck composition
     grouping.ts              grouping the pool by primary tag
-    versions.ts              restore (append-only) and line diffing
-    import.ts                filing imported slides into the repository
+    pagination.ts            paged fallback when observers are unavailable
+    virtualization.ts        pure row layout/window helpers for card virtualizing
+    row-heights.ts           bounded LRU persistence + signatures for measured row heights
+    toolbar.ts               pure tool-toggle and filter-badge state helpers
+    topics.ts                offline deterministic salient-phrase extraction
+    topicTags.ts             topic-to-tag policy: promotion, suggestions and untagged action
+    duplicates.ts            near-duplicate similarity, clustering, keep-separate
+                             pairs and manual merge helpers
+    tags.ts                  tag CRUD, aliases, provenance, suggestions, dismissals
+                             and aggregated suggestion groups
+    autotag.ts               offline section/divider/vocabulary/similarity signals
+    versions.ts              current-version restore, split and line diffing
+    import.ts                automatic version matching, auto-tagging and batch filing
+    ingest.ts                multi-file picking, parsing and summaries
+    folder.ts                recursive folder scan and path filtering/sorting
     render.ts                original-package preview rendering for thumbnails
     download.ts              pptx blob + browser download
     format.ts                date formatting
@@ -199,9 +490,18 @@ Everything is local — no upload, no backend. Libraries and their slides are
 saved in an IndexedDB database named `tessera`:
 
 - `state/collection` — the active `LibraryCollection` (libraries, tags, slides,
-  versions, active library).
+  versions, keep-separate duplicate decisions, active library).
 - `decks` — the original imported `.pptx` bytes, keyed by deck id, so lossless
   export and previews survive a reload.
+
+Derived thumbnail rasters live in a separate IndexedDB database,
+`tessera-thumbnails` (`thumbnails` store, keyed by cache key including raster
+width/quality/format version, storing `Blob`/mime/dimensions/bytes/timestamps —
+never base64). They are per-device disposable cache data, not part of
+libraries, workspace bundles or the sync protocol; clearing the database simply
+re-renders thumbnails. Unreferenced versions/decks are pruned conservatively,
+LRU limits keep the store within 300 entries / 48 MB, the hot object-URL LRU is
+bounded to 96 entries, and idle pre-warming is capped to 120 tasks per pass.
 
 Writes are debounced, with a best-effort flush when the tab is hidden or
 closed. Browser saving is the baseline and stays quiet while it works. The
@@ -212,9 +512,10 @@ needs attention** — or when the optional auto-backup is active: **Backup on** 
 **Saving…**. At wide widths the pill includes text; below 1100px it collapses to
 an icon badge, with the full status in its tooltip and accessible name. Clicking
 it opens the Workspace panel. The icon is a check, alert or spinner, so status
-is readable without distinguishing red from green. Selection, filters and the
-export file name are session-only. Library snapshots are not persisted yet: no
-UI reads them and they duplicate preview data (see [todo.md](todo.md)).
+is readable without distinguishing red from green. Selection, its order,
+filters and the export file name are session-only. Library snapshots are not
+persisted yet: no UI reads them and they duplicate preview data (see
+[todo.md](todo.md)).
 
 If the stored record cannot be read, the app does **not** overwrite it. It
 shows a banner with **Download stored data** and **Start fresh**, and local
@@ -240,8 +541,8 @@ network call:
 - **Workspace bundle** — the Workspace panel downloads one `.zip` containing
   `manifest.json`, `workspace.json` and the original `decks/*.pptx`. Importing
   it adds the bundle’s libraries as new libraries (nothing is replaced), with
-  fresh ids and remapped deck pointers. Keep the file in SharePoint/OneDrive,
-  email it, or archive it.
+  fresh ids and remapped deck pointers and keep-separate slide references. Keep
+  the file in SharePoint/OneDrive, email it, or archive it.
 - **Auto-backup** — on a desktop Chromium browser (Chrome, Edge or Brave),
   choose a new or dedicated file; it is overwritten after every change. Point
   it at a folder synced by OneDrive and SharePoint keeps the copy: the page
@@ -261,12 +562,26 @@ merge, so treat the bundle as a snapshot: export after a working session.
 
 There is no visible version counter on a library. Instead, every state is
 captured as a **snapshot** carrying a short content hash (like a git commit),
-computed from the slides, their ids, order, tags and version bodies. Importing a
+computed from the slides, their ids, order, tags, tag provenance/suggestions
+and version bodies. Importing a
 deck, restoring a slide version, or restoring a snapshot records a new snapshot.
 Restoring a whole library rewinds the pool to an earlier snapshot and appends
 that restore as another snapshot, so history is append-only and undoable. Slide
 version numbers still drive the per-slide diff in the Versions view.
 
+
+### Sync folder protocol (core only, not wired into the UI yet)
+
+The pure core in `src/lib/sync/` defines an append-only, layered file protocol
+for a shared folder (for example a OneDrive/SharePoint-synced directory) without
+locks or whole-state overwrites: immutable per-device op layers under
+`tessera-sync/workspaces/<id>/ops/`, optional compacted CRDT snapshots under
+`snapshots/`, and SHA-256 content-addressed deck blobs under `blobs/`. A
+deterministic HLC/OR-Set/LWW fold converges after reordering, duplication,
+partitions, clock skew, snapshots and partial/conflicting files. Active library
+choice stays local. The app does not connect to a folder yet; the browser
+folder adapter, watcher and UI arrive in step 10b. See
+[docs/sync-format.md](docs/sync-format.md) for the format and merge semantics.
 
 ## CI and releases
 
@@ -308,6 +623,16 @@ To cut a release: add a new `## vX.Y.Z — YYYY-MM-DD` section at the top of
 Do not tag by hand.
 
 ## Screenshots
+
+The browser test and `scripts/shots.mjs` screenshot set covers the calm default
+workspace (`01-workspace`), selected-only scope (`03-selected-filter`),
+grid/list and ungrouped views (`04-list-layout`, `05-ungrouped`), the Filters
+popover and active-filter badge (`11a-filters-popover`, `11-boilerplate-and-context`),
+Assistant with embedded duplicate review (`15-duplicates`,
+`16-selection-assistant`), the tag manager with aggregated suggested tags
+(`13-tag-manager-suggestions`), the unified selection-order panel
+(`17-selection-order`), and narrow layout
+(`14-narrow`).
 
 | |
 |---|

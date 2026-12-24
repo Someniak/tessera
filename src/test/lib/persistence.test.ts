@@ -14,9 +14,6 @@ describe('persistence id adoption', () => {
     adoptSlideIds([{ id: 'imported-41' }]);
     const next = fileImportedSlides(buildRepository(), {
       slides: [{ title: 'One', body: ['body'] }],
-      position: 'end',
-      versioning: 'replace',
-      tags: 'unsorted',
       fileName: 'one.pptx',
     });
     expect(next.slides[0]?.id).toBe('imported-42');

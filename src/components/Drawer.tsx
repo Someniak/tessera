@@ -13,7 +13,7 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function useIsNarrow(): boolean {
+export function useIsNarrow(): boolean {
   const matches = () =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

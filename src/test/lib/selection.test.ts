@@ -5,6 +5,7 @@ import {
   exportFileName,
   hasTag,
   planExport,
+  planExportOrdered,
   toggleId,
   toggleTag,
 } from '../../lib/selection.ts';
@@ -119,6 +120,123 @@ describe('planExport', () => {
     const snapshot = JSON.stringify(repo);
     planExport(repo.slides, SAMPLE_SELECTION, 'withHistory', 'Deck');
     expect(JSON.stringify(repo)).toBe(snapshot);
+  });
+
+  it('respects an optional ordered slide-id list', () => {
+    const plan = planExport(
+      repo.slides,
+      new Set(['slide-1', 'slide-4']),
+      'latest',
+      'Deck',
+      ['slide-4', 'slide-1'],
+    );
+    expect(plan.slides.map((slide) => slide.title)).toEqual(['Risk', 'Plan']);
+    expect(plan.sourceCount).toBe(2);
+  });
+
+  it('appends selected slides omitted from the order in pool order', () => {
+    const plan = planExport(
+      repo.slides,
+      new Set(['slide-1', 'slide-3', 'slide-4']),
+      'latest',
+      'Deck',
+      ['slide-4', 'missing', 'slide-4'],
+    );
+    expect(plan.slides.map((slide) => slide.title)).toEqual(['Risk', 'Plan', 'Metrics']);
+  });
+
+  it('ignores unselected ids supplied in the order', () => {
+    const plan = planExport(
+      repo.slides,
+      new Set(['slide-1']),
+      'latest',
+      'Deck',
+      ['slide-4', 'slide-1'],
+    );
+    expect(plan.slides.map((slide) => slide.title)).toEqual(['Plan']);
+  });
+
+  it('falls back to pool order when the order list is empty', () => {
+    const plan = planExport(
+      repo.slides,
+      new Set(['slide-4', 'slide-1']),
+      'latest',
+      'Deck',
+      [],
+    );
+    expect(plan.slides.map((slide) => slide.title)).toEqual(['Plan', 'Risk']);
+  });
+
+  it('expands ordered slides to all versions oldest first in withHistory mode', () => {
+    const plan = planExport(
+      repo.slides,
+      new Set(['slide-1', 'slide-3']),
+      'withHistory',
+      'Deck',
+      ['slide-3', 'slide-1'],
+    );
+    expect(plan.sourceCount).toBe(2);
+    expect(plan.slideCount).toBe(5);
+    expect(plan.slides.map((slide) => slide.title)).toEqual([
+      'Metrics',
+      'Metrics',
+      'Metrics',
+      'Plan',
+      'Plan',
+    ]);
+    expect(plan.slides[0]?.body).toEqual(['Old']);
+    expect(plan.slides[2]?.body).toContain('Newest');
+    expect(plan.slides[3]?.body).toEqual(['Alpha']);
+  });
+});
+
+describe('planExportOrdered', () => {
+  const repo = sampleRepository();
+
+  it('composes an explicit ordered list regardless of pool order', () => {
+    const plan = planExportOrdered(
+      repo.slides,
+      ['slide-4', 'slide-1', 'slide-3'],
+      'latest',
+      'Deck',
+    );
+    expect(plan.slides.map((slide) => slide.title)).toEqual(['Risk', 'Plan', 'Metrics']);
+    expect(plan.sourceCount).toBe(3);
+    expect(plan.fileName).toBe('Deck (selected).pptx');
+  });
+
+  it('dedupes ids and ignores unknown ids', () => {
+    const plan = planExportOrdered(
+      repo.slides,
+      ['slide-3', 'nope', 'slide-3', 'slide-1'],
+      'latest',
+      'Deck',
+    );
+    expect(plan.slides.map((slide) => slide.title)).toEqual(['Metrics', 'Plan']);
+    expect(plan.sourceCount).toBe(2);
+  });
+
+  it('supports withHistory oldest-first per slide', () => {
+    const plan = planExportOrdered(
+      repo.slides,
+      ['slide-3', 'slide-1'],
+      'withHistory',
+      'Deck',
+    );
+    expect(plan.slideCount).toBe(5);
+    expect(plan.sourceCount).toBe(2);
+    expect(plan.slides[0]?.body).toEqual(['Old']);
+    expect(plan.slides[4]?.body).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('returns an empty plan for no ids and leaves the pool untouched', () => {
+    const empty = planExportOrdered(repo.slides, [], 'latest', 'Deck');
+    expect(empty.slideCount).toBe(0);
+    expect(empty.fileName).toBe('Deck.pptx');
+    const snapshot = JSON.stringify(repo);
+    planExportOrdered(repo.slides, ['slide-4', 'slide-1'], 'withHistory', 'Deck');
+    expect(JSON.stringify(repo)).toBe(snapshot);
+    expect(repo.slides.map((slide) => slide.number)).toEqual([1, 2, 3, 4, 5]);
   });
 });
 

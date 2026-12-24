@@ -1,5 +1,6 @@
 import { buildRepository } from '../data/repository.ts';
 import type { SlideRepository } from './types.ts';
+import type { ClassifierSettings } from './classify.ts';
 
 /**
  * The app can hold several independent libraries. The collection tracks them
@@ -10,6 +11,8 @@ import type { SlideRepository } from './types.ts';
 export interface LibraryCollection {
   libraries: SlideRepository[];
   activeId: string;
+  /** App-level auto-classifier configuration; defaults when omitted. */
+  classifierSettings?: ClassifierSettings | undefined;
 }
 
 export function createCollection(now: Date = new Date()): LibraryCollection {

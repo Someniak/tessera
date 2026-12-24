@@ -1,9 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { planExport, toggleId, toggleTag, type VersionMode } from './lib/selection.ts';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { planExportOrdered, resolveCurrentVersion, type VersionMode } from './lib/selection.ts';
+import { toggleTool, type ToolId } from './lib/toolbar.ts';
+import {
+  addToShortlist,
+  coverageHints as selectionCoverageHints,
+  moveShortlistId,
+  moveShortlistItem,
+  selectionWarnings,
+} from './lib/assistant.ts';
+import type { SlideRepository } from './lib/types.ts';
 import { buildDeck, downloadBlob } from './lib/download.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
-import { ImportDialog } from './components/ImportDialog.tsx';
 import { WorkspacePanel } from './components/WorkspacePanel.tsx';
 import { SaveStatusIcon, type SaveTone } from './components/SaveStatus.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
@@ -14,13 +29,25 @@ import {
   CheckIcon,
   CloseIcon,
   ExportIcon,
-  ImportIcon,
+  HistoryIcon,
   PlusIcon,
+  PptxGlyph,
+  SparkleIcon,
   SearchIcon,
+  SettingsIcon,
 } from './components/icons.tsx';
 import { StorageBanner, type StorageIssue } from './components/StorageBanner.tsx';
-import { fileImportedSlides, adoptSlideIds, type ImportRequest } from './lib/import.ts';
-import { recordSnapshot } from './lib/history.ts';
+import { adoptSlideIds, applyImportBatch } from './lib/import.ts';
+import {
+  formatImportFailure,
+  formatImportSummary,
+  parsePresentationFiles,
+} from './lib/ingest.ts';
+import {
+  collectDirectoryPresentations,
+  getDirectoryPicker,
+  sortFolderFiles,
+} from './lib/folder.ts';
 import {
   activeLibrary,
   addLibrary,
@@ -30,6 +57,37 @@ import {
   selectLibrary,
   updateActive,
 } from './lib/libraries.ts';
+import { recordSnapshot } from './lib/history.ts';
+import {
+  restoreVersion,
+  returnSplitVersion,
+  splitReturnInfo,
+  splitVersionToNewSlide,
+} from './lib/versions.ts';
+import { keepSlidesSeparateGroup, mergeSlidesInto } from './lib/duplicates.ts';
+import {
+  acceptTagSuggestionGroupInLibrary,
+  acceptTagSuggestionInLibrary,
+  addManualTagToLibrary,
+  collectTagSuggestions,
+  createAndApplyTagToLibrary,
+  createTagInLibrary,
+  deleteTagFromLibrary,
+  dismissTagSuggestionGroupInLibrary,
+  dismissTagSuggestionInLibrary,
+  removeTagFromLibrary,
+  renameTagInLibrary,
+  setTagAliasesInLibrary,
+} from './lib/tags.ts';
+import { autoTagUntaggedSlides } from './lib/topicTags.ts';
+import { TagManager } from './components/TagManager.tsx';
+import {
+  normalizeClassifierSettings,
+  setActiveClassifierSettings,
+  setClassificationOverrideInLibrary,
+  type ClassificationOverrideUpdate,
+  type ClassifierSettings,
+} from './lib/classify.ts';
 import { adoptDecks, getAllDecks, storeDeck } from './lib/decks.ts';
 import { adoptLibraryIds } from './data/repository.ts';
 import {
@@ -50,24 +108,56 @@ import {
   type BackupState,
 } from './lib/file-system.ts';
 import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
+import { createLazySearchIndex, type SlideSearchResult } from './lib/search.ts';
+import {
+  pruneThumbnailsForCollection,
+  warmThumbnailsForLibrary,
+} from './lib/thumbnails/index.ts';
 import { LibrarySwitcher } from './components/LibrarySwitcher.tsx';
 import { Drawer } from './components/Drawer.tsx';
+import { ImportMenu } from './components/ImportMenu.tsx';
+import { SidePanelHeader } from './components/SidePanelHeader.tsx';
+import { SettingsPanel } from './components/SettingsPanel.tsx';
+import { HistoryPanel } from './components/HistoryPanel.tsx';
+import {
+  deleteSlidesFromLibrary,
+  deleteVersionFromLibrary,
+  emptyTrashInLibrary,
+  forwardLibraryHistory,
+  historyStatusOf,
+  restoreTrashEntryInLibrary,
+  revertLibraryHistory,
+  trashMergedSlides,
+} from './lib/trash.ts';
+
+interface NoticeAction {
+  label: string;
+  onClick: () => void;
+}
 
 interface Notice {
   id: number;
   message: string;
   tone: 'success' | 'error';
+  action?: NoticeAction;
 }
 
 export function App() {
   const [collection, setCollection] = useState(() => createCollection());
   const [hydrated, setHydrated] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  // One ordered working set: selection membership and export composition are
+  // the same list, so there is no separate shortlist concept.
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>(() => []);
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const [filter, setFilter] = useState<SelectionFilter>('all');
   const [mode, setMode] = useState<VersionMode>('latest');
-  const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [activeTool, setActiveTool] = useState<ToolId | null>(null);
+  const [assistantBadge, setAssistantBadge] = useState({ count: 0, warning: false });
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaceBusy, setWorkspaceBusy] = useState<'export' | 'import' | null>(null);
   const [backupHandle, setBackupHandle] = useState<FileSystemFileHandle | null>(null);
   const [backupState, setBackupState] = useState<BackupState>('off');
@@ -83,36 +173,92 @@ export function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState('');
   const [fileName, setFileName] = useState('Presentation.pptx');
+  const [dragActive, setDragActive] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const importQueueRef = useRef<File[]>([]);
+  const importRunningRef = useRef(false);
+  const noticeIdRef = useRef(0);
 
   const repository = activeLibrary(collection);
-  const drawerOpen = importOpen || exportOpen || workspaceOpen;
+  const drawerOpen =
+    exportOpen || workspaceOpen || tagManagerOpen || settingsOpen || historyOpen;
+  const classifierSettings = useMemo(() => {
+    const normalized = normalizeClassifierSettings(collection.classifierSettings);
+    setActiveClassifierSettings(normalized);
+    return normalized;
+  }, [collection.classifierSettings]);
+  const suggestedTagGroups = useMemo(
+    () => collectTagSuggestions(repository),
+    [repository],
+  );
+  const historyStatus = useMemo(() => historyStatusOf(repository), [repository]);
 
   const plan = useMemo(
-    () => planExport(repository.slides, selected, mode, 'Presentation'),
-    [repository, selected, mode],
+    () => planExportOrdered(repository.slides, selectedIds, mode, 'Presentation'),
+    [repository.slides, selectedIds, mode],
+  );
+  const compositionIds = selectedIds;
+  // Export-panel warnings/hints are only needed while the drawer is open.
+  const exportWarnings = useMemo(
+    () => (exportOpen ? selectionWarnings(repository, compositionIds) : []),
+    [exportOpen, repository, compositionIds],
+  );
+  const exportCoverageHints = useMemo(
+    () => (exportOpen ? selectionCoverageHints(repository, compositionIds) : []),
+    [exportOpen, repository, compositionIds],
   );
 
-  const slides = useMemo(() => {
-    const base =
+  // Build the search index lazily on the first real query, then reuse it while
+  // the repository object is unchanged. The deferred query keeps typing
+  // responsive while the first index build runs at lower priority.
+  const lazySearch = useMemo(() => createLazySearchIndex(repository), [repository]);
+  const deferredQuery = useDeferredValue(query);
+  const searchQuery = query.trim() === '' ? '' : deferredQuery;
+  const queryActive = searchQuery.trim() !== '';
+  const ranked = useMemo(
+    () => (queryActive ? lazySearch.search(searchQuery) : null),
+    [lazySearch, searchQuery, queryActive],
+  );
+  const scopedSlides = useMemo(
+    () =>
       filter === 'selected'
-        ? repository.slides.filter((s) => selected.has(s.id))
-        : repository.slides;
-    const needle = query.trim().toLowerCase();
-    if (needle === '') return base;
-    return base.filter((slide) => {
-      const latest = slide.versions[slide.versions.length - 1];
-      return latest ? latest.title.toLowerCase().includes(needle) : false;
-    });
-  }, [repository, filter, selected, query]);
+        ? repository.slides.filter((slide) => selected.has(slide.id))
+        : repository.slides,
+    [repository.slides, filter, selected],
+  );
+  const results = useMemo<SlideSearchResult[]>(() => {
+    if (!ranked) {
+      return scopedSlides.map((slide) => ({
+        slide,
+        score: 0,
+        titleRanges: [],
+        snippet: '',
+        snippetRanges: [],
+        matchedTerms: [],
+      }));
+    }
+    const allowed = new Set(scopedSlides.map((slide) => slide.id));
+    return ranked.filter((result) => allowed.has(result.slide.id));
+  }, [scopedSlides, ranked]);
 
-  const pushNotice = useCallback((message: string, tone: Notice['tone'] = 'success') => {
-    setNotice({ id: Date.now(), message, tone });
-  }, []);
+  const pushNotice = useCallback(
+    (message: string, tone: Notice['tone'] = 'success', action?: NoticeAction) => {
+      noticeIdRef.current += 1;
+      setNotice({
+        id: noticeIdRef.current,
+        message,
+        tone,
+        ...(action ? { action } : {}),
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 6000);
+    const timer = setTimeout(() => setNotice(null), notice.action ? 12_000 : 6000);
     return () => clearTimeout(timer);
   }, [notice]);
 
@@ -124,6 +270,43 @@ export function App() {
   useEffect(() => {
     collectionRef.current = collection;
   }, [collection]);
+
+  // Derived raster cache cleanup: after hydration and a quiet delay, drop
+  // thumbnails no slide version references any more. Never runs before load,
+  // so an empty startup state cannot sweep an existing cache.
+  useEffect(() => {
+    if (!hydrated || persistenceOff || storageIssue) return;
+    const timer = setTimeout(() => {
+      void pruneThumbnailsForCollection(collection).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [collection, hydrated, persistenceOff, storageIssue]);
+
+  // Idle pre-warming: after import/library load settles, queue bounded
+  // background rasterization of source-backed slides so the first scroll hits
+  // cached images. The queue pauses on hidden/scroll and skips warm/visible
+  // cards; errors are swallowed inside the queue.
+  useEffect(() => {
+    if (!hydrated || persistenceOff || storageIssue) return;
+    const timer = setTimeout(() => {
+      try {
+        warmThumbnailsForLibrary(repository);
+      } catch {
+        // Warming is best-effort and must never affect import/rendering.
+      }
+    }, 1100);
+    return () => clearTimeout(timer);
+  }, [repository.slides, hydrated, persistenceOff, storageIssue]);
+
+  // Selection is ephemeral UI state; drop ids whose slides no longer exist.
+  useEffect(() => {
+    setSelectedIds((previous) => {
+      if (previous.length === 0) return previous;
+      const valid = new Set(repository.slides.map((slide) => slide.id));
+      const next = previous.filter((id) => valid.has(id));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [repository.slides]);
 
   const writeBackup = useCallback(
     async (handle: FileSystemFileHandle): Promise<void> => {
@@ -291,14 +474,550 @@ export function App() {
   }, []);
 
   const handleToggle = useCallback((id: string) => {
-    setSelected((prev) => toggleId(prev, id));
+    setSelectedIds((previous) =>
+      previous.includes(id) ? previous.filter((entry) => entry !== id) : [...previous, id],
+    );
   }, []);
 
-  const handleToggleTag = useCallback(
-    (tagId: string) => {
-      setSelected((prev) => toggleTag(prev, repository.slides, tagId));
+  const handleAddToSelection = useCallback((ids: readonly string[]) => {
+    setSelectedIds((previous) => addToShortlist(previous, ids));
+  }, []);
+
+  const handleDeselectSlides = useCallback((ids: readonly string[]) => {
+    const drop = new Set(ids);
+    setSelectedIds((previous) =>
+      previous.some((id) => drop.has(id))
+        ? previous.filter((id) => !drop.has(id))
+        : previous,
+    );
+  }, []);
+
+  const handleMoveSelectionItem = useCallback(
+    (id: string, direction: 'up' | 'down') => {
+      setSelectedIds((previous) => moveShortlistItem(previous, id, direction));
     },
-    [repository],
+    [],
+  );
+
+  const handleReorderSelection = useCallback((id: string, toIndex: number) => {
+    setSelectedIds((previous) => moveShortlistId(previous, id, toIndex));
+  }, []);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedIds([]);
+  }, []);
+
+  const handleToggleSlides = useCallback((ids: readonly string[]) => {
+    setSelectedIds((previous) => {
+      const set = new Set(previous);
+      const allSelected = ids.length > 0 && ids.every((id) => set.has(id));
+      if (allSelected) {
+        const drop = new Set(ids);
+        return previous.filter((id) => !drop.has(id));
+      }
+      return addToShortlist(previous, ids);
+    });
+  }, []);
+
+  /**
+   * Applies a change to the active library, keeps the async collection ref in
+   * sync, and records a snapshot when a message is supplied and slides changed.
+   * Returns false when the mutation was a no-op.
+   */
+  const mutateActiveLibrary = useCallback(
+    (
+      change: (repository: SlideRepository) => SlideRepository,
+      snapshotMessage?: string,
+    ): boolean => {
+      const previous = collectionRef.current;
+      let changed = false;
+      const next = updateActive(previous, (library) => {
+        const updated = change(library);
+        if (updated === library) return library;
+        changed = true;
+        return snapshotMessage && updated.slides !== library.slides
+          ? recordSnapshot(updated, snapshotMessage)
+          : updated;
+      });
+      if (!changed) return false;
+      collectionRef.current = next;
+      setCollection(next);
+      return true;
+    },
+    [],
+  );
+
+  const handleCreateTag = useCallback(
+    (title: string): boolean =>
+      mutateActiveLibrary((repo) => createTagInLibrary(repo, title).repository),
+    [mutateActiveLibrary],
+  );
+
+  const handleRenameTag = useCallback(
+    (tagId: string, title: string): boolean =>
+      mutateActiveLibrary((repo) => renameTagInLibrary(repo, tagId, title)),
+    [mutateActiveLibrary],
+  );
+
+  const handleSetTagAliases = useCallback(
+    (tagId: string, aliases: string): boolean =>
+      mutateActiveLibrary((repo) => setTagAliasesInLibrary(repo, tagId, aliases)),
+    [mutateActiveLibrary],
+  );
+
+  const handleDeleteTag = useCallback(
+    (tagId: string): void => {
+      const tagTitle =
+        activeLibrary(collectionRef.current).tags.find((tag) => tag.id === tagId)?.title ??
+        tagId;
+      mutateActiveLibrary(
+        (repo) => deleteTagFromLibrary(repo, tagId),
+        `Tag deleted: ${tagTitle}`,
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleAddTag = useCallback(
+    (slideIds: readonly string[], tagId: string): void => {
+      const library = activeLibrary(collectionRef.current);
+      const tagTitle = library.tags.find((tag) => tag.id === tagId)?.title ?? tagId;
+      mutateActiveLibrary(
+        (repo) => addManualTagToLibrary(repo, slideIds, tagId),
+        `Tag added: ${tagTitle}`,
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleRemoveTag = useCallback(
+    (slideIds: readonly string[], tagId: string): void => {
+      const library = activeLibrary(collectionRef.current);
+      const tagTitle = library.tags.find((tag) => tag.id === tagId)?.title ?? tagId;
+      mutateActiveLibrary(
+        (repo) => removeTagFromLibrary(repo, slideIds, tagId),
+        `Tag removed: ${tagTitle}`,
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleCreateAndAddTag = useCallback(
+    (slideIds: readonly string[], title: string): void => {
+      const display = title.trim().replace(/\s+/g, ' ');
+      if (display === '') return;
+      mutateActiveLibrary(
+        (repo) => createAndApplyTagToLibrary(repo, slideIds, display).repository,
+        `Tag created: ${display}`,
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleAcceptSuggestions = useCallback(
+    (slideIds: readonly string[], tagId: string, label: string | undefined): void => {
+      const library = activeLibrary(collectionRef.current);
+      const tagTitle =
+        label ?? library.tags.find((tag) => tag.id === tagId)?.title ?? tagId;
+      mutateActiveLibrary((repo) => {
+        let next = repo;
+        for (const slideId of slideIds) {
+          next = acceptTagSuggestionInLibrary(next, slideId, tagId).repository;
+        }
+        return next;
+      }, `Tag suggestion accepted: ${tagTitle}`);
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleDismissSuggestions = useCallback(
+    (slideIds: readonly string[], tagId: string): void => {
+      mutateActiveLibrary((repo) => {
+        let next = repo;
+        for (const slideId of slideIds) {
+          next = dismissTagSuggestionInLibrary(next, slideId, tagId);
+        }
+        return next;
+      }, 'Tag suggestion dismissed');
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleAcceptSuggestionGroup = useCallback(
+    (tagId: string, label: string): void => {
+      mutateActiveLibrary(
+        (repo) => acceptTagSuggestionGroupInLibrary(repo, tagId, label).repository,
+        `Tag suggestion accepted: ${label}`,
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleDismissSuggestionGroup = useCallback(
+    (tagId: string): void => {
+      mutateActiveLibrary(
+        (repo) => dismissTagSuggestionGroupInLibrary(repo, tagId),
+        'Tag suggestions dismissed',
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleSuggestForUntagged = useCallback((): void => {
+    const previous = collectionRef.current;
+    const library = activeLibrary(previous);
+    const result = autoTagUntaggedSlides(library);
+    if (!result.changed) {
+      pushNotice(
+        result.untaggedCount === 0
+          ? 'Every slide already has a tag.'
+          : 'No new tags or suggestions were found for untagged slides.',
+      );
+      return;
+    }
+    const updated = recordSnapshot(
+      result.repository,
+      `Suggestions: ${result.taggedSlides} tagged, ${result.suggestedSlides} suggested`,
+    );
+    const next = updateActive(previous, () => updated);
+    collectionRef.current = next;
+    setCollection(next);
+    const parts: string[] = [];
+    if (result.taggedSlides > 0) {
+      parts.push(
+        `applied existing tags to ${result.taggedSlides} slide${result.taggedSlides === 1 ? '' : 's'}`,
+      );
+    }
+    if (result.suggestedSlides > 0) {
+      parts.push(
+        `suggested tags for ${result.suggestedSlides} slide${result.suggestedSlides === 1 ? '' : 's'}`,
+      );
+    }
+    pushNotice(`${parts.join('; ')}.`, 'success', {
+      label: 'Undo',
+      onClick: () => {
+        collectionRef.current = previous;
+        setCollection(previous);
+        pushNotice('Tag suggestions undone.');
+      },
+    });
+  }, [pushNotice]);
+
+  const handleSetClassification = useCallback(
+    (slideId: string, update: ClassificationOverrideUpdate): void => {
+      const library = activeLibrary(collectionRef.current);
+      const slide = library.slides.find((entry) => entry.id === slideId);
+      const title = (slide ? resolveCurrentVersion(slide)?.title : undefined) ?? slideId;
+      mutateActiveLibrary(
+        (repo) => setClassificationOverrideInLibrary(repo, slideId, update),
+        `Slide details: ${title}`,
+      );
+    },
+    [mutateActiveLibrary],
+  );
+
+  const handleRestoreVersion = useCallback(
+    (slideId: string, versionNumber: number): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const slide = library.slides.find((entry) => entry.id === slideId);
+      if (!slide) return;
+      const restoredFrom = slide.versions.find((entry) => entry.version === versionNumber);
+      if (!restoredFrom) return;
+      const result = restoreVersion(library, slideId, versionNumber);
+      if (!result.restored) return;
+      const updated = recordSnapshot(
+        result.repository,
+        `Restore v${versionNumber}: ${restoredFrom.title}`,
+      );
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+      pushNotice(
+        `Restored v${versionNumber} as current. Earlier versions were kept.`,
+        'success',
+        {
+          label: 'Undo',
+          onClick: () => {
+            collectionRef.current = previous;
+            setCollection(previous);
+            pushNotice('Version restore undone.');
+          },
+        },
+      );
+    },
+    [pushNotice],
+  );
+
+  const handleSplitVersion = useCallback(
+    (slideId: string, versionNumber: number): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const slide = library.slides.find((entry) => entry.id === slideId);
+      if (!slide) return;
+      const source = slide.versions.find((entry) => entry.version === versionNumber);
+      if (!source) return;
+      const result = splitVersionToNewSlide(library, slideId, versionNumber);
+      if (!result.newSlide) return;
+      const updated = recordSnapshot(
+        result.repository,
+        `Split v${versionNumber} of ${source.title} into a new slide`,
+      );
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+      pushNotice(
+        `Split v${versionNumber} into new slide #${result.newSlide.number}.`,
+        'success',
+        {
+          label: 'Undo',
+          onClick: () => {
+            collectionRef.current = previous;
+            setCollection(previous);
+            pushNotice('Split undone.');
+          },
+        },
+      );
+    },
+    [pushNotice],
+  );
+
+  const handleReturnSplit = useCallback(
+    (sourceSlideId: string, versionNumber: number): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const result = returnSplitVersion(library, sourceSlideId, versionNumber);
+      if (!result.removedSlideId) {
+        const info = splitReturnInfo(library, sourceSlideId, versionNumber);
+        pushNotice(info?.reason ?? 'This split slide cannot be returned.', 'error');
+        return;
+      }
+      const updated = recordSnapshot(
+        result.repository,
+        `Return split slide to v${versionNumber}`,
+      );
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+      setSelectedIds((selected) =>
+        selected.includes(result.removedSlideId!)
+          ? selected.filter((id) => id !== result.removedSlideId)
+          : selected,
+      );
+      pushNotice(
+        `Returned split slide to version history of v${versionNumber}.`,
+        'success',
+        {
+          label: 'Undo',
+          onClick: () => {
+            collectionRef.current = previous;
+            setCollection(previous);
+            pushNotice('Return split undone.');
+          },
+        },
+      );
+    },
+    [pushNotice],
+  );
+
+  const handleDeleteSlide = useCallback(
+    (slideId: string): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const result = deleteSlidesFromLibrary(library, [slideId]);
+      if (result.entries.length === 0) return;
+      const entry = result.entries[0]!;
+      const updated = recordSnapshot(
+        result.repository,
+        `Delete slide: ${entry.title}`,
+      );
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+      setSelectedIds((selected) =>
+        selected.includes(slideId) ? selected.filter((id) => id !== slideId) : selected,
+      );
+      pushNotice(`Moved slide “${entry.title}” to Trash.`, 'success', {
+        label: 'Undo',
+        onClick: () => {
+          collectionRef.current = previous;
+          setCollection(previous);
+          pushNotice('Delete undone.');
+        },
+      });
+    },
+    [pushNotice],
+  );
+
+  const handleDeleteVersion = useCallback(
+    (slideId: string, versionNumber: number): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const result = deleteVersionFromLibrary(library, slideId, versionNumber);
+      if (!result.entry || !result.deleted) return;
+      const updated = recordSnapshot(
+        result.repository,
+        result.deleted === 'slide'
+          ? `Delete slide: ${result.title ?? ''}`
+          : `Delete v${versionNumber}: ${result.title ?? ''}`,
+      );
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+      if (result.deleted === 'slide') {
+        setSelectedIds((selected) =>
+          selected.includes(slideId) ? selected.filter((id) => id !== slideId) : selected,
+        );
+      }
+      const message =
+        result.deleted === 'slide'
+          ? `Moved slide “${result.title ?? ''}” to Trash.`
+          : `Moved v${versionNumber} of “${result.title ?? ''}” to Trash.`;
+      pushNotice(message, 'success', {
+        label: 'Undo',
+        onClick: () => {
+          collectionRef.current = previous;
+          setCollection(previous);
+          pushNotice('Delete undone.');
+        },
+      });
+    },
+    [pushNotice],
+  );
+
+  const handleRestoreTrashEntry = useCallback(
+    (entryId: string): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const result = restoreTrashEntryInLibrary(library, entryId);
+      if (!result.restored) return;
+      const restored = result.restored;
+      const message =
+        restored.kind === 'slide'
+          ? `Restored slide “${restored.title}”.`
+          : restored.asNewSlide
+            ? `Restored v${restored.versionNumber ?? 1} of “${restored.title}” as a new slide.`
+            : `Restored v${restored.versionNumber ?? ''} of “${restored.title}”.`;
+      const updated = recordSnapshot(result.repository, message);
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+      pushNotice(message, 'success', {
+        label: 'Undo',
+        onClick: () => {
+          collectionRef.current = previous;
+          setCollection(previous);
+          pushNotice('Restore undone.');
+        },
+      });
+    },
+    [pushNotice],
+  );
+
+  const handleEmptyTrash = useCallback((): void => {
+    const previous = collectionRef.current;
+    const library = activeLibrary(previous);
+    const nextLibrary = emptyTrashInLibrary(library);
+    if (nextLibrary === library) return;
+    const next = updateActive(previous, () => nextLibrary);
+    collectionRef.current = next;
+    setCollection(next);
+    pushNotice('Trash emptied.', 'success');
+  }, [pushNotice]);
+
+  const handleHistoryNavigation = useCallback(
+    (direction: 'revert' | 'forward'): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      const result =
+        direction === 'revert'
+          ? revertLibraryHistory(library)
+          : forwardLibraryHistory(library);
+      if (!result.changed) return;
+      const next = updateActive(previous, () => result.repository);
+      collectionRef.current = next;
+      setCollection(next);
+      const validIds = new Set(activeLibrary(next).slides.map((slide) => slide.id));
+      setSelectedIds((selected) =>
+        selected.some((id) => !validIds.has(id))
+          ? selected.filter((id) => validIds.has(id))
+          : selected,
+      );
+      const prefix = direction === 'revert' ? 'Reverted' : 'Forwarded';
+      pushNotice(
+        result.message ? `${prefix}: ${result.message}` : `${prefix} changelog step.`,
+        'success',
+      );
+    },
+    [pushNotice],
+  );
+
+  const handleRevertHistory = useCallback(
+    (): void => handleHistoryNavigation('revert'),
+    [handleHistoryNavigation],
+  );
+
+  const handleForwardHistory = useCallback(
+    (): void => handleHistoryNavigation('forward'),
+    [handleHistoryNavigation],
+  );
+
+  const handleMergeDuplicateSlides = useCallback(
+    (targetId: string, sourceIds: readonly string[]): void => {
+      const previous = collectionRef.current;
+      const library = activeLibrary(previous);
+      if (!library.slides.some((slide) => slide.id === targetId)) return;
+      const result = mergeSlidesInto(library, targetId, sourceIds);
+      if (!result.changed) return;
+      const mergedTarget = result.repository.slides.find((slide) => slide.id === targetId);
+      const title =
+        (mergedTarget ? resolveCurrentVersion(mergedTarget)?.title : undefined) ?? 'slide';
+      const removedIds = new Set(result.removedIds);
+      const removedForTrash = library.slides
+        .map((slide, index) => ({ slide, originalIndex: index }))
+        .filter((entry) => removedIds.has(entry.slide.id));
+      const repositoryWithTrash = trashMergedSlides(
+        result.repository,
+        removedForTrash,
+        title,
+        new Date(),
+        library,
+      );
+      const updated = recordSnapshot(repositoryWithTrash, `Merge duplicates: ${title}`);
+      const next = updateActive(previous, () => updated);
+      collectionRef.current = next;
+      setCollection(next);
+
+      const removed = new Set(result.removedIds);
+      setSelectedIds((previousSelection) =>
+        previousSelection.some((id) => removed.has(id))
+          ? previousSelection.filter((id) => !removed.has(id))
+          : previousSelection,
+      );
+
+      const count = result.removedIds.length;
+      pushNotice(
+        `Merged ${count} slide${count === 1 ? '' : 's'} into ${title}.`,
+        'success',
+        {
+          label: 'Undo',
+          onClick: () => {
+            collectionRef.current = previous;
+            setCollection(previous);
+            pushNotice('Merge undone.');
+          },
+        },
+      );
+    },
+    [pushNotice],
+  );
+
+  const handleKeepSlidesSeparate = useCallback(
+    (slideIds: readonly string[]): void => {
+      const changed = mutateActiveLibrary((repo) => keepSlidesSeparateGroup(repo, slideIds));
+      if (changed) pushNotice('Marked slides as separate.');
+    },
+    [mutateActiveLibrary, pushNotice],
   );
 
   const handleExport = useCallback(async () => {
@@ -322,40 +1041,161 @@ export function App() {
     }
   }, [plan, fileName, pushNotice]);
 
-  const handleImport = useCallback(
-    (request: ImportRequest) => {
-      const deck = request.bytes ? storeDeck(request.fileName, request.bytes) : undefined;
-      if (deck && !persistenceOff) {
-        void saveDeck(deck).catch(() => {
-          if (persistenceErrorShown.current) return;
-          persistenceErrorShown.current = true;
-          pushNotice('The imported file could not be saved for reloads.', 'error');
-        });
+  const processImportBatch = useCallback(
+    async (files: File[]) => {
+      const { requests, failures } = await parsePresentationFiles(files);
+      if (requests.length === 0) {
+        pushNotice(formatImportFailure(failures), 'error');
+        return;
       }
-      const deckId = deck?.id;
-      setCollection((prev) =>
-        updateActive(prev, (library) =>
-          recordSnapshot(
-            fileImportedSlides(library, { ...request, deckId }),
-            `Import: ${request.fileName}`,
-          ),
-        ),
+
+      const prepared = requests.map((request) => {
+        const deck = request.bytes ? storeDeck(request.fileName, request.bytes) : undefined;
+        return {
+          request: deck ? { ...request, deckId: deck.id } : request,
+          deck,
+        };
+      });
+
+      let saveFailed = false;
+      if (!persistenceOff) {
+        const results = await Promise.allSettled(
+          prepared.flatMap((entry) => (entry.deck ? [saveDeck(entry.deck)] : [])),
+        );
+        saveFailed = results.some((result) => result.status === 'rejected');
+      }
+
+      const previous = collectionRef.current;
+      const applied = applyImportBatch(
+        previous,
+        prepared.map((entry) => entry.request),
       );
+      collectionRef.current = applied.collection;
+      setCollection(applied.collection);
+
+      const importedCount = applied.summary.slidesAdded + applied.summary.versionsAppended;
+      const undo: NoticeAction | undefined =
+        importedCount > 0
+          ? {
+              label: 'Undo',
+              onClick: () => {
+                collectionRef.current = applied.previous;
+                setCollection(applied.previous);
+                pushNotice('Import undone.');
+              },
+            }
+          : undefined;
+
       pushNotice(
-        `Filed ${request.slides.length} slide${request.slides.length === 1 ? '' : 's'} from ${request.fileName} into the library.`,
+        formatImportSummary(applied.summary, failures, { saveFailed }),
+        saveFailed ? 'error' : 'success',
+        undo,
       );
     },
     [persistenceOff, pushNotice],
   );
 
+  const queueImportFiles = useCallback(
+    (files: readonly File[]) => {
+      if (files.length === 0) return;
+      importQueueRef.current.push(...files);
+      if (importRunningRef.current) return;
+      importRunningRef.current = true;
+      void (async () => {
+        try {
+          while (importQueueRef.current.length > 0) {
+            const batch = importQueueRef.current.splice(0, importQueueRef.current.length);
+            try {
+              await processImportBatch(batch);
+            } catch (cause) {
+              pushNotice(
+                cause instanceof Error ? cause.message : 'Could not import those files.',
+                'error',
+              );
+            }
+          }
+        } finally {
+          importRunningRef.current = false;
+        }
+      })();
+    },
+    [processImportBatch, pushNotice],
+  );
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const input = folderInputRef.current;
+    if (!input) return;
+    // React's HTML input typings do not know these directory-upload attributes.
+    input.setAttribute('webkitdirectory', '');
+    input.setAttribute('directory', '');
+  }, [hydrated]);
+
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (event: DragEvent) => {
+      const types = event.dataTransfer?.types;
+      if (!types) return false;
+      for (let index = 0; index < types.length; index += 1) {
+        if (types[index] === 'Files') return true;
+      }
+      return false;
+    };
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth += 1;
+      setDragActive(true);
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      setDragActive(true);
+    };
+    const onDragLeave = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      if (event.relatedTarget === null) {
+        depth = 0;
+        setDragActive(false);
+        return;
+      }
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragActive(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      const files = event.dataTransfer ? Array.from(event.dataTransfer.files) : [];
+      if (!hasFiles(event) && files.length === 0) return;
+      event.preventDefault();
+      depth = 0;
+      setDragActive(false);
+      queueImportFiles(files);
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [queueImportFiles]);
+
   const handleSelectLibrary = useCallback((id: string) => {
-    setCollection((prev) => selectLibrary(prev, id));
-    setSelected(new Set());
+    const next = selectLibrary(collectionRef.current, id);
+    collectionRef.current = next;
+    setCollection(next);
+    setSelectedIds([]);
   }, []);
 
   const handleNewLibrary = useCallback(() => {
-    setCollection((prev) => addLibrary(prev, `Library ${prev.libraries.length + 1}`));
-    setSelected(new Set());
+    const previous = collectionRef.current;
+    const next = addLibrary(previous, `Library ${previous.libraries.length + 1}`);
+    collectionRef.current = next;
+    setCollection(next);
+    setSelectedIds([]);
   }, []);
 
   const handleWorkspaceExport = useCallback(async () => {
@@ -387,8 +1227,9 @@ export function App() {
             });
           }
         }
+        collectionRef.current = merged.collection;
         setCollection(merged.collection);
-        setSelected(new Set());
+        setSelectedIds([]);
         pushNotice(
           `Imported ${merged.addedLibraries} librar${merged.addedLibraries === 1 ? 'y' : 'ies'} with ${merged.addedSlides} slide${merged.addedSlides === 1 ? '' : 's'}.`,
         );
@@ -405,12 +1246,16 @@ export function App() {
   );
 
   const handleRenameLibrary = useCallback((id: string, name: string) => {
-    setCollection((previous) => renameLibrary(previous, id, name));
+    const next = renameLibrary(collectionRef.current, id, name);
+    collectionRef.current = next;
+    setCollection(next);
   }, []);
 
   const handleDeleteLibrary = useCallback((id: string) => {
-    setCollection((previous) => removeLibrary(previous, id));
-    setSelected(new Set());
+    const next = removeLibrary(collectionRef.current, id);
+    collectionRef.current = next;
+    setCollection(next);
+    setSelectedIds([]);
   }, []);
 
   const handleDownloadRecovered = useCallback(() => {
@@ -488,16 +1333,132 @@ export function App() {
   }, [pushNotice]);
 
   const openWorkspace = useCallback(() => {
-    setImportOpen(false);
     setExportOpen(false);
+    setTagManagerOpen(false);
+    setSettingsOpen(false);
+    setHistoryOpen(false);
     setWorkspaceOpen(true);
   }, []);
 
-  const openImport = useCallback(() => {
+  const openTagManager = useCallback(() => {
     setExportOpen(false);
     setWorkspaceOpen(false);
-    setImportOpen(true);
+    setSettingsOpen(false);
+    setHistoryOpen(false);
+    setTagManagerOpen(true);
   }, []);
+
+  const openImport = useCallback(() => {
+    importInputRef.current?.click();
+  }, []);
+
+  const openExport = useCallback(() => {
+    setWorkspaceOpen(false);
+    setTagManagerOpen(false);
+    setSettingsOpen(false);
+    setHistoryOpen(false);
+    setExportOpen(true);
+  }, []);
+
+  const selectHeaderTool = useCallback((tool: ToolId) => {
+    setWorkspaceOpen(false);
+    setTagManagerOpen(false);
+    setExportOpen(false);
+    setSettingsOpen(false);
+    setHistoryOpen(false);
+    setActiveTool((current) => toggleTool(current, tool));
+  }, []);
+
+  const toggleSettings = useCallback(() => {
+    setWorkspaceOpen(false);
+    setTagManagerOpen(false);
+    setExportOpen(false);
+    setHistoryOpen(false);
+    setSettingsOpen((previous) => {
+      const next = !previous;
+      if (next) setActiveTool(null);
+      return next;
+    });
+  }, []);
+
+  const toggleHistory = useCallback(() => {
+    setWorkspaceOpen(false);
+    setTagManagerOpen(false);
+    setExportOpen(false);
+    setSettingsOpen(false);
+    setHistoryOpen((previous) => {
+      const next = !previous;
+      if (next) setActiveTool(null);
+      return next;
+    });
+  }, []);
+
+  const handleClassifierSettingsChange = useCallback((next: ClassifierSettings) => {
+    const normalized = normalizeClassifierSettings(next);
+    setActiveClassifierSettings(normalized);
+    setCollection((previous) => ({ ...previous, classifierSettings: normalized }));
+  }, []);
+
+  const handleAssistantBadgeChange = useCallback(
+    (count: number, warning: boolean) => {
+      setAssistantBadge((previous) =>
+        previous.count === count && previous.warning === warning
+          ? previous
+          : { count, warning },
+      );
+    },
+    [],
+  );
+
+  const handleFolderInput = useCallback(
+    (files: readonly File[]) => {
+      const presentations = sortFolderFiles(files);
+      if (presentations.length === 0) {
+        if (files.length > 0) {
+          pushNotice('No .pptx or .pptm presentations were found in that folder.');
+        }
+        return;
+      }
+      queueImportFiles(presentations);
+    },
+    [queueImportFiles, pushNotice],
+  );
+
+  const handleChooseFolder = useCallback(() => {
+    const picker = getDirectoryPicker();
+    if (!picker) {
+      folderInputRef.current?.click();
+      return;
+    }
+    void (async () => {
+      try {
+        const handle = await picker({ mode: 'read' });
+        const presentations = await collectDirectoryPresentations(handle);
+        if (presentations.length === 0) {
+          pushNotice('No .pptx or .pptm presentations were found in that folder.');
+          return;
+        }
+        queueImportFiles(presentations.map((entry) => entry.file));
+      } catch (cause) {
+        if (
+          typeof cause === 'object' &&
+          cause !== null &&
+          'name' in cause &&
+          (cause as { name?: unknown }).name === 'AbortError'
+        ) {
+          return;
+        }
+        pushNotice('Could not read that folder. Check its permissions and try again.', 'error');
+      }
+    })();
+  }, [queueImportFiles, pushNotice]);
+
+  const runNoticeAction = useCallback(() => {
+    if (!notice?.action) return;
+    const action = notice.action;
+    setNotice(null);
+    action.onClick();
+  }, [notice]);
 
   const saveStatus: { label: string; short: string; tone: SaveTone } | null = persistenceOff
     ? { label: 'Session only', short: 'Session', tone: 'local' }
@@ -535,6 +1496,37 @@ export function App() {
       <a className="skip-link" href="#library">
         Skip to slide library
       </a>
+
+      <input
+        ref={importInputRef}
+        id="import-file"
+        type="file"
+        className="sr-only"
+        accept=".pptx,.pptm,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        multiple
+        tabIndex={-1}
+        aria-label="Import presentation files"
+        onChange={(event) => {
+          const files = event.target.files ? Array.from(event.target.files) : [];
+          event.target.value = '';
+          queueImportFiles(files);
+        }}
+      />
+
+      <input
+        ref={folderInputRef}
+        id="import-folder"
+        type="file"
+        className="sr-only"
+        multiple
+        tabIndex={-1}
+        aria-label="Import folder"
+        onChange={(event) => {
+          const files = event.target.files ? Array.from(event.target.files) : [];
+          event.target.value = '';
+          handleFolderInput(files);
+        }}
+      />
 
       <div className={`main${drawerOpen ? ' main--drawer' : ''}`}>
         <header className="header">
@@ -615,26 +1607,87 @@ export function App() {
 
           <button
             type="button"
-            className="btn btn--ghost btn--sm header__import"
-            aria-label="Import"
-            onClick={openImport}
+            className="btn btn--ghost btn--sm header__history"
+            aria-label={`History and trash${(repository.trash?.length ?? 0) > 0 ? `, ${repository.trash?.length} deleted item${repository.trash?.length === 1 ? '' : 's'}` : ''}`}
+            title="History and trash"
+            aria-pressed={historyOpen}
+            aria-expanded={historyOpen}
+            onClick={toggleHistory}
           >
-            <ImportIcon size={16} />
-            <span className="btn__label">Import</span>
+            <HistoryIcon size={16} />
+            <span className="btn__label">History</span>
+            {(repository.trash?.length ?? 0) > 0 ? (
+              <span className="header__history-count" aria-hidden>
+                {repository.trash?.length}
+              </span>
+            ) : null}
+          </button>
+
+          <ImportMenu
+            onImportFiles={openImport}
+            onImportFolder={handleChooseFolder}
+          />
+
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm header__assistant"
+            data-tool="assistant"
+            aria-label={
+              assistantBadge.count > 0
+                ? `Assistant, ${assistantBadge.count} ${
+                    assistantBadge.warning ? 'warning' : 'suggestion'
+                  }${assistantBadge.count === 1 ? '' : 's'}`
+                : 'Assistant'
+            }
+            title="Duplicate review, selection warnings, more-like-this and coverage ideas"
+            aria-pressed={activeTool === 'assistant'}
+            aria-expanded={activeTool === 'assistant'}
+            aria-controls="tools-panel"
+            onClick={() => selectHeaderTool('assistant')}
+          >
+            <SparkleIcon size={16} />
+            <span className="btn__label">Assistant</span>
+            {assistantBadge.count > 0 ? (
+              <span
+                className={`tool-btn__count${
+                  assistantBadge.warning ? ' tool-btn__count--warn' : ''
+                }`}
+                aria-hidden
+              >
+                {assistantBadge.count}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm header__settings"
+            aria-label="Settings"
+            title="Configure the auto classifier"
+            aria-pressed={settingsOpen}
+            aria-expanded={settingsOpen}
+            onClick={toggleSettings}
+          >
+            <SettingsIcon size={16} />
+            <span className="btn__label">Settings</span>
           </button>
 
           <button
             type="button"
             className="btn btn--primary btn--sm header__export"
+            data-tool="shortlist"
             aria-label="Export"
-            onClick={() => {
-              setImportOpen(false);
-              setWorkspaceOpen(false);
-              setExportOpen(true);
-            }}
+            title="Choose and order slides to export"
+            aria-pressed={activeTool === 'shortlist'}
+            aria-expanded={activeTool === 'shortlist'}
+            aria-controls="tools-panel"
+            onClick={() => selectHeaderTool('shortlist')}
           >
             <ExportIcon size={16} />
             <span className="btn__label">Export</span>
+            <span className="header__export-count" aria-hidden>
+              {selectedIds.length}
+            </span>
           </button>
         </header>
 
@@ -650,51 +1703,52 @@ export function App() {
           ) : null}
           <SlidePicker
             repository={repository}
-            slides={slides}
+            results={results}
             selected={selected}
             filter={filter}
             query={query}
             onFilterChange={setFilter}
             onToggle={handleToggle}
-            onToggleTag={handleToggleTag}
-            onClearSelection={() => setSelected(new Set())}
+            onToggleSlides={handleToggleSlides}
+            onClearSelection={handleClearSelection}
             onClearQuery={() => setQuery('')}
             onImport={openImport}
+            onManageTags={openTagManager}
+            onAddTag={handleAddTag}
+            onRemoveTag={handleRemoveTag}
+            onCreateAndAddTag={handleCreateAndAddTag}
+            onAcceptSuggestions={handleAcceptSuggestions}
+            onDismissSuggestions={handleDismissSuggestions}
+            onSetClassification={handleSetClassification}
+            onDeleteSlide={handleDeleteSlide}
+            onDeleteVersion={handleDeleteVersion}
+            onRestoreVersion={handleRestoreVersion}
+            onSplitVersion={handleSplitVersion}
+            onReturnSplit={handleReturnSplit}
+            onMergeSlides={handleMergeDuplicateSlides}
+            onKeepSlidesSeparate={handleKeepSlidesSeparate}
+            selectionOrder={selectedIds}
+            onMoveSelectionItem={handleMoveSelectionItem}
+            onReorderSelection={handleReorderSelection}
+            onAddToSelection={handleAddToSelection}
+            onDeselectSlides={handleDeselectSlides}
+            onExportSelection={openExport}
+            activeTool={activeTool}
+            onActiveToolChange={setActiveTool}
+            onAssistantBadgeChange={handleAssistantBadgeChange}
+            classifierSettings={classifierSettings}
+            drawerOpen={drawerOpen}
           />
         </main>
 
-        <ImportDialog
-          open={importOpen}
-          slideNumbers={repository.slides.map((slide) => ({
-            id: slide.id,
-            number: slide.number,
-            title: slide.versions[slide.versions.length - 1]?.title ?? '',
-          }))}
-          tags={repository.tags}
-          onClose={() => setImportOpen(false)}
-          onImport={handleImport}
-        />
-
         <Drawer open={exportOpen} onClose={() => setExportOpen(false)} labelledBy="export-title">
-          <header className="dialog__head">
-            <span className="dialog__badge">
-              <ExportIcon size={18} />
-            </span>
-            <div className="dialog__heading">
-              <h2 className="dialog__title" id="export-title">
-                Export
-              </h2>
-              <p className="dialog__subtitle">Compose the selected slides into a deck.</p>
-            </div>
-            <button
-              type="button"
-              className="icon-btn dialog__close"
-              aria-label="Close"
-              onClick={() => setExportOpen(false)}
-            >
-              <CloseIcon size={18} />
-            </button>
-          </header>
+          <SidePanelHeader
+            id="export-title"
+            title="Export"
+            subtitle="Compose the selected slides into a deck."
+            icon={<ExportIcon size={18} />}
+            onClose={() => setExportOpen(false)}
+          />
           <div className="drawer__body">
             <ExportPanel
               selectedCount={plan.sourceCount}
@@ -705,30 +1759,20 @@ export function App() {
               onFileNameChange={setFileName}
               onExport={() => void handleExport()}
               exporting={exporting}
+              warnings={exportWarnings}
+              coverageHints={exportCoverageHints}
             />
           </div>
         </Drawer>
 
         <Drawer open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} labelledBy="workspace-title">
-          <header className="dialog__head">
-            <span className="dialog__badge">
-              <ArchiveIcon size={18} />
-            </span>
-            <div className="dialog__heading">
-              <h2 className="dialog__title" id="workspace-title">
-                Workspace
-              </h2>
-              <p className="dialog__subtitle">Back up, restore or share every library.</p>
-            </div>
-            <button
-              type="button"
-              className="icon-btn dialog__close"
-              aria-label="Close"
-              onClick={() => setWorkspaceOpen(false)}
-            >
-              <CloseIcon size={18} />
-            </button>
-          </header>
+          <SidePanelHeader
+            id="workspace-title"
+            title="Workspace"
+            subtitle="Back up, restore or share every library."
+            icon={<ArchiveIcon size={18} />}
+            onClose={() => setWorkspaceOpen(false)}
+          />
           <div className="drawer__body">
             <WorkspacePanel
               libraries={collection.libraries.map((library) => ({
@@ -760,7 +1804,92 @@ export function App() {
             />
           </div>
         </Drawer>
+
+        <Drawer
+          open={tagManagerOpen}
+          onClose={() => setTagManagerOpen(false)}
+          labelledBy="tags-title"
+        >
+          <SidePanelHeader
+            id="tags-title"
+            title="Tags"
+            subtitle="Manage this library's vocabulary and review suggested tags."
+            icon={<SettingsIcon size={18} />}
+            onClose={() => setTagManagerOpen(false)}
+          />
+          <div className="drawer__body">
+            <TagManager
+              tags={repository.tags}
+              slides={repository.slides}
+              suggestions={suggestedTagGroups}
+              onCreate={handleCreateTag}
+              onRename={handleRenameTag}
+              onSetAliases={handleSetTagAliases}
+              onDelete={handleDeleteTag}
+              onAcceptSuggestion={handleAcceptSuggestionGroup}
+              onDismissSuggestion={handleDismissSuggestionGroup}
+              onSuggestForUntagged={handleSuggestForUntagged}
+            />
+          </div>
+        </Drawer>
+        <Drawer
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          labelledBy="settings-title"
+        >
+          <SidePanelHeader
+            id="settings-title"
+            title="Settings"
+            subtitle="Configure the automatic slide classifier."
+            icon={<SettingsIcon size={18} />}
+            onClose={() => setSettingsOpen(false)}
+          />
+          <div className="drawer__body">
+            <SettingsPanel
+              settings={classifierSettings}
+              onChange={handleClassifierSettingsChange}
+            />
+          </div>
+        </Drawer>
+        <Drawer
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          labelledBy="history-title"
+        >
+          <SidePanelHeader
+            id="history-title"
+            title="History"
+            subtitle="Restore deleted slides and versions, or review the changelog."
+            icon={<HistoryIcon size={18} />}
+            onClose={() => setHistoryOpen(false)}
+          />
+          <div className="drawer__body">
+            <HistoryPanel
+              trash={repository.trash ?? []}
+              activity={repository.activity ?? []}
+              historyStatus={historyStatus}
+              onRestore={handleRestoreTrashEntry}
+              onEmptyTrash={handleEmptyTrash}
+              onRevert={handleRevertHistory}
+              onForward={handleForwardHistory}
+            />
+          </div>
+        </Drawer>
       </div>
+
+      {dragActive ? (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay__card">
+            <span className="drop-overlay__icon">
+              <PptxGlyph size={32} />
+            </span>
+            <span className="drop-overlay__title">Drop presentations to import</span>
+            <span className="drop-overlay__hint">
+              .pptx or .pptm · one or several files · files stay on this device
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {notice ? (
         <div
@@ -772,6 +1901,15 @@ export function App() {
             {notice.tone === 'error' ? <AlertIcon size={15} /> : <CheckIcon size={15} strokeWidth={2.6} />}
           </span>
           <span className="toast__text">{notice.message}</span>
+          {notice.action ? (
+            <button
+              type="button"
+              className="toast__action"
+              onClick={runNoticeAction}
+            >
+              {notice.action.label}
+            </button>
+          ) : null}
           <button
             type="button"
             className="toast__close"

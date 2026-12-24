@@ -177,6 +177,57 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+export function OpenIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="M11 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V13" />
+      <path d="M14 4h6v6" />
+      <path d="m20 4-9 9" />
+    </svg>
+  );
+}
+
+export function MoreIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function CompareIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <rect x="3" y="5" width="7" height="14" rx="1.5" />
+      <rect x="14" y="5" width="7" height="14" rx="1.5" />
+      <path d="M10.5 12h3" />
+    </svg>
+  );
+}
+
+export function SplitIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="M6 5v14" />
+      <circle cx="6" cy="6" r="1.8" />
+      <circle cx="6" cy="18" r="1.8" />
+      <path d="M7.8 9c5 0 7 2 7 5" />
+      <circle cx="17" cy="16" r="1.8" />
+    </svg>
+  );
+}
+
+export function SparkleIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="m12 3 2.1 5.4L19.5 10.5l-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1L12 3Z" />
+      <path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" />
+    </svg>
+  );
+}
+
 export function AlertIcon(props: IconProps) {
   return (
     <svg {...svgProps(props)}>
@@ -235,23 +286,39 @@ export function SlideStackIcon(props: IconProps) {
   );
 }
 
-export function SplitIcon(props: IconProps) {
+export function TrashIcon(props: IconProps) {
   return (
     <svg {...svgProps(props)}>
-      <path d="M12 4v6" />
-      <path d="M12 14v6" />
-      <circle cx="12" cy="12" r="2" />
-      <path d="M5 8 2.5 5.5" />
-      <path d="M19 8l2.5-2.5" />
+      <path d="M4 7h16" />
+      <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
+      <path d="m6.5 7 .8 12.1a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7" />
+      <path d="M10 11v5.5M14 11v5.5" />
     </svg>
   );
 }
 
-export function TagIcon(props: IconProps) {
+export function FolderIcon(props: IconProps) {
   return (
     <svg {...svgProps(props)}>
-      <path d="M11.6 3H4v7.6a2 2 0 0 0 .6 1.4l7.4 7.4a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8L12.6 3.6a2 2 0 0 0-1-.6Z" />
-      <circle cx="8" cy="8" r="1.2" />
+      <path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h3.7l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5V7Z" />
+    </svg>
+  );
+}
+
+export function UndoIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="M9 5 4 10l5 5" />
+      <path d="M4 10h9.5a5.5 5.5 0 0 1 0 11H9" />
+    </svg>
+  );
+}
+
+export function RedoIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="m15 5 5 5-5 5" />
+      <path d="M20 10h-9.5a5.5 5.5 0 0 0 0 11H15" />
     </svg>
   );
 }
