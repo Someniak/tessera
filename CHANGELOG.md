@@ -12,41 +12,161 @@ top when cutting a release — do not edit a released section.
 
 ### Features
 
-- Add durable per-library Trash and Changelog with slide/version deletion,
-  restore, permanent Empty trash, and Revert/Forward navigation that stops at
-  permanent-deletion boundaries.
-- Add a slide lightbox with library paging, a version history strip,
-  compare-versions diff highlighting, and restore, split, and return-split
-  version actions.
-- Add duplicate review and merge inside Assistant with persistent keep-separate
-  decisions, plus selection warnings, more-like-this suggestions, coverage
-  ideas, and ordered export composition.
-- Add a unified tag manager with Tags and aggregated Suggestions tabs, a shared
-  tag popover, tag aliases, bulk tagging, and a suggest-tags pass for untagged
-  slides.
-- Add offline role/content classification with evidence, manual Details
-  overrides, Deck/Section filtering, a Hide-boilerplate filter, and configurable
-  boilerplate roles in Settings.
-- Add zero-question folder and multi-file import, strict content-aware version
-  reuse, and deterministic auto-tagging and topic suggestion passes.
-- Add lazy full-text BM25 search, IndexedDB raster thumbnail caching with
-  pre-warming and eviction, and virtualized card rendering with remembered row
-  heights.
+- Add durable per-library **Trash** and **Changelog**: deleting a slide (or its
+  only version) moves the full slide into Trash with an immediate Undo toast;
+  deleting one version moves the current pointer to the nearest active version;
+  restore returns slides to their original position/order, restores versions to
+  their original number or a fresh number if reused, and restores orphaned
+  versions as new single-version slides. Merged-away duplicates also land in
+  Trash. Empty trash permanently removes payloads and records a permanent
+  boundary in the changelog.
+- Add changelog **Revert** and **Forward** navigation: grouped actions step as
+  one operation, rewound entries stay visible as Undone, forward reapplies
+  reverted steps, a new action after reverting starts a new branch, and steps
+  before an Empty trash boundary stay permanently locked. Trash, changelog and
+  revert/forward state persist locally and round-trip through workspace bundles.
+- Add immediate **Undo** actions for imports, duplicate merges, tag-suggest
+  passes, split/return, restores and deletions, restoring the exact previous
+  collection including any tags created or updated by that action.
+- Add the slide **lightbox**: page through the filtered library with arrow keys
+  or previous/next controls, browse the version strip and deck history with
+  per-deck counts and active-deck highlighting, compare any two versions with
+  before/after panes plus matched-shape geometry highlight boxes and a
+  line-level text diff fallback, restore any older version as current without
+  renumbering or deleting newer versions, split a version into a new
+  single-version slide (marking the source moved off in gray and supporting
+  return unless changed/merged), and open the lightbox directly in compare
+  mode from multi-version cards.
+- Add offline **duplicate review and merge** inside Assistant: title-weighted
+  body similarity with deck-aware thresholds, complete-link clustering with
+  boilerplate exclusions, confidence/similarity/shared-term/deck-version
+  provenance and candidate diffs; merge appends duplicate version histories,
+  combines tags/suggestions/dismissals/overrides into one slide; keep-separate
+  persists symmetric exclusions across reloads and workspace bundles.
+- Add the **Selection Assistant**: live toolbar warning badge, more-like-this
+  candidates with match reasons and one-click Add, non-blocking warnings for
+  selected near-duplicates, boilerplate roles and mixed page sizes with resolve
+  hints, missing-tag/salient-phrase coverage ideas with sample Add, deferred
+  duplicate computation and work skipped while closed; the Export drawer
+  surfaces the same warnings/hints without blocking export.
+- Make selection and **export composition** one ordered working set: checking a
+  card appends to order, the Export panel lists the ordered selection, supports
+  drag-and-drop and keyboard move up/down reordering, remove, clear and
+  session-only order without changing pool numbers or slide content.
+- Add the unified **tag manager** and tagging workflow: library-owned tags with
+  aliases, Tags and aggregated Suggestions tabs, suggestion counts/signals and
+  scores, accept/create/dismiss actions, duplicate normalised-name rejection,
+  delete confirmation and complete purge from slides/suggestions/dismissals; a
+  shared tag popover on cards, group headers and bulk selection supports search,
+  partial states, quick create-and-add and up to four suggestions; cards show
+  removable chips (manual vs dashed auto provenance with signal tooltip), bulk
+  and group actions work across selection/groups including Untagged, and
+  Suggest tags for untagged slides runs vocabulary/similarity/topic signals
+  with Undo. All tag vocabulary and provenance persists.
+- Add deterministic offline **slide classification and source context**:
+  version roles (title/agenda/divider/content/closing/legal/team) and content
+  types (text/chart/table/image/kpi/quote) with confidence and evidence
+  signals from OOXML cues, preview geometry, deck position and text patterns;
+  manual Details overrides for role/content type with Reset to Auto; source
+  deck, section, index, deck length and neighbour titles; card meta line and
+  tooltips; Filters popover for Deck and Section plus Hide-boilerplate;
+  Settings configurator for boilerplate roles with Reset defaults. Boilerplate
+  stays searchable while hidden; settings and overrides persist and round-trip.
+- Add zero-question **import** via one header Import menu with Files and
+  recursive Folder scan (`showDirectoryPicker` where available, fallback
+  `webkitdirectory` picker), drag-and-drop, sorted path order, skipping hidden
+  folders, non-presentations and Office temp files; presentation relationship
+  order resolution; content-aware version identity via slide XML part
+  fingerprint plus captured-preview equivalence; automatic version append on
+  high-confidence title/body similarity with deck-aware thresholds and
+  near-tie/exclusion guards; medium-confidence or unmatched slides appended as
+  new; deterministic offline auto-tagging from sections, divider propagation,
+  vocabulary aliases, TF-IDF similarity and corpus topic suggestions without
+  ever auto-creating tags; manual tags win and dismissed suggestions persist;
+  one batch summary toast with Undo for the exact pre-import collection.
+- Add lazy full-text **search** with a cached BM25 index, stopword-only/blank
+  query fast paths, ranked snippets, deferred query input, per-object tokenized
+  text caching and highlights.
+- Add topic extraction as an internal suggestion source: title-weighted
+  TF-IDF salient phrases cached per version, boilerplate/repeated-template
+  suppression, deterministic idempotent suggestions capped per slide, and
+  preservation alongside section/divider/vocabulary/similarity suggestions.
+
+### Storage & performance
+
+- Persist the extended library model in IndexedDB and workspace bundles:
+  trash payloads, changelog activity, history base/cursor snapshots,
+  keep-separate duplicate pairs, classifier settings, tag aliases/provenance/
+  suggestions and version classification/source metadata; workspace import
+  remaps slide and deck ids across trash and history snapshots and bundles
+  decks referenced only by trashed or historical states.
+- Add a disposable per-device raster thumbnail cache in IndexedDB
+  `tessera-thumbnails`: DPR/card-size-aware WebP/JPEG encoding via
+  OffscreenCanvas with canvas fallbacks, cache keys tied to deck/source or
+  slide version content and raster settings, bounded 300-entry/48 MB LRU
+  eviction, bounded hot/warm object-URL memory caches, idle pre-warming with
+  tab-visibility/scroll pausing, and conservative pruning; derived cache data
+  never enters libraries, bundles or sync.
+- Add two-tier thumbnail loading: captured geometry near a 480px window and
+  live rendered raster only near 160px with time-sliced scheduler priority,
+  lazy per-deck package parsing and symbol-bullet normalisation before computed
+  style queries.
+- Add large-library card virtualization: viewport plus adaptive overscan
+  (70% viewport height, clamped 400–800px), row-only mounting in grouped,
+  ungrouped, ranked search, grid and list layouts, measured content signatures,
+  focus/popover pinning, top/bottom spacers and status announcements; persistent
+  bounded 400-entry localStorage row-height LRU avoids reload jumps while fresh
+  measurements win; 48-card paged fallback when observers are unavailable.
+- Keep small libraries fully mounted (virtualization starts above 48 slides)
+  and avoid scroll-heavy paint work via opaque sticky controls, reduced
+  shadows/transforms, passive rAF-throttled scroll tracking, coalesced layout
+  measurement and batched rendering.
 - Structurally share library and trash/changelog history snapshots, bound
   parsed presentation caching with an LRU, and prune unreferenced deck bytes,
   stored deck rows and parsed presentations.
 
 ### Infrastructure
 
-- Add the pure sync folder protocol core for append-only multi-device layers,
-  CRDT snapshots, and content-addressed blobs; it is documented and tested but
-  not yet wired into the browser UI.
+- Add the pure sync folder protocol core in `src/lib/sync/`: strict
+  append-only `tessera-sync/workspaces/<id>/` layout with immutable op layers,
+  compacted CRDT snapshots and SHA-256 content-addressed deck blobs; strict
+  filename scanner that ignores hidden/temp/lock/conflict-copy files; canonical
+  JSON serialisation and deterministic hashing; HLC clocks, OR-Set/LWW folds,
+  partition/reorder/skew/snapshot convergence and format-version compatibility
+  diagnostics; documented in `docs/sync-format.md` and tested with CRDT/fold/
+  directory/soak suites, not yet wired into the browser UI.
 
 ### Refactoring
 
-- Consolidate tool panels into shared responsive side drawers with consistent
-  accessible headers, replacing the old import dialog with the header Import
-  menu.
+- Consolidate tool panels into one shared responsive side drawer with accessible
+  headers and modal/narrow-screen behaviour, replacing the old import dialog
+  with the header Import menu and moving export composition controls into the
+  shared tools surface.
+- Extract pure helper modules for pagination, virtualization, row heights,
+  toolbar state, topics/topic tags, duplicate detection, tags/auto-tagging,
+  classification, text/search, version diffing, thumbnails and sync so UI and
+  tests share deterministic offline logic.
+
+### Fixes
+
+- Show the lightbox delete action for single-version slides so deleting the
+  only version still moves the slide to Trash.
+- Keep small libraries fully mounted by limiting row virtualization to large
+  libraries, and tighten the 900px header layout to prevent horizontal
+  overflow.
+
+### Tests
+
+- Add unit coverage for history trash/revert/forward, duplicates, classifier
+  roles/content types, tags and suggestions, topic extraction, BM25 search,
+  import/ingest/folder scanning, version diff/split/restore, thumbnails/cache,
+  virtualization/row heights, assistant selection logic, and sync HLC/CRDT/fold/
+  directory/soak semantics.
+- Expand Playwright verification across lightbox compare/split/return, ordered
+  export, file/folder import and Undo, tag manager and suggestions, filters,
+  duplicate merge/keep-separate, trash/changelog/revert/forward, assistant
+  warnings/coverage, workspace bundle round-trips, responsive overflow,
+  virtualized large library offloading/focus pinning and IndexedDB persistence.
 
 ## v0.1.4 — 2026-12-11
 
