@@ -232,16 +232,14 @@ export class FileSystemSyncDirectory implements SyncDirectory {
         try {
           await tempHandle.move(fileName);
           return 'created';
-        } catch (error) {
+        } catch {
           const raced = await this.readExisting(directory, fileName);
           if (raced) {
             if (bytesEqual(raced, bytes)) return 'exists';
             throw new ImmutableWriteError(path);
           }
-          if (errorName(error) === 'NotFoundError' || errorName(error) === 'NotAllowedError') {
-            throw error;
-          }
-          // Some implementations expose move() but reject it; fall back below.
+          // Some implementations expose move() but reject it (for example
+          // NotAllowedError on cloud/network folders); fall back below.
         }
       }
       // Fallback for browsers without FileSystemHandle.move(): write the final
