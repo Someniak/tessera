@@ -5,7 +5,7 @@ import type {
   SlideVersion,
   Tag,
 } from './types.ts';
-import { numericSuffix } from './ids.ts';
+import { generatedId, numericSuffix } from './ids.ts';
 import { recordSnapshot } from './history.ts';
 import { activeLibrary, updateActive, type LibraryCollection } from './libraries.ts';
 import { computeAutoTags, dividerTitlesForDeck } from './autotag.ts';
@@ -84,7 +84,7 @@ let counter = 0;
 
 export function createSlideId(): string {
   counter += 1;
-  return `imported-${counter}`;
+  return generatedId('imported', counter);
 }
 
 /** Keeps new slide ids ahead of ids restored from local storage. */

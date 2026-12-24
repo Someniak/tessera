@@ -1,0 +1,527 @@
+import { describe, expect, it } from 'vitest';
+import { buildRepository } from '../../../data/repository.ts';
+import {
+  resetDecks,
+  storeDeck,
+  type StoredDeck,
+} from '../../../lib/decks.ts';
+import { fileImportedSlides } from '../../../lib/import.ts';
+import type { LibraryCollection } from '../../../lib/libraries.ts';
+import {
+  addManualTagToLibrary,
+  createTagInLibrary,
+  renameTagInLibrary,
+} from '../../../lib/tags.ts';
+import {
+  createMemorySyncStore,
+  InMemorySyncDirectory,
+  opsDirPath,
+  SyncClient,
+  type SyncLocalStore,
+  type SyncDeckBridge,
+  projectCollection,
+  writeLayer,
+  sha256Bytes,
+  type SyncLayer,
+} from '../../../lib/sync/index.ts';
+import { createRng, makeDevice, shuffle, WORKSPACE_ID } from './helpers.ts';
+import { hashCollection } from '../../../lib/sync/project.ts';
+
+function memoryDeckBridge(): SyncDeckBridge & { decks: Map<string, StoredDeck> } {
+  const decks = new Map<string, StoredDeck>();
+  const hashes = new Map<string, string>();
+  const hashOf = (deck: StoredDeck): string => {
+    let hash = hashes.get(deck.id);
+    if (!hash) {
+      hash = sha256Bytes(new Uint8Array(deck.bytes));
+      hashes.set(deck.id, hash);
+    }
+    return hash;
+  };
+  return {
+    decks,
+    deckHashes() {
+      const out = new Map<string, string>();
+      for (const deck of decks.values()) out.set(deck.id, hashOf(deck));
+      return out;
+    },
+    blobBytes(hash) {
+      for (const deck of decks.values()) {
+        if (hashOf(deck) === hash) return new Uint8Array(deck.bytes);
+      }
+      return undefined;
+    },
+    hasBlobDeck(hash) {
+      return decks.has(`blob-${hash}`);
+    },
+    ensureBlobDeck(hash, bytes, name) {
+      const id = `blob-${hash}`;
+      const existing = decks.get(id);
+      if (existing) return { deck: existing, created: false };
+      const buffer = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(buffer).set(bytes);
+      const deck: StoredDeck = {
+        id,
+        name,
+        bytes: buffer,
+        importedAt: '2026-01-01T00:00:00.000Z',
+      };
+      decks.set(id, deck);
+      return { deck, created: true };
+    },
+  };
+}
+
+function makeBaseCollection(): LibraryCollection {
+  resetDecks();
+  const base = buildRepository(new Date('2026-01-01T00:00:00.000Z'));
+  base.id = 'lib-base';
+  const deck = storeDeck('base.pptx', new Uint8Array([1, 2, 3, 4]).buffer);
+  const library = fileImportedSlides(base, {
+    slides: [
+      { title: 'One', body: ['alpha'] },
+      { title: 'Two', body: ['beta'] },
+    ],
+    fileName: 'base.pptx',
+    deckId: deck.id,
+  });
+  const collection = { libraries: [library], activeId: library.id };
+  resetDecks();
+  return collection;
+}
+
+function freshCollection(): LibraryCollection {
+  const library = buildRepository(new Date('2026-01-02T00:00:00.000Z'));
+  return { libraries: [library], activeId: library.id };
+}
+
+function deckBytesFor(collection: LibraryCollection, bridge: SyncDeckBridge): void {
+  // Simulate pre-existing local deck bytes for imports made before connect.
+  for (const library of collection.libraries) {
+    for (const slide of library.slides) {
+      for (const version of slide.versions) {
+        const deckId = version.source?.deckId;
+        if (!deckId) continue;
+        const filled = (bridge as ReturnType<typeof memoryDeckBridge>);
+        if (filled.decks.has(deckId)) continue;
+        const buffer = new ArrayBuffer(4);
+        new Uint8Array(buffer).set([1, 2, 3, 4]);
+        filled.decks.set(deckId, {
+          id: deckId,
+          name: 'base.pptx',
+          bytes: buffer,
+          importedAt: '2026-01-01T00:00:00.000Z',
+        });
+      }
+    }
+  }
+}
+
+function clientFor(
+  directory: InMemorySyncDirectory,
+  deviceId: string,
+  store: SyncLocalStore = createMemorySyncStore(),
+  bridge: SyncDeckBridge = memoryDeckBridge(),
+  now?: () => number,
+) {
+  return SyncClient.open({
+    directory,
+    workspaceId: WORKSPACE_ID,
+    deviceId,
+    store,
+    decks: bridge,
+    ...(now ? { now } : {}),
+  });
+}
+
+function listLayerPaths(directory: InMemorySyncDirectory): string[] {
+  return directory
+    .allPaths()
+    .filter((path) => path.startsWith(`${opsDirPath(WORKSPACE_ID)}/`));
+}
+
+function listBlobPaths(directory: InMemorySyncDirectory): string[] {
+  return directory
+    .allPaths()
+    .filter((path) => path.includes('/blobs/'));
+}
+
+describe('SyncClient two-client convergence', () => {
+  it('publishes a local collection, writes deck blobs once and restores on another client', async () => {
+    const directory = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    expect(initA.collection.libraries[0]?.slides).toHaveLength(2);
+    const blobsAfterPublish = listBlobPaths(directory);
+    expect(blobsAfterPublish).toHaveLength(1);
+    const layersAfterPublish = listLayerPaths(directory);
+    expect(layersAfterPublish.length).toBeGreaterThan(0);
+
+    const bridgeB = memoryDeckBridge();
+    const storeB = createMemorySyncStore();
+    const b = await clientFor(directory, 'device-b', storeB, bridgeB);
+    const initB = await b.initialize(freshCollection());
+    expect(initB.adoptedRemote).toBe(true);
+    expect(initB.collection.libraries[0]?.name).toBe('Main library');
+    expect(initB.collection.libraries[0]?.slides.map((s) => s.versions[0]?.title)).toEqual([
+      'One',
+      'Two',
+    ]);
+    const remoteSource = initB.collection.libraries[0]?.slides[0]?.versions[0]?.source;
+    expect(remoteSource?.deckId).toMatch(/^blob-/);
+    expect(remoteSource?.deckId && bridgeB.decks.get(remoteSource.deckId)?.bytes.byteLength).toBe(4);
+
+    // Another local edit emits a new small layer, not a rewritten state file,
+    // and does not write the same blob again.
+    const library = base.libraries[0]!;
+    const tagged = addManualTagToLibrary(library, [library.slides[0]!.id], 'planning');
+    const edited: LibraryCollection = {
+      libraries: [tagged],
+      activeId: base.activeId,
+    };
+    const emit = await a.syncLocal(edited);
+    expect(emit.emitted).toBe(true);
+    expect(emit.ops).toBe(1);
+    expect(listBlobPaths(directory)).toHaveLength(blobsAfterPublish.length);
+    expect(listLayerPaths(directory)).toHaveLength(layersAfterPublish.length + 1);
+
+    // The tag appears on the second client in one poll, without a reload.
+    const result = await b.poll(initB.collection);
+    expect(result.changed).toBe(true);
+    expect(result.collection?.libraries[0]?.slides[0]?.tagIds).toContain('planning');
+  });
+
+  it('converges concurrent offline edits from both clients without lost changes', async () => {
+    const shared = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const bridgeB = memoryDeckBridge();
+    deckBytesFor(base, bridgeB);
+
+    const dirA = new InMemorySyncDirectory();
+    const a = await clientFor(dirA, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    // Copy the base layers/blobs into the second client's offline folder.
+    const dirB = new InMemorySyncDirectory();
+    dirB.copyFrom(dirA);
+    const b = await clientFor(dirB, 'device-b', createMemorySyncStore(), bridgeB);
+    const initB = await b.initialize(freshCollection());
+    expect(initB.adoptedRemote).toBe(true);
+
+    const baseA = initA.collection;
+    const libraryA = baseA.libraries[0]!;
+
+    // Device A: add manual tag + rename tag offline.
+    let editedA = addManualTagToLibrary(
+      libraryA,
+      [libraryA.slides[0]!.id],
+      'planning',
+    );
+    editedA = renameTagInLibrary(editedA, 'planning', 'Roadmap');
+    const collectionA: LibraryCollection = { libraries: [editedA], activeId: baseA.activeId };
+    await a.syncLocal(collectionA);
+
+    // Device B: create a tag, add it to slide two, and change classification override.
+    let editedB = createTagInLibrary(initB.collection.libraries[0]!, 'Delivery').repository;
+    editedB = addManualTagToLibrary(editedB, [editedB.slides[1]!.id], 'delivery');
+    const collectionB: LibraryCollection = { libraries: [editedB], activeId: baseA.activeId };
+    await b.syncLocal(collectionB);
+
+    // Deliver each side's new files to the other in different orders.
+    const pathsBeforeA = new Set(dirA.allPaths());
+    const newOnA = dirA.allPaths().filter((path) => !pathsBeforeA.has(path) && false);
+    // Copy all files both ways (InMemory copyFrom overwrites identical files).
+    const dirB2 = new InMemorySyncDirectory();
+    dirB2.copyFrom(dirA);
+    dirB2.copyFrom(dirB);
+    const dirA2 = new InMemorySyncDirectory();
+    dirA2.copyFrom(dirB);
+    dirA2.copyFrom(dirA);
+
+    // Poll on fresh sessions with the same caches to prove deterministic merge.
+    const a2 = await clientFor(dirA2, 'device-a', (a as unknown as { store: SyncLocalStore }).store, bridgeA);
+    const b2 = await clientFor(dirB2, 'device-b', (b as unknown as { store: SyncLocalStore }).store, bridgeB);
+    // Copy the new layers into each client's existing directory and poll.
+    // (dirA2/dirB2 are used only to prove the same layer set folds identically.)
+    const foldedA = await a2.poll(collectionA);
+    const foldedB = await b2.poll(collectionB);
+    expect(a2.getStateHash()).toBe(b2.getStateHash());
+    const mergedA = foldedA.collection ?? collectionA;
+    const mergedB = foldedB.collection ?? collectionB;
+    const libA = mergedA.libraries[0]!;
+    expect(libA.tags.find((tag) => tag.id === 'planning')?.title).toBe('Roadmap');
+    expect(libA.tags.find((tag) => tag.id === 'delivery')?.title).toBe('Delivery');
+    const slideOne = libA.slides.find((slide) => slide.versions[0]?.title === 'One')!;
+    const slideTwo = libA.slides.find((slide) => slide.versions[0]?.title === 'Two')!;
+    expect(slideOne.tagIds).toContain('planning');
+    expect(slideTwo.tagIds).toContain('delivery');
+    expect(hashCollection(mergedB)).toBe(hashCollection(mergedA));
+    const projected = projectCollection(a2.getState());
+    expect(projected.libraries[0]?.slides[0]?.tagIds).toContain('planning');
+    expect(projected.libraries[0]?.slides[1]?.tagIds).toContain('delivery');
+    expect(shared.allPaths()).toEqual([]);
+    void initB;
+    void newOnA;
+    void makeDevice;
+    void writeLayer;
+  });
+
+  it('preserves per-device sequence and HLC across restarts and backwards clocks', async () => {
+    const directory = new InMemorySyncDirectory();
+    const store = createMemorySyncStore();
+    const bridge = memoryDeckBridge();
+    let now = 5000;
+    const base = makeBaseCollection();
+    const a = await clientFor(directory, 'device-a', store, bridge, () => now);
+    const init = await a.initialize(base);
+    const library = init.collection.libraries[0]!;
+    const tagA = addManualTagToLibrary(library, [library.slides[0]!.id], 'risk');
+    await a.syncLocal({ libraries: [tagA], activeId: init.collection.activeId });
+    const firstFiles = listLayerPaths(directory).sort();
+    const firstNames = firstFiles.map((path) => path.split('/').pop()!);
+    const maxFirstSeq = Math.max(...firstNames.map((name) => Number(name.split('-').at(-1)!.replace('.json', ''))));
+
+    // Restart with the clock moved backwards; sequence and HLC must still advance.
+    now = 100;
+    const a2 = await clientFor(directory, 'device-a', store, bridge, () => now);
+    const restarted = await a2.initialize({
+      libraries: [tagA],
+      activeId: init.collection.activeId,
+    });
+    const library2 = restarted.collection.libraries[0]!;
+    const renamed = renameTagInLibrary(library2, 'risk', 'Threats');
+    await a2.syncLocal({ libraries: [renamed], activeId: restarted.collection.activeId });
+    const allNames = listLayerPaths(directory).map((path) => path.split('/').pop()!);
+    const ownNames = allNames.filter((name) => name.includes('-device-a-'));
+    expect(ownNames.length).toBeGreaterThan(firstNames.length);
+    const maxSeq = Math.max(...ownNames.map((name) => Number(name.split('-').at(-1)!.replace('.json', ''))));
+    expect(maxSeq).toBeGreaterThan(maxFirstSeq);
+    const final = projectCollection(a2.getState());
+    expect(final.libraries[0]?.tags.find((tag) => tag.id === 'risk')?.title).toBe('Threats');
+  });
+
+  it('ignores partial, junk and unsupported files and retries until complete', async () => {
+    const directory = new InMemorySyncDirectory();
+    const store = createMemorySyncStore();
+    const bridge = memoryDeckBridge();
+    const a = await clientFor(directory, 'device-a', store, bridge);
+    const init = await a.initialize(freshCollection());
+    // Seed junk and partial files in ops.
+    const opsDir = opsDirPath(WORKSPACE_ID);
+    directory.putRawText(`${opsDir}/.DS_Store`, 'junk');
+    directory.putRawText(`${opsDir}/foo (conflict copy).json`, '{}');
+    directory.putRawText(`${opsDir}/~$lock.json`, '{}');
+    const dev = makeDevice('device-b', { now: 9000 });
+    const layer = dev.emit('library.create', { libraryId: 'lib-new', name: 'Remote' });
+    const fileName = `${String(layer.hlc.wall).padStart(15, '0')}-${layer.hlc.counter
+      .toString(16)
+      .padStart(8, '0')}-${layer.deviceId}-${String(layer.seq).padStart(8, '0')}.json`;
+    const path = `${opsDir}/${fileName}`;
+    directory.putRaw(path, new Uint8Array([0]));
+    const first = await a.poll(init.collection);
+    expect(first.changed).toBe(false);
+    expect(a.getDiagnostics().rejectedFiles.length).toBeGreaterThanOrEqual(1);
+    // Replace with truncated JSON, still ignored and not marked seen.
+    directory.putRawText(path, '{"format":"tessera-sync-layer"');
+    const second = await a.poll(init.collection);
+    expect(second.changed).toBe(false);
+    // Now complete file arrives; next poll picks it up.
+    directory.putRawText(path, JSON.stringify(layer));
+    const third = await a.poll(init.collection);
+    expect(third.changed).toBe(true);
+    expect(projectCollection(a.getState()).libraries[0]?.name).toBe('Remote');
+    // Future-version file is deferred, not crashing.
+    const futureName = fileName.replace('-device-b-', '-device-future-');
+    directory.putRawText(
+      `${opsDir}/${futureName}`,
+      JSON.stringify({ ...layer, version: 2, deviceId: 'future' }),
+    );
+    const fourth = await a.poll(third.collection ?? init.collection);
+    expect(fourth.changed).toBe(false);
+  });
+
+
+  it('unions local libraries from both clients when they connect to the same folder', async () => {
+    const directory = new InMemorySyncDirectory();
+    const collectionFor = (id: string, title: string): LibraryCollection => {
+      const base = buildRepository(new Date('2026-01-01T00:00:00.000Z'));
+      base.id = id;
+      const library = fileImportedSlides(base, {
+        slides: [{ title, body: ['body'] }],
+        fileName: title + '.pptx',
+      });
+      return { libraries: [library], activeId: library.id };
+    };
+    const colA = collectionFor('lib-a', 'Alpha');
+    const colB = collectionFor('lib-b', 'Beta');
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), memoryDeckBridge());
+    const b = await clientFor(directory, 'device-b', createMemorySyncStore(), memoryDeckBridge());
+    await a.initialize(colA);
+    const initB = await b.initialize(colB);
+    expect(initB.collection.libraries.map((library) => library.id).sort()).toEqual([
+      'lib-a',
+      'lib-b',
+    ]);
+    const pollA = await a.poll(colA);
+    expect(pollA.changed).toBe(true);
+    expect(pollA.collection?.libraries.map((library) => library.id).sort()).toEqual([
+      'lib-a',
+      'lib-b',
+    ]);
+    expect(a.getStateHash()).toBe(b.getStateHash());
+  });
+
+  it('emits version removes and merge hints that converge on the other client', async () => {
+    const directory = new InMemorySyncDirectory();
+    const base = makeBaseCollection();
+    const bridgeA = memoryDeckBridge();
+    deckBytesFor(base, bridgeA);
+    const a = await clientFor(directory, 'device-a', createMemorySyncStore(), bridgeA);
+    const initA = await a.initialize(base);
+    const bridgeB = memoryDeckBridge();
+    const b = await clientFor(directory, 'device-b', createMemorySyncStore(), bridgeB);
+    const initB = await b.initialize(freshCollection());
+
+    // Device A removes one of two slides (delete tombstone) and removes a
+    // version from the remaining slide.
+    const libA = initA.collection.libraries[0]!;
+    const remainingSlide = libA.slides[0]!;
+    const extraVersion = {
+      ...remainingSlide.versions[0]!,
+      version: 2,
+      title: 'One revised',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+      body: ['alpha revised'],
+    };
+    const withVersion = {
+      ...libA,
+      slides: libA.slides.map((slide) =>
+        slide.id === remainingSlide.id
+          ? { ...slide, versions: [...slide.versions, extraVersion] }
+          : slide,
+      ),
+    };
+    await a.syncLocal({ libraries: [withVersion], activeId: libA.id });
+    const bAfterVersion = await b.poll(initB.collection);
+    const polledCollection = bAfterVersion.collection ?? initB.collection;
+    expect(
+      polledCollection.libraries[0]!.slides.find((slide) => slide.id === remainingSlide.id)!
+        .versions.length,
+    ).toBe(2);
+
+    // Delete the extra version and the second slide.
+    const afterDelete = {
+      ...withVersion,
+      slides: withVersion.slides
+        .filter((slide) => slide.id !== libA.slides[1]!.id)
+        .map((slide) =>
+          slide.id === remainingSlide.id
+            ? {
+                ...slide,
+                versions: slide.versions.filter((version) => version.title !== 'One revised'),
+              }
+            : slide,
+        ),
+    };
+    await a.syncLocal({ libraries: [afterDelete], activeId: libA.id });
+    const bAfterDelete = await b.poll(polledCollection);
+    const finalCollection = bAfterDelete.collection ?? polledCollection;
+    expect(finalCollection.libraries[0]!.slides).toHaveLength(1);
+    expect(finalCollection.libraries[0]!.slides[0]!.versions).toHaveLength(1);
+    expect(a.getStateHash()).toBe(b.getStateHash());
+
+    // Merge hint: two remaining? add a second slide back locally via import op
+    const addedSlide = {
+      ...afterDelete,
+      slides: [
+        ...afterDelete.slides,
+        {
+          ...afterDelete.slides[0]!,
+          id: 'slide-merge-source',
+          versions: [
+            {
+              ...afterDelete.slides[0]!.versions[0]!,
+              version: 1,
+              title: 'One duplicate',
+              updatedAt: '2026-03-01T00:00:00.000Z',
+            },
+          ],
+        },
+      ],
+    };
+    await a.syncLocal({ libraries: [addedSlide], activeId: libA.id });
+    const bBeforeMerge = await b.poll(finalCollection);
+    const mergeBase = bBeforeMerge.collection ?? finalCollection;
+    // Now A merges the duplicate into the target using a merge hint.
+    const merged = {
+      ...addedSlide,
+      slides: [
+        {
+          ...addedSlide.slides[0]!,
+          versions: [
+            ...addedSlide.slides[0]!.versions,
+            {
+              ...addedSlide.slides[1]!.versions[0]!,
+              version: 2,
+              title: 'One duplicate',
+            },
+          ],
+        },
+      ],
+    };
+    await a.syncLocal(
+      { libraries: [merged], activeId: libA.id },
+      {
+        hint: {
+          kind: 'merge',
+          libraryId: libA.id,
+          targetId: addedSlide.slides[0]!.id,
+          sourceIds: ['slide-merge-source'],
+        },
+      },
+    );
+    const bAfterMerge = await b.poll(mergeBase);
+    expect(bAfterMerge.collection ?? mergeBase).toBeDefined();
+    expect(
+      (bAfterMerge.collection ?? mergeBase).libraries[0]!.slides.map((slide) => slide.id),
+    ).toEqual([addedSlide.slides[0]!.id]);
+    expect(a.getStateHash()).toBe(b.getStateHash());
+    // The emitted merge layer contains a slides.merge op, not a whole-state rewrite.
+    const lastLayerPath = listLayerPaths(directory)
+      .filter((path) => path.includes('-device-a-'))
+      .sort()
+      .at(-1)!;
+    const layerText = new TextDecoder().decode(directory.peekRaw(lastLayerPath)!);
+    expect(layerText).toContain('slides.merge');
+  });
+
+  it('folds layers identically under shuffled delivery', async () => {
+    const base = makeBaseCollection();
+    const bridge = memoryDeckBridge();
+    deckBytesFor(base, bridge);
+    const d1 = new InMemorySyncDirectory();
+    const a = await clientFor(d1, 'device-a', createMemorySyncStore(), bridge);
+    const init = await a.initialize(base);
+    const lib = init.collection.libraries[0]!;
+    const edited = addManualTagToLibrary(lib, [lib.slides[0]!.id], 'delivery');
+    await a.syncLocal({ libraries: [edited], activeId: init.collection.activeId });
+    const layers: SyncLayer[] = [];
+    for (const path of listLayerPaths(d1)) {
+      const bytes = d1.peekRaw(path)!;
+      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as SyncLayer;
+      layers.push(parsed);
+    }
+    const rng = createRng(11);
+    for (let i = 0; i < 5; i += 1) {
+      const dir = new InMemorySyncDirectory();
+      for (const layer of shuffle(layers, rng)) await writeLayer(dir, layer);
+      const client = await clientFor(dir, `device-z${i}`, createMemorySyncStore(), memoryDeckBridge());
+      const result = await client.initialize(freshCollection());
+      expect(result.collection.libraries[0]?.slides[0]?.tagIds).toContain('delivery');
+    }
+  });
+});

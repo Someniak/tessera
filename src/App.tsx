@@ -19,7 +19,7 @@ import type { SlideRepository } from './lib/types.ts';
 import { buildDeck, downloadBlob } from './lib/download.ts';
 import { SlidePicker, type SelectionFilter } from './components/SlidePicker.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
-import { WorkspacePanel } from './components/WorkspacePanel.tsx';
+import { WorkspacePanel, type SyncFolderInfo } from './components/WorkspacePanel.tsx';
 import { SaveStatusIcon, type SaveTone } from './components/SaveStatus.tsx';
 import { BrandMark } from './components/BrandMark.tsx';
 import { BRAND } from './brand.ts';
@@ -56,6 +56,7 @@ import {
   renameLibrary,
   selectLibrary,
   updateActive,
+  type LibraryCollection,
 } from './lib/libraries.ts';
 import { recordSnapshot } from './lib/history.ts';
 import {
@@ -93,12 +94,15 @@ import { adoptLibraryIds } from './data/repository.ts';
 import {
   clearBackupHandle,
   clearPersistedCollection,
+  clearSyncHandle,
   loadBackupHandle,
+  loadSyncHandle,
   deletePersistedDecks,
   loadPersistedState,
   saveBackupHandle,
   saveCollection,
   saveDeck,
+  saveSyncHandle,
 } from './lib/persistence.ts';
 import {
   pickBackupFile,
@@ -111,6 +115,20 @@ import {
 import { buildWorkspaceBundle, mergeWorkspace, readWorkspaceBundle } from './lib/workspace.ts';
 import { referencedDeckIds } from './lib/workspace-format.ts';
 import { prunePresentationCache } from './lib/render.ts';
+import { setIdNamespace } from './lib/ids.ts';
+import {
+  asSyncDirectoryHandle,
+  createBrowserSyncStore,
+  ensureSyncWorkspace,
+  FileSystemSyncDirectory,
+  getOrCreateDeviceId,
+  pickSyncFolder,
+  querySyncPermission,
+  requestSyncPermission,
+  supportsSyncFolder,
+  SyncClient,
+  type SyncMergeHint,
+} from './lib/sync/index.ts';
 import { createLazySearchIndex, type SlideSearchResult } from './lib/search.ts';
 import {
   pruneThumbnailsForCollection,
@@ -132,6 +150,9 @@ import {
   revertLibraryHistory,
   trashMergedSlides,
 } from './lib/trash.ts';
+
+const SYNC_DEVICE_ID = getOrCreateDeviceId();
+setIdNamespace(SYNC_DEVICE_ID);
 
 interface NoticeAction {
   label: string;
@@ -166,9 +187,24 @@ export function App() {
   const [backupState, setBackupState] = useState<BackupState>('off');
   const [backupWriting, setBackupWriting] = useState(false);
   const [backupSavedAt, setBackupSavedAt] = useState<string | null>(null);
+  const [syncFolder, setSyncFolder] = useState<SyncFolderInfo>(() => ({
+    state: supportsSyncFolder() ? 'off' : 'unsupported',
+    folderName: null,
+    workspaceId: null,
+    lastSyncAt: null,
+    lastError: null,
+  }));
   const [storageIssue, setStorageIssue] = useState<StorageIssue | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const collectionRef = useRef(collection);
+  const syncHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const syncClientRef = useRef<SyncClient | null>(null);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const syncTokenRef = useRef(0);
+  const lastSyncedLocalRef = useRef<LibraryCollection | null>(null);
+  const remoteAppliedRef = useRef<LibraryCollection | null>(null);
+  const syncHintsRef = useRef(new WeakMap<LibraryCollection, SyncMergeHint>());
+  const syncConnectingRef = useRef(false);
   const backupWritingRef = useRef(false);
   const backupPendingRef = useRef(false);
   const backupSuspendedRef = useRef(false);
@@ -327,6 +363,150 @@ export function App() {
     });
   }, [repository.slides]);
 
+  const enqueueSync = useCallback((task: () => Promise<void>): Promise<void> => {
+    const run = syncQueueRef.current.then(task, task);
+    syncQueueRef.current = run.catch(() => {});
+    return run;
+  }, []);
+
+  const applyRemoteCollection = useCallback((next: LibraryCollection): void => {
+    lastSyncedLocalRef.current = next;
+    remoteAppliedRef.current = next;
+    collectionRef.current = next;
+    setCollection(next);
+  }, []);
+
+  const connectSyncFolder = useCallback(
+    async (handle: FileSystemDirectoryHandle): Promise<void> => {
+      if (syncConnectingRef.current) return;
+      syncConnectingRef.current = true;
+      const token = ++syncTokenRef.current;
+      setSyncFolder((previous) => ({
+        ...previous,
+        state: 'syncing',
+        folderName: handle.name,
+        lastError: null,
+      }));
+      try {
+        const directory = new FileSystemSyncDirectory(asSyncDirectoryHandle(handle));
+        const { workspaceId } = await ensureSyncWorkspace(directory, {
+          folderName: handle.name,
+        });
+        if (syncTokenRef.current !== token) return;
+        const client = await SyncClient.open({
+          directory,
+          workspaceId,
+          deviceId: SYNC_DEVICE_ID,
+          store: createBrowserSyncStore(),
+          onDeckEnsured: (deck) => {
+            if (!persistenceOff) void saveDeck(deck).catch(() => {});
+          },
+        });
+        if (syncTokenRef.current !== token) return;
+        syncClientRef.current = client;
+        await enqueueSync(async () => {
+          if (syncTokenRef.current !== token) return;
+          const result = await client.initialize(collectionRef.current);
+          if (syncTokenRef.current !== token) return;
+          applyRemoteCollection(result.collection);
+        });
+        if (syncTokenRef.current !== token) return;
+        setSyncFolder((previous) => ({
+          ...previous,
+          state: 'ready',
+          folderName: handle.name,
+          workspaceId,
+          lastSyncAt: new Date().toISOString(),
+          lastError: null,
+        }));
+      } catch (cause) {
+        if (syncTokenRef.current !== token) return;
+        syncClientRef.current = null;
+        const message =
+          cause instanceof Error ? cause.message : 'Could not connect the sync folder.';
+        setSyncFolder((previous) => ({ ...previous, state: 'error', lastError: message }));
+        pushNotice(
+          'Could not connect the sync folder. Check its permission and try again.',
+          'error',
+        );
+      } finally {
+        syncConnectingRef.current = false;
+      }
+    },
+    [applyRemoteCollection, enqueueSync, persistenceOff, pushNotice],
+  );
+
+  const handleSetupSyncFolder = useCallback(async () => {
+    try {
+      const picked = await pickSyncFolder();
+      if (!picked) return;
+      const handle = picked as unknown as FileSystemDirectoryHandle;
+      syncHandleRef.current = handle;
+      try {
+        await saveSyncHandle(handle);
+      } catch {
+        // Handle is remembered for this session only; sync still works.
+      }
+      await connectSyncFolder(handle);
+      if (syncClientRef.current) pushNotice('Sync folder connected.');
+    } catch {
+      setSyncFolder((previous) => ({
+        ...previous,
+        state: 'error',
+        lastError: 'Could not open that folder. Check its permission and try again.',
+      }));
+      pushNotice('Could not open that sync folder.', 'error');
+    }
+  }, [connectSyncFolder, pushNotice]);
+
+  const handleReconnectSyncFolder = useCallback(async () => {
+    const handle = syncHandleRef.current;
+    if (!handle) return;
+    try {
+      const permission = await requestSyncPermission(asSyncDirectoryHandle(handle));
+      if (permission === 'granted') {
+        await connectSyncFolder(handle);
+        if (syncClientRef.current) pushNotice('Sync folder reconnected.');
+      } else {
+        setSyncFolder((previous) => ({
+          ...previous,
+          state: 'needs-permission',
+          lastError: null,
+        }));
+        pushNotice('Sync folder still needs read/write permission.', 'error');
+      }
+    } catch {
+      setSyncFolder((previous) => ({
+        ...previous,
+        state: 'error',
+        lastError: 'Could not request permission for the sync folder.',
+      }));
+      pushNotice('Could not reconnect the sync folder.', 'error');
+    }
+  }, [connectSyncFolder, pushNotice]);
+
+  const handleDisconnectSyncFolder = useCallback(async () => {
+    syncTokenRef.current += 1;
+    syncClientRef.current = null;
+    syncHandleRef.current = null;
+    lastSyncedLocalRef.current = null;
+    remoteAppliedRef.current = null;
+    syncConnectingRef.current = false;
+    try {
+      await clearSyncHandle();
+    } catch {
+      // Still disconnect for this session if the stored handle cannot be cleared.
+    }
+    setSyncFolder({
+      state: supportsSyncFolder() ? 'off' : 'unsupported',
+      folderName: null,
+      workspaceId: null,
+      lastSyncAt: null,
+      lastError: null,
+    });
+    pushNotice('Sync folder disconnected.');
+  }, [pushNotice]);
+
   const writeBackup = useCallback(
     async (handle: FileSystemFileHandle): Promise<void> => {
       if (backupWritingRef.current) {
@@ -455,6 +635,160 @@ export function App() {
       cancelled = true;
     };
   }, [persistenceOff, storageIssue]);
+
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!supportsSyncFolder()) {
+      setSyncFolder((previous) =>
+        previous.state === 'off' ? { ...previous, state: 'unsupported' } : previous,
+      );
+      return;
+    }
+    if (persistenceOff) return;
+    let cancelled = false;
+    const token = syncTokenRef.current;
+    void (async () => {
+      const handle = await loadSyncHandle();
+      if (cancelled || !handle || syncTokenRef.current !== token) return;
+      syncHandleRef.current = handle;
+      let permission: PermissionState = 'denied';
+      try {
+        permission = await querySyncPermission(asSyncDirectoryHandle(handle));
+      } catch {
+        permission = 'denied';
+      }
+      if (cancelled || syncTokenRef.current !== token) return;
+      if (permission === 'granted') {
+        await connectSyncFolder(handle);
+      } else {
+        setSyncFolder({
+          state: 'needs-permission',
+          folderName: handle.name,
+          workspaceId: null,
+          lastSyncAt: null,
+          lastError: null,
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [connectSyncFolder, hydrated, persistenceOff]);
+
+  // Emit local app mutations (including Undo and workspace imports) as small
+  // immutable layers. Applying remote state sets remoteAppliedRef so it never
+  // feeds back into a new local layer.
+  useEffect(() => {
+    if (!hydrated) return;
+    const client = syncClientRef.current;
+    if (!client) return;
+    if (remoteAppliedRef.current === collection) {
+      remoteAppliedRef.current = null;
+      return;
+    }
+    if (lastSyncedLocalRef.current === collection) return;
+    void enqueueSync(async () => {
+      const activeClient = syncClientRef.current;
+      if (!activeClient) return;
+      const latest = collectionRef.current;
+      if (lastSyncedLocalRef.current === latest) return;
+      const hint = syncHintsRef.current.get(latest);
+      syncHintsRef.current.delete(latest);
+      try {
+        await activeClient.syncLocal(latest, hint ? { hint } : {});
+        if (syncClientRef.current !== activeClient) return;
+        lastSyncedLocalRef.current = latest;
+        setSyncFolder((previous) =>
+          previous.state === 'off' ||
+          previous.state === 'unsupported' ||
+          previous.state === 'needs-permission'
+            ? previous
+            : {
+                ...previous,
+                state: 'ready',
+                lastError: null,
+                lastSyncAt: new Date().toISOString(),
+              },
+        );
+      } catch (cause) {
+        if (syncClientRef.current !== activeClient) return;
+        const message =
+          cause instanceof Error ? cause.message : 'Could not write to the sync folder.';
+        setSyncFolder((previous) => ({ ...previous, state: 'error', lastError: message }));
+      }
+    });
+  }, [collection, enqueueSync, hydrated]);
+
+  // Poll the sync folder while the page is visible and on focus/visibility.
+  useEffect(() => {
+    if (!syncClientRef.current) return;
+    if (
+      syncFolder.state === 'off' ||
+      syncFolder.state === 'unsupported' ||
+      syncFolder.state === 'needs-permission'
+    ) {
+      return;
+    }
+    const runPoll = () => {
+      if (document.visibilityState === 'hidden') return;
+      const activeClient = syncClientRef.current;
+      if (!activeClient) return;
+      void enqueueSync(async () => {
+        if (syncClientRef.current !== activeClient) return;
+        try {
+          const latest = collectionRef.current;
+          if (lastSyncedLocalRef.current !== latest) {
+            const hint = syncHintsRef.current.get(latest);
+            syncHintsRef.current.delete(latest);
+            await activeClient.syncLocal(latest, hint ? { hint } : {});
+            if (syncClientRef.current !== activeClient) return;
+            lastSyncedLocalRef.current = latest;
+          }
+          const result = await activeClient.poll(latest);
+          if (syncClientRef.current !== activeClient) return;
+          if (result.collection) applyRemoteCollection(result.collection);
+          const problem =
+            result.diagnostics.listErrors.length > 0 ||
+            result.diagnostics.readErrors.length > 0;
+          setSyncFolder((previous) => {
+            if (
+              previous.state === 'off' ||
+              previous.state === 'unsupported' ||
+              previous.state === 'needs-permission'
+            ) {
+              return previous;
+            }
+            return {
+              ...previous,
+              state: problem ? 'error' : 'ready',
+              lastError: problem
+                ? 'Some sync files could not be read; retrying on the next check.'
+                : null,
+              lastSyncAt: new Date().toISOString(),
+            };
+          });
+        } catch (cause) {
+          if (syncClientRef.current !== activeClient) return;
+          const message =
+            cause instanceof Error ? cause.message : 'Could not read the sync folder.';
+          setSyncFolder((previous) => ({ ...previous, state: 'error', lastError: message }));
+        }
+      });
+    };
+    const timer = window.setInterval(runPoll, 3000);
+    const onFocus = () => runPoll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runPoll();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [applyRemoteCollection, enqueueSync, syncFolder.state]);
 
   useEffect(() => {
     if (
@@ -1004,6 +1338,12 @@ export function App() {
       );
       const updated = recordSnapshot(repositoryWithTrash, `Merge duplicates: ${title}`);
       const next = updateActive(previous, () => updated);
+      syncHintsRef.current.set(next, {
+        kind: 'merge',
+        libraryId: next.activeId,
+        targetId,
+        sourceIds: result.removedIds,
+      });
       collectionRef.current = next;
       setCollection(next);
 
@@ -1820,6 +2160,10 @@ export function App() {
               onSetupBackup={() => void handleSetupBackup()}
               onReconnectBackup={() => void handleReconnectBackup()}
               onDisableBackup={() => void handleDisableBackup()}
+              sync={syncFolder}
+              onConnectSync={() => void handleSetupSyncFolder()}
+              onReconnectSync={() => void handleReconnectSyncFolder()}
+              onDisconnectSync={() => void handleDisconnectSyncFolder()}
             />
           </div>
         </Drawer>

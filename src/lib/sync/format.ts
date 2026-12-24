@@ -201,6 +201,12 @@ function isValidVersionInput(value: unknown): value is VersionValue {
   if (value.sourceContext !== undefined && !isRecord(value.sourceContext)) {
     return false;
   }
+  if (value.contentHash !== undefined && typeof value.contentHash !== 'string') {
+    return false;
+  }
+  if (value.sourceBlobHash !== undefined && typeof value.sourceBlobHash !== 'string') {
+    return false;
+  }
   return true;
 }
 
@@ -277,6 +283,7 @@ const KNOWN_OP_KINDS: ReadonlySet<string> = new Set<SyncOpKind>([
   'slides.import',
   'slide.delete',
   'slide.version.append',
+  'slide.version.remove',
   'slide.visual.set',
   'slide.imageLabel.set',
   'slide.classification.override',
@@ -342,6 +349,11 @@ function validateKnownPayload(kind: SyncOpKind, payload: unknown): string | unde
       if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
       if (!isNonEmptyString(payload.slideId)) return 'slideId';
       if (!isValidVersionInput(payload.version)) return 'version';
+      return undefined;
+    case 'slide.version.remove':
+      if (!isNonEmptyString(payload.libraryId)) return 'libraryId';
+      if (!isNonEmptyString(payload.slideId)) return 'slideId';
+      if (!isStringArray(payload.observedAddIds)) return 'observedAddIds';
       return undefined;
     case 'slide.classification.override':
       if (!isNonEmptyString(payload.libraryId)) return 'libraryId';

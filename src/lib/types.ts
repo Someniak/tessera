@@ -132,6 +132,8 @@ export interface SlideVersion {
   movedOffTo?: MovedOffVersionInfo | undefined;
   /** Content fingerprint of the source slide XML and its referenced parts. */
   contentHash?: string | undefined;
+  /** SHA-256 of the original deck bytes in the sync blob store. */
+  sourceBlobHash?: string | undefined;
 }
 
 /** Which signal applied, or suggested, a tag during automatic tagging. */

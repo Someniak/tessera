@@ -41,6 +41,11 @@ export interface FoldDiagnostics {
 export interface FoldOptions {
   /** Local active library choice; preserved if it still exists. */
   activeId?: string | undefined;
+  /**
+   * Base CRDT state to fold new layers onto (incremental sessions). Repeated
+   * application of the same layers is idempotent and joins deterministically.
+   */
+  initialState?: SyncState | undefined;
 }
 
 export interface FoldResult {
@@ -158,7 +163,7 @@ export function foldLayerDocuments(
   diagnostics.snapshotsApplied = snapshots.length;
   diagnostics.filesScanned = layers.length + snapshots.length;
 
-  let state = emptySyncState();
+  let state = options.initialState ? cloneJson(options.initialState) : emptySyncState();
   for (const snapshot of sortSnapshots(snapshots)) {
     state = joinSyncState(state, cloneJson(snapshot.state));
   }
@@ -292,7 +297,7 @@ export async function foldSyncDirectory(
 
   diagnostics.snapshotsApplied = snapshots.length;
   diagnostics.layersApplied = layers.length;
-  let state = emptySyncState();
+  let state = options.initialState ? cloneJson(options.initialState) : emptySyncState();
   for (const snapshot of sortSnapshots(snapshots)) {
     state = joinSyncState(state, cloneJson(snapshot.state));
   }

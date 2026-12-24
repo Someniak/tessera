@@ -1,4 +1,6 @@
 import type { StoredDeck } from './decks.ts';
+import { validateSyncState } from './sync/format.ts';
+import type { SyncState } from './sync/state.ts';
 import { stripSnapshots, type LibraryCollection } from './libraries.ts';
 import {
   isLibraryCollection,
@@ -26,6 +28,9 @@ const STATE_STORE = 'state';
 const DECK_STORE = 'decks';
 const COLLECTION_KEY = 'collection';
 const BACKUP_KEY = 'backupHandle';
+const SYNC_HANDLE_KEY = 'syncHandle';
+const SYNC_STATE_PREFIX = 'syncState:';
+const SYNC_STATE_VERSION = 1;
 const SCHEMA_VERSION = 1;
 
 export interface PersistedState {
@@ -189,6 +194,95 @@ export async function clearBackupHandle(): Promise<void> {
   const transaction = db.transaction(STATE_STORE, 'readwrite');
   transaction.objectStore(STATE_STORE).delete(BACKUP_KEY);
   await transactionDone(transaction);
+}
+
+export async function loadSyncHandle(): Promise<FileSystemDirectoryHandle | null> {
+  const db = await openDatabase();
+  if (!db) return null;
+  try {
+    const transaction = db.transaction(STATE_STORE, 'readonly');
+    const value = await asPromise(transaction.objectStore(STATE_STORE).get(SYNC_HANDLE_KEY));
+    return isDirectoryHandle(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSyncHandle(handle: FileSystemDirectoryHandle): Promise<void> {
+  const db = await openDatabase();
+  if (!db) throw new Error('IndexedDB is unavailable');
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  transaction.objectStore(STATE_STORE).put(handle, SYNC_HANDLE_KEY);
+  await transactionDone(transaction);
+}
+
+export async function clearSyncHandle(): Promise<void> {
+  const db = await openDatabase();
+  if (!db) return;
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  transaction.objectStore(STATE_STORE).delete(SYNC_HANDLE_KEY);
+  await transactionDone(transaction);
+}
+
+export interface StoredSyncState {
+  state: SyncState;
+  hash?: string | undefined;
+}
+
+interface SyncStateRecord {
+  version: number;
+  state: SyncState;
+}
+
+export async function loadSyncStateCache(
+  workspaceId: string,
+): Promise<StoredSyncState | null> {
+  const db = await openDatabase();
+  if (!db) return null;
+  try {
+    const transaction = db.transaction(STATE_STORE, 'readonly');
+    const value = await asPromise(
+      transaction.objectStore(STATE_STORE).get(SYNC_STATE_PREFIX + workspaceId),
+    );
+    if (typeof value !== 'object' || value === null) return null;
+    const record = value as Partial<SyncStateRecord>;
+    if (record.version !== SYNC_STATE_VERSION) return null;
+    const parsed = validateSyncState(record.state);
+    return parsed.ok ? { state: parsed.value } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSyncStateCache(
+  workspaceId: string,
+  state: SyncState,
+): Promise<void> {
+  const db = await openDatabase();
+  if (!db) throw new Error('IndexedDB is unavailable');
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  const record: SyncStateRecord = { version: SYNC_STATE_VERSION, state };
+  transaction.objectStore(STATE_STORE).put(record, SYNC_STATE_PREFIX + workspaceId);
+  await transactionDone(transaction);
+}
+
+export async function clearSyncStateCache(workspaceId: string): Promise<void> {
+  const db = await openDatabase();
+  if (!db) return;
+  const transaction = db.transaction(STATE_STORE, 'readwrite');
+  transaction.objectStore(STATE_STORE).delete(SYNC_STATE_PREFIX + workspaceId);
+  await transactionDone(transaction);
+}
+
+function isDirectoryHandle(value: unknown): value is FileSystemDirectoryHandle {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<FileSystemDirectoryHandle>;
+  return (
+    candidate.kind === 'directory' &&
+    typeof candidate.name === 'string' &&
+    typeof candidate.getDirectoryHandle === 'function' &&
+    typeof candidate.getFileHandle === 'function'
+  );
 }
 
 function isStoredCollection(value: unknown): value is StoredCollection {

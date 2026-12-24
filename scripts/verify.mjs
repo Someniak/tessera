@@ -64,6 +64,213 @@ const clearSelection = async () => {
     await card.click();
   }
 };
+const syncRoot = (name) => {
+  const root = path.join(TMP, name);
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.mkdirSync(root, { recursive: true });
+  return root;
+};
+
+const installFakeSyncFolder = async (page, rootDir, folderName = 'Shared Sync') => {
+  await page.exposeFunction('__tesseraSyncFs', async (op, payload) => {
+    const target = payload?.path;
+    if (op === 'kind') {
+      try {
+        const stat = fs.statSync(target);
+        return stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : null;
+      } catch {
+        return null;
+      }
+    }
+    if (op === 'list') {
+      try {
+        return fs
+          .readdirSync(target, { withFileTypes: true })
+          .map((entry) => ({
+            name: entry.name,
+            kind: entry.isDirectory() ? 'directory' : 'file',
+          }))
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      } catch (error) {
+        if (error && error.code === 'ENOENT') return [];
+        throw error;
+      }
+    }
+    if (op === 'read') {
+      try {
+        return fs.readFileSync(target).toString('base64');
+      } catch (error) {
+        if (error && error.code === 'ENOENT') return null;
+        throw error;
+      }
+    }
+    if (op === 'write') {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, Buffer.from(payload.base64, 'base64'));
+      return true;
+    }
+    if (op === 'move') {
+      if (fs.existsSync(payload.to)) {
+        const error = new Error('Target exists');
+        error.name = 'InvalidModificationError';
+        throw error;
+      }
+      fs.renameSync(payload.from, payload.to);
+      return true;
+    }
+    if (op === 'remove') {
+      fs.rmSync(target, { recursive: true, force: true });
+      return true;
+    }
+    if (op === 'mkdir') {
+      fs.mkdirSync(target, { recursive: true });
+      return true;
+    }
+    throw new Error('Unknown fake sync op: ' + op);
+  });
+  await page.addInitScript(({ root, folder }) => {
+    const call = (op, payload) => window.__tesseraSyncFs(op, payload);
+    const toBase64 = (bytes) => {
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(binary);
+    };
+    const fromBase64 = (text) => {
+      const binary = atob(text);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    };
+    const makeError = (name, message) => {
+      const error = new Error(message);
+      error.name = name;
+      return error;
+    };
+    const join = (base, name) => base.replace(/\/+$/, '') + '/' + name;
+    class FakeWritable {
+      constructor(filePath) {
+        this.filePath = filePath;
+        this.parts = [];
+      }
+      async write(data) {
+        if (typeof data === 'string') this.parts.push(new TextEncoder().encode(data));
+        else if (data instanceof Uint8Array) this.parts.push(new Uint8Array(data));
+        else if (data && typeof data.arrayBuffer === 'function') {
+          this.parts.push(new Uint8Array(await data.arrayBuffer()));
+        } else this.parts.push(new Uint8Array(data));
+      }
+      async close() {
+        const total = this.parts.reduce((sum, part) => sum + part.length, 0);
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const part of this.parts) {
+          out.set(part, offset);
+          offset += part.length;
+        }
+        await call('write', { path: this.filePath, base64: toBase64(out) });
+      }
+      async abort() {
+        this.parts = [];
+      }
+    }
+    class FakeFileHandle {
+      constructor(filePath, name) {
+        this.kind = 'file';
+        this.name = name;
+        this.filePath = filePath;
+      }
+      async getFile() {
+        const encoded = await call('read', { path: this.filePath });
+        if (encoded === null) throw makeError('NotFoundError', 'missing file');
+        return new File([fromBase64(encoded)], this.name);
+      }
+      async createWritable() {
+        return new FakeWritable(this.filePath);
+      }
+      async move(newName) {
+        const parent = this.filePath.slice(0, this.filePath.lastIndexOf('/'));
+        const nextPath = join(parent, newName);
+        await call('move', { from: this.filePath, to: nextPath });
+        this.filePath = nextPath;
+        this.name = newName;
+      }
+    }
+    class FakeDirectoryHandle {
+      constructor(dirPath, name) {
+        this.kind = 'directory';
+        this.name = name;
+        this.dirPath = dirPath;
+      }
+      async queryPermission() {
+        return 'granted';
+      }
+      async requestPermission() {
+        return 'granted';
+      }
+      async getDirectoryHandle(name, options = {}) {
+        const dirPath = join(this.dirPath, name);
+        const kind = await call('kind', { path: dirPath });
+        if (kind === 'file') throw makeError('TypeMismatchError', 'not a directory');
+        if (kind === 'directory') return new FakeDirectoryHandle(dirPath, name);
+        if (!options.create) throw makeError('NotFoundError', 'missing directory');
+        await call('mkdir', { path: dirPath });
+        return new FakeDirectoryHandle(dirPath, name);
+      }
+      async getFileHandle(name, options = {}) {
+        const filePath = join(this.dirPath, name);
+        const kind = await call('kind', { path: filePath });
+        if (kind === 'directory') throw makeError('TypeMismatchError', 'not a file');
+        if (kind === 'file') return new FakeFileHandle(filePath, name);
+        if (!options.create) throw makeError('NotFoundError', 'missing file');
+        return new FakeFileHandle(filePath, name);
+      }
+      async removeEntry(name) {
+        await call('remove', { path: join(this.dirPath, name) });
+      }
+      async *entries() {
+        const entries = await call('list', { path: this.dirPath });
+        for (const entry of entries) {
+          const entryPath = join(this.dirPath, entry.name);
+          yield [
+            entry.name,
+            entry.kind === 'directory'
+              ? new FakeDirectoryHandle(entryPath, entry.name)
+              : new FakeFileHandle(entryPath, entry.name),
+          ];
+        }
+      }
+    }
+    window.showDirectoryPicker = async () => new FakeDirectoryHandle(root, folder);
+  }, { root: rootDir, folder: folderName });
+};
+
+const listFilesRecursive = (root) => {
+  const out = [];
+  const walk = (dir, prefix) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? prefix + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), rel);
+      else out.push(rel);
+    }
+  };
+  walk(root, '');
+  return out.sort();
+};
+
+const waitForCards = async (page, titles, timeout = 12_000) => {
+  await page.waitForFunction(
+    (expected) => {
+      const names = [...document.querySelectorAll('.card__name')].map((el) => el.textContent?.trim());
+      return expected.every((title) => names.includes(title));
+    },
+    titles,
+    { timeout },
+  );
+};
+
 const openFilters = async () => {
   const trigger = page.locator('.filters-trigger');
   if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
@@ -80,6 +287,7 @@ const toolsButton = (tool) => toolButton(page, tool);
 const openTool = (tool) => openToolPanel(page, tool);
 
 const twoPath = await writeDeck('two-slides', ['New Topic', 'Second Topic']);
+const syncBPath = await writeDeck('sync-b', ['Alpha', 'Beta']);
 const allRevisedPath = await writeDeck('all-revised', ALL_TITLES, true);
 
 // ---------- selection behaviour ----------
@@ -2247,6 +2455,207 @@ page.once('dialog', async (dialog) => {
 await page.getByRole('button', { name: 'Start fresh' }).click();
 await page.waitForSelector('.storage-banner', { state: 'detached' });
 check('start fresh clears the storage warning', (await page.locator('.storage-banner').count()) === 0);
+
+// ---------- sync folder UI and two-profile convergence ----------
+{
+  // Unsupported browser fallback (no File System Access API).
+  const unsupportedContext = await browser.newContext({ viewport: { width: 1600, height: 980 } });
+  const unsupportedPage = await unsupportedContext.newPage();
+  const unsupportedErrors = [];
+  unsupportedPage.on('pageerror', (e) => unsupportedErrors.push(e.message));
+  await unsupportedPage.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      value: undefined,
+      configurable: true,
+    });
+  });
+  await unsupportedPage.goto(URL, { waitUntil: 'load' });
+  await unsupportedPage.waitForSelector('.header');
+  await unsupportedPage.getByRole('button', { name: /Workspace and backup/ }).click();
+  await unsupportedPage.waitForSelector('#sync-folder-title');
+  const syncSection = unsupportedPage.locator('section[aria-labelledby="sync-folder-title"]');
+  check(
+    'sync folder shows a clear unsupported-browser fallback',
+    /desktop Chromium browser/.test(await syncSection.innerText()) &&
+      (await syncSection.getByRole('button', { name: /Choose sync folder/ }).count()) === 0 &&
+      (await unsupportedPage.getByRole('button', { name: /Download workspace/ }).count()) === 1,
+    await syncSection.innerText(),
+  );
+  check('unsupported sync page has no errors', unsupportedErrors.length === 0, unsupportedErrors.join(';'));
+  await unsupportedContext.close();
+
+  // Picker failure shows the error state with recovery.
+  const errorContext = await browser.newContext({ viewport: { width: 1600, height: 980 } });
+  const errorPage = await errorContext.newPage();
+  await errorPage.addInitScript(() => {
+    window.showDirectoryPicker = async () => {
+      throw new Error('folder unavailable');
+    };
+  });
+  await errorPage.goto(URL, { waitUntil: 'load' });
+  await errorPage.waitForSelector('.header');
+  await errorPage.getByRole('button', { name: /Workspace and backup/ }).click();
+  await errorPage.waitForSelector('#sync-folder-title');
+  await errorPage.locator('section[aria-labelledby="sync-folder-title"]').getByRole('button', { name: /Choose sync folder/ }).click();
+  await errorPage.waitForFunction(() =>
+    /Sync error/.test(
+      document.querySelector('section[aria-labelledby="sync-folder-title"]')?.textContent ?? '',
+    ),
+  );
+  check(
+    'sync folder shows an error state with reconnect and disconnect controls',
+    (await errorPage.locator('section[aria-labelledby="sync-folder-title"]').getByRole('button', { name: 'Disconnect' }).count()) === 1 &&
+      /Sync error/.test(await errorPage.locator('section[aria-labelledby="sync-folder-title"]').innerText()),
+    await errorPage.locator('section[aria-labelledby="sync-folder-title"]').innerText(),
+  );
+  await errorContext.close();
+
+  // Two isolated profiles sharing a fake sync folder via the verify harness.
+  const sharedRoot = syncRoot('sync-folder');
+  const contextA = await browser.newContext({ viewport: { width: 1600, height: 980 } });
+  const contextB = await browser.newContext({ viewport: { width: 1600, height: 980 } });
+  const pageA = await contextA.newPage();
+  const pageB = await contextB.newPage();
+  const syncErrors = [];
+  for (const [label, p] of [['A', pageA], ['B', pageB]]) {
+    p.on('pageerror', (e) => syncErrors.push(label + ':' + e.message));
+    p.on('console', (m) => m.type() === 'error' && syncErrors.push(label + ':' + m.text()));
+  }
+  await installFakeSyncFolder(pageA, sharedRoot, 'Shared Sync');
+  await installFakeSyncFolder(pageB, sharedRoot, 'Shared Sync');
+  await pageA.goto(BASE, { waitUntil: 'load' });
+  await pageB.goto(BASE, { waitUntil: 'load' });
+  await pageA.waitForSelector('.header');
+  await pageB.waitForSelector('.header');
+
+  const connectSync = async (p) => {
+    await p.getByRole('button', { name: /Workspace and backup/ }).click();
+    await p.waitForSelector('#sync-folder-title');
+    const section = p.locator('section[aria-labelledby="sync-folder-title"]');
+    await section.getByRole('button', { name: /Choose sync folder/ }).click();
+    await p.waitForFunction(() => {
+      const el = document.querySelector('section[aria-labelledby="sync-folder-title"]');
+      return /Connected/.test(el?.textContent ?? '');
+    }, undefined, { timeout: 15_000 });
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.drawer', { state: 'detached' });
+  };
+  const disconnectSync = async (p) => {
+    await p.getByRole('button', { name: /Workspace and backup/ }).click();
+    await p.waitForSelector('#sync-folder-title');
+    const section = p.locator('section[aria-labelledby="sync-folder-title"]');
+    await section.getByRole('button', { name: 'Disconnect' }).click();
+    await p.waitForFunction(() => {
+      const el = document.querySelector('section[aria-labelledby="sync-folder-title"]');
+      return /Choose sync folder/.test(el?.textContent ?? '');
+    });
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.drawer', { state: 'detached' });
+  };
+
+  // Establish the shared empty library first so both profiles join the same
+  // library id, then disconnect to simulate offline work.
+  await connectSync(pageA);
+  await connectSync(pageB);
+  await disconnectSync(pageA);
+  await disconnectSync(pageB);
+  const filesAfterBase = listFilesRecursive(sharedRoot);
+  check(
+    'sync folder uses the strict tessera-sync layout with manifest and ops',
+    filesAfterBase.some((entry) => /tessera-sync\/workspaces\/[^/]+\/manifest\.json$/.test(entry)) &&
+      filesAfterBase.some((entry) => /\/ops\/[^/]+\.json$/.test(entry)),
+    filesAfterBase.join(','),
+  );
+
+  // Offline edits on both sides while disconnected.
+  await pageA.locator('#import-file').setInputFiles(twoPath);
+  await waitForCards(pageA, ['New Topic', 'Second Topic']);
+  await pageB.locator('#import-file').setInputFiles(syncBPath);
+  await waitForCards(pageB, ['Alpha', 'Beta']);
+  const tagCard = async (p, title, tagName) => {
+    const card = p.locator('.card').filter({
+      has: p.locator('.card__name', { hasText: new RegExp('^' + title + '$') }),
+    });
+    await card.getByRole('button', { name: 'Edit tags for ' + title }).click();
+    const popover = card.locator('.tag-picker__popover');
+    await popover.waitFor();
+    await popover.getByRole('textbox', { name: 'New tag name' }).fill(tagName);
+    await popover.getByRole('button', { name: 'Create and add' }).click();
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(120);
+  };
+  await tagCard(pageA, 'New Topic', 'SyncAlpha');
+  await tagCard(pageB, 'Alpha', 'SyncBeta');
+
+  // Reconnect: pending offline edits are emitted as new layers, remote layers
+  // fold into both live UIs without reload.
+  await connectSync(pageA);
+  await connectSync(pageB);
+  await waitForCards(pageA, ['New Topic', 'Second Topic', 'Alpha', 'Beta']);
+  await waitForCards(pageB, ['New Topic', 'Second Topic', 'Alpha', 'Beta']);
+  await pageA.waitForFunction(() => {
+    const names = [...document.querySelectorAll('.card__tag')].map((el) => el.textContent?.trim());
+    return names.includes('SyncAlpha') && names.includes('SyncBeta');
+  }, undefined, { timeout: 15_000 });
+  await pageB.waitForFunction(() => {
+    const names = [...document.querySelectorAll('.card__tag')].map((el) => el.textContent?.trim());
+    return names.includes('SyncAlpha') && names.includes('SyncBeta');
+  }, undefined, { timeout: 15_000 });
+  check(
+    'two isolated profiles converge to the same library after offline edits',
+    (await pageA.locator('.card').count()) === 4 &&
+      (await pageB.locator('.card').count()) === 4 &&
+      (await pageA.locator('.card__tag', { hasText: 'SyncAlpha' }).count()) === 1 &&
+      (await pageA.locator('.card__tag', { hasText: 'SyncBeta' }).count()) === 1 &&
+      (await pageB.locator('.card__tag', { hasText: 'SyncAlpha' }).count()) === 1 &&
+      (await pageB.locator('.card__tag', { hasText: 'SyncBeta' }).count()) === 1,
+  );
+
+  // A live edit on B propagates to A through polling/focus without reload.
+  await tagCard(pageB, 'Beta', 'SyncLive');
+  await pageA.waitForFunction(() => {
+    const names = [...document.querySelectorAll('.card__tag')].map((el) => el.textContent?.trim());
+    return names.includes('SyncLive');
+  }, undefined, { timeout: 15_000 });
+  check(
+    'live edits propagate to the other open profile without reload',
+    (await pageA.locator('.card__tag', { hasText: 'SyncLive' }).count()) === 1,
+  );
+
+  const syncFiles = listFilesRecursive(sharedRoot);
+  const layoutOk = syncFiles.every(
+    (entry) =>
+      /tessera-sync\/workspaces\/[^/]+\/(manifest\.json|ops\/[^/]+\.json|blobs\/[0-9a-f]{64}\.pptx)$/.test(entry),
+  );
+  const blobFiles = syncFiles.filter((entry) => /\/blobs\//.test(entry));
+  check(
+    'sync folder contains only immutable layers, blobs and manifest (no conflict/temp files)',
+    layoutOk &&
+      blobFiles.length >= 2 &&
+      !syncFiles.some((entry) => /\.tmp$|conflict|\(1\)/i.test(entry)),
+    syncFiles.join(','),
+  );
+  const deckCountA = await pageA.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const open = indexedDB.open('tessera');
+        open.onsuccess = () => {
+          const request = open.result.transaction('decks', 'readonly').objectStore('decks').count();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => resolve(-1);
+        };
+        open.onerror = open.onblocked = () => resolve(-1);
+      }),
+  );
+  check(
+    'synced deck bytes are restored locally for preview/export',
+    deckCountA >= 2,
+    String(deckCountA),
+  );
+  check('sync pages have no errors', syncErrors.length === 0, syncErrors.join(';'));
+  await contextA.close();
+  await contextB.close();
+}
 
 check('no page errors', errors.length === 0, errors.join(' ; '));
 

@@ -29,6 +29,9 @@ export interface VersionInput {
   source?: SlideSource | undefined;
   classification?: VersionClassification | undefined;
   sourceContext?: SlideSourceContext | undefined;
+  contentHash?: string | undefined;
+  /** SHA-256 of the source deck's content-addressed blob, when available. */
+  sourceBlobHash?: string | undefined;
 }
 
 export interface SlideImportInput {
@@ -53,6 +56,11 @@ export interface OpPayloadMap {
     libraryId: string;
     slideId: string;
     version: VersionInput;
+  };
+  'slide.version.remove': {
+    libraryId: string;
+    slideId: string;
+    observedAddIds: string[];
   };
   'slide.visual.set': {
     libraryId: string;

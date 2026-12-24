@@ -1,6 +1,6 @@
 import { BRAND } from '../brand.ts';
 import type { SlideRepository, Tag } from '../lib/types.ts';
-import { numericSuffix } from '../lib/ids.ts';
+import { generatedId, numericSuffix } from '../lib/ids.ts';
 
 /**
  * Topic tags available for filing slides. These are library configuration, not
@@ -22,7 +22,7 @@ export function adoptLibraryIds(ids: readonly string[]): void {
 
 export function createLibraryId(): string {
   counter += 1;
-  return `library-${counter}`;
+  return generatedId('library', counter);
 }
 
 /**
