@@ -33,6 +33,14 @@ export function snapshot(
   };
 }
 
+/**
+ * Legacy snapshot helpers (`snapshot`, `recordSnapshot`, `restoreSnapshot`) are
+ * kept for API/test compatibility only. The app no longer appends
+ * `library.snapshots`: changelog `activity[].history` plus
+ * `historyBase`/`historyCursor` handle revert/forward and are persisted and
+ * synced. Nothing reads in-memory library snapshots.
+ */
+
 /** The current content hash, whether or not it has been snapshotted yet. */
 export function currentHash(repository: SlideRepository): string {
   const exclusions = normalizeDuplicateExclusions(
@@ -42,7 +50,10 @@ export function currentHash(repository: SlideRepository): string {
   return hashSlides(repository.slides, exclusions);
 }
 
-/** Records the current state as a new history entry. */
+/**
+ * Legacy helper: records the current state as a new snapshot entry. App
+ * mutations and imports no longer call this; see the note above.
+ */
 export function recordSnapshot(
   repository: SlideRepository,
   message: string,

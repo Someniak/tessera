@@ -6,8 +6,9 @@ import type { AutoTagSettings } from './autotag.ts';
 /**
  * The app can hold several independent libraries. The collection tracks them
  * all plus which one is on screen. Switching library only changes the active
- * id — each library keeps its own slides, tags and snapshot history, so nothing
- * is shared or copied between them.
+ * id — each library keeps its own slides, tags and activity history, so nothing
+ * is shared or copied between them. `snapshots` stays [] for compatibility;
+ * revert/forward uses changelog activity states instead.
  */
 export interface LibraryCollection {
   libraries: SlideRepository[];
@@ -24,9 +25,9 @@ export function createCollection(now: Date = new Date()): LibraryCollection {
 }
 
 /**
- * Copies a collection without in-memory snapshot history. Snapshots duplicate
- * preview data and no UI reads them, so persistence and workspace bundles drop
- * them rather than carrying the cost.
+ * Copies a collection with legacy in-memory snapshot arrays cleared. The app
+ * no longer records them, but persistence and workspace bundles stay defensive
+ * for older in-memory values.
  */
 export function stripSnapshots(collection: LibraryCollection): LibraryCollection {
   return {

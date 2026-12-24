@@ -239,7 +239,7 @@ deterministic id. Manual tags and dismissals always win, re-runs are idempotent,
 and suggestions from section, divider, vocabulary and similarity signals are
 preserved when topic suggestions merge in. The import auto-tag pass stays
 synchronous so `applyImportBatch` can return the exact previous collection for
-atomic Undo and one deterministic snapshot; to keep that path fast it reuses
+atomic Undo and one deterministic changelog action; to keep that path fast it reuses
 per-version weighted text counts, prepared vocabulary-name tokens and a
 precomputed TF-IDF similarity corpus, and only re-runs topic extraction when the
 slide versions actually change.
@@ -436,7 +436,7 @@ for create, rename, aliases and delete (purging slides, suggestions and
 dismissals), and **Suggestions** for the aggregated review inbox with slide
 counts, signal/score tooltips, Accept/Create and Dismiss. A **Suggest tags for
 slides needing review** action runs vocabulary/similarity plus the topic pass
-on slides with no applied tags, records a snapshot and offers Undo; it only
+on slides with no applied tags, records a changelog action and offers Undo; it only
 applies existing matching tags and stores everything else as suggestions. Bulk
 tag actions work on the current selection and on any group header (including
 **Needs review**). All tag vocabulary and slide provenance changes persist
@@ -457,7 +457,9 @@ Two different guarantees, stated plainly:
   package with [`@aiden0z/pptx-renderer`](https://github.com/aiden0z/pptx-renderer),
   a pure-JavaScript HTML/SVG renderer. It handles themes, masters, grouped
   shapes, images, tables, charts and SmartArt fallbacks, but text shaping and
-  exotic effects can differ from PowerPoint by a few pixels. The preview is an
+  exotic effects can differ from PowerPoint by a few pixels. Embedded preview
+media is downscaled (max 640px long edge) before storage while original deck
+bytes stay untouched for lossless export and thumbnails. The preview is an
   honest approximation; the export is the source of truth.
 
 No WebAssembly, no cloud service and no native helper are required. Symbol-font
@@ -487,7 +489,7 @@ src/
     workspace-worker.ts      off-main-thread workspace zip worker
     ids.ts                   id-suffix helper for storage hydration
     decks.ts                 in-memory deck store, hydrated from IndexedDB
-    history.ts               hash-based snapshots and library restore
+    history.ts               content hashing and legacy snapshot helpers
     trash.ts                 soft delete, trash restore, empty trash, changelog
     hash.ts                  content fingerprint for a library state
     selection.ts             selection, tag toggling, deck composition
@@ -563,9 +565,10 @@ and accessible name. Clicking it opens the Workspace panel, where sync folder
 status is shown alongside its connect/reconnect/disconnect controls. The icon
 is a check or alert, so status is readable without distinguishing red from
 green. Selection, its order,
-filters and the export file name are session-only. Library snapshots are not
-persisted yet: no UI reads them and they duplicate preview data (see
-[todo.md](todo.md)).
+filters and the export file name are session-only. Library snapshots are no
+longer recorded or persisted: changelog activity history plus the history base/
+cursor drive revert/forward, and captured preview images are downscaled to a
+bounded size before storage (see [todo.md](todo.md)).
 
 If the stored record cannot be read, the app does **not** overwrite it. It
 shows a banner with **Download stored data** and **Start fresh**, and local
@@ -615,14 +618,22 @@ API.
 
 ### Library history is content-addressed
 
-There is no visible version counter on a library. Instead, every state is
-captured as a **snapshot** carrying a short content hash (like a git commit),
-computed from the slides, their ids, order, tags, tag provenance/suggestions
-and version bodies. Importing a
-deck, restoring a slide version, or restoring a snapshot records a new snapshot.
-Restoring a whole library rewinds the pool to an earlier snapshot and appends
-that restore as another snapshot, so history is append-only and undoable. Slide
-version numbers still drive the per-slide diff in the Versions view.
+There is no visible version counter on a library. Content hashes computed from
+the slides, their ids, order, tags, tag provenance/suggestions and version
+bodies identify states. Every mutating action (import, delete/restore, version
+restore, split/return, merge, tag or settings change) records a changelog entry
+whose `history` captures the resulting state, with `historyBase` and
+`historyCursor` covering the start of the log and reverted/forward positions;
+revert and forward step through those states and the cursor/activity metadata
+persist and sync. Slide version numbers still drive the per-slide diff in the
+Versions view.
+
+Captured preview media is downscaled before storage to at most 640px on its
+long edge (WebP preferred, JPEG/PNG fallback, aspect ratio preserved; small,
+vector, unsupported or no-canvas cases stay verbatim). The original `.pptx`
+bytes remain untouched for lossless export and thumbnails. Legacy in-memory
+`library.snapshots` are no longer recorded, stay `[]` for compatibility, and
+the snapshot helpers remain exported only for older callers and tests.
 
 
 ### Sync folder protocol

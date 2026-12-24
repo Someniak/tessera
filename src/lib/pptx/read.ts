@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { ImportedSlide } from '../types.ts';
 import { parseColorMap, parseSlidePreview, parseThemeColors } from './preview.ts';
+import { encodePreviewImage } from './preview-image.ts';
 import { chartTypesFromXml, collectSlideCues } from './cues.ts';
 import { hashContentBytes } from '../hash.ts';
 
@@ -259,7 +260,8 @@ async function slideMediaMap(
     if (!mime) continue;
     const media = zip.file(rel.path);
     if (!media) continue;
-    out.set(rel.id, `data:${mime};base64,${await media.async('base64')}`);
+    const bytes = await media.async('uint8array');
+    out.set(rel.id, await encodePreviewImage(bytes, mime));
   }
   return out;
 }
