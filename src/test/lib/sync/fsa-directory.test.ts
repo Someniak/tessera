@@ -48,6 +48,7 @@ class FakeFileHandle implements SyncFileHandleLike {
     public parent: FakeDirectoryHandle,
     bytes?: Uint8Array,
     private readonly allowMove = true,
+    private readonly moveErrorName?: string,
   ) {
     this.bytes = bytes ?? new Uint8Array();
   }
@@ -61,6 +62,9 @@ class FakeFileHandle implements SyncFileHandleLike {
     return new FakeWritable(this);
   }
   async move(newName: string): Promise<void> {
+    if (this.moveErrorName) {
+      throw Object.assign(new Error('move rejected'), { name: this.moveErrorName });
+    }
     if (!this.allowMove) throw new Error('move unsupported');
     if (this.parent.files.has(newName) || this.parent.dirs.has(newName)) {
       throw Object.assign(new Error('exists'), { name: 'InvalidModificationError' });
@@ -77,6 +81,7 @@ class FakeDirectoryHandle implements SyncDirectoryHandleLike {
   dirs = new Map<string, FakeDirectoryHandle>();
   permission: PermissionState = 'granted';
   allowMove = true;
+  moveErrorName?: string | undefined;
   constructor(public name = 'tessera-sync-folder') {}
   async getDirectoryHandle(
     name: string,
@@ -89,6 +94,8 @@ class FakeDirectoryHandle implements SyncDirectoryHandleLike {
     }
     const created = new FakeDirectoryHandle(name);
     created.permission = this.permission;
+    created.allowMove = this.allowMove;
+    created.moveErrorName = this.moveErrorName;
     this.dirs.set(name, created);
     return created;
   }
@@ -101,7 +108,13 @@ class FakeDirectoryHandle implements SyncDirectoryHandleLike {
     if (!options?.create) {
       throw Object.assign(new Error(`missing ${name}`), { name: 'NotFoundError' });
     }
-    const file = new FakeFileHandle(name, this, undefined, this.allowMove);
+    const file = new FakeFileHandle(
+      name,
+      this,
+      undefined,
+      this.allowMove,
+      this.moveErrorName,
+    );
     this.files.set(name, file);
     return file;
   }
@@ -167,6 +180,18 @@ describe('FileSystemSyncDirectory adapter', () => {
     const bytes = new TextEncoder().encode('{"ok":true}');
     expect(await adapter.writeImmutable(path, bytes)).toBe('created');
     expect(Array.from(await adapter.read(path) ?? [])).toEqual(Array.from(bytes));
+    expect(root.allPaths().some((entry) => entry.includes('.tmp'))).toBe(false);
+  });
+
+  it('falls back to direct writes when move() rejects with NotAllowedError', async () => {
+    const root = new FakeDirectoryHandle();
+    root.moveErrorName = 'NotAllowedError';
+    const adapter = new FileSystemSyncDirectory(root);
+    const path = `${opsDirPath(WORKSPACE_ID)}/move-denied.json`;
+    const bytes = new TextEncoder().encode('{"ok":true}');
+    expect(await adapter.writeImmutable(path, bytes)).toBe('created');
+    expect(Array.from(await adapter.read(path) ?? [])).toEqual(Array.from(bytes));
+    expect(await adapter.writeImmutable(path, bytes)).toBe('exists');
     expect(root.allPaths().some((entry) => entry.includes('.tmp'))).toBe(false);
   });
 

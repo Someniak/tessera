@@ -271,6 +271,10 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Fall back to direct sync-folder writes when `FileSystemFileHandle.move()`
+  rejects with `NotAllowedError` (seen on some OneDrive/cloud folders) instead
+  of surfacing a Sync error; the staged temp file is removed and create-only
+  semantics still hold.
 - Condense the Settings drawer: boilerplate roles render in a compact
   two-column checkbox grid with descriptions moved to tooltips/screen-reader
   text, shorter hints, tighter card spacing and a smaller ignored-names field,
