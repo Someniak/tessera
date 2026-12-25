@@ -1627,6 +1627,7 @@ check(
   `${focusedMenuOption} :: ${menuFocusReturned}`,
 );
 
+const filterGroupBefore = await page.locator('.toolbar__filter-group').boundingBox();
 {
   await openFilterMenu('tag');
   await toggleFilterMenuOption('tag', 'planning');
@@ -1640,11 +1641,16 @@ check(
     await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText(),
   );
   await closeFilterMenu();
+  const filterGroupAfter = await page.locator('.toolbar__filter-group').boundingBox();
   check(
-    'multi-select tag facet matches any selected tag',
+    'multi-select tag facet matches any selected tag without moving the filter menu',
     (await cards()) === 6 &&
-      (await page.locator('.toolbar__clear-filters').count()) === 1,
-    `${await cards()} cards`,
+      (await page.locator('.toolbar__clear-filters').isEnabled()) &&
+      filterGroupBefore !== null &&
+      filterGroupAfter !== null &&
+      Math.abs(filterGroupBefore.x - filterGroupAfter.x) <= 0.5 &&
+      Math.abs(filterGroupBefore.width - filterGroupAfter.width) <= 0.5,
+    `${await cards()} cards :: ${JSON.stringify(filterGroupBefore)} -> ${JSON.stringify(filterGroupAfter)}`,
   );
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await page.waitForTimeout(150);
@@ -1653,7 +1659,7 @@ check(
     (await cards()) === 9 &&
       (await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText()).trim() ===
         'All tags' &&
-      (await page.locator('.toolbar__clear-filters').count()) === 0,
+      (await page.locator('.toolbar__clear-filters').isDisabled()),
     `${await cards()} cards`,
   );
 }

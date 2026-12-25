@@ -1317,17 +1317,15 @@ export function SlidePicker({
                 </span>
                 <span className="toolbar__hide-label">Hide boilerplate</span>
               </button>
-            </div>
-
-            {filtered ? (
               <button
                 type="button"
                 className="text-btn toolbar__clear-filters"
+                disabled={!filtered}
                 onClick={resetFilters}
               >
                 Clear filters
               </button>
-            ) : null}
+            </div>
 
             <span className="toolbar__divider" aria-hidden />
 

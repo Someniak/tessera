@@ -50,7 +50,9 @@ top when cutting a release — do not edit a released section.
 - Flatten the Filters popover into the toolbar: Deck and Section are top-level
   custom menus beside Tag and Type in one compact filter group, Hide
   boilerplate is a direct toggle, and the redundant TAG/TYPE labels and pill
-  outlines are gone.
+  outlines are gone. Keep the Clear filters control in a permanent slot inside
+  the filter group (disabled when no filters are active) so activating filters
+  never shifts the bar.
 - Reorganize the library toolbar into a left **selection actions** group
   (`N selected`, Tag, Classify, Trash, Clear) that only appears when slides are
   selected, and a right-aligned **filters & view** side (scope, compact
