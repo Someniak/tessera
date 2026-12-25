@@ -71,6 +71,7 @@ import { SelectionOrderPanel } from './SelectionOrderPanel.tsx';
 import { splitReturnInfo, type VersionAnnotationUpdate } from '../lib/versions.ts';
 import { SlideLightbox } from './SlidePreviewOverlay.tsx';
 import { FiltersControl } from './FiltersControl.tsx';
+import { MenuSelect } from './MenuSelect.tsx';
 import { ToolsDrawer } from './ToolsDrawer.tsx';
 import { TopicsPanel } from './TopicsPanel.tsx';
 import { BulkClassificationPicker } from './BulkClassificationPicker.tsx';
@@ -501,6 +502,28 @@ export function SlidePicker({
   const slidesById = useMemo(
     () => new Map(repository.slides.map((slide) => [slide.id, slide])),
     [repository.slides],
+  );
+
+  const tagFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All tags' },
+      {
+        value: NEEDS_REVIEW_FILTER,
+        label: `Needs review (${repository.slides.filter(needsReview).length})`,
+      },
+      ...repository.tags.map((tag) => ({ value: tag.id, label: tag.title })),
+    ],
+    [repository.slides, repository.tags],
+  );
+  const typeFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All types' },
+      ...SLIDE_CONTENT_TYPES.map((value) => ({
+        value,
+        label: CONTENT_TYPE_LABELS[value],
+      })),
+    ],
+    [],
   );
 
   const deckOptions = useMemo(
@@ -1122,138 +1145,6 @@ export function SlidePicker({
 
         {repository.slides.length > 0 ? (
           <div className="toolbar" role="toolbar" aria-label="Library controls">
-            <div className="toolbar__cluster toolbar__scope" role="group" aria-label="Scope">
-              <div className="scope-switch">
-                <button
-                  type="button"
-                  className="scope-switch__btn"
-                  aria-pressed={filter === 'all'}
-                  data-scope="all"
-                  onClick={() => onFilterChange('all')}
-                >
-                  All slides{' '}
-                  <span className="scope-switch__count">{repository.slides.length}</span>
-                </button>
-                <button
-                  type="button"
-                  className="scope-switch__btn"
-                  aria-pressed={filter === 'selected'}
-                  data-scope="selected"
-                  onClick={() => onFilterChange('selected')}
-                >
-                  Selected <span className="scope-switch__count">{selected.size}</span>
-                </button>
-              </div>
-
-            </div>
-
-            <span className="toolbar__divider" aria-hidden />
-
-            <div
-              className="toolbar__filters toolbar__filter-group"
-              role="group"
-              aria-label="Filters"
-            >
-              <label className="filter filter--tag">
-                <select
-                  className="select select--tag"
-                  aria-label="Filter by tag"
-                  data-active={tag !== 'all'}
-                  value={tag}
-                  onChange={(event) => setTag(event.target.value)}
-                >
-                  <option value="all">All tags</option>
-                  <option value={NEEDS_REVIEW_FILTER}>
-                    Needs review ({repository.slides.filter(needsReview).length})
-                  </option>
-                  {repository.tags.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                className="toolbar__tags-btn toolbar__tags-btn--icon"
-                aria-label="Tags"
-                title="Manage tags and review suggestions"
-                onClick={onManageTags}
-              >
-                <SettingsIcon size={14} />
-              </button>
-              <label className="filter filter--type">
-                <select
-                  className="select select--facet"
-                  aria-label="Filter by type"
-                  data-active={contentType !== 'all'}
-                  value={contentType}
-                  onChange={(event) =>
-                    setContentType(event.target.value as 'all' | SlideContentType)
-                  }
-                >
-                  <option value="all">All types</option>
-                  {SLIDE_CONTENT_TYPES.map((value) => (
-                    <option key={value} value={value}>
-                      {CONTENT_TYPE_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <FiltersControl
-                deck={deck}
-                deckOptions={deckOptions}
-                section={section}
-                sectionOptions={sectionOptions}
-                hideBoilerplate={hideBoilerplate}
-                canReset={filtered}
-                onDeckChange={setDeck}
-                onSectionChange={setSection}
-                onHideBoilerplateChange={setHideBoilerplate}
-                onReset={resetFilters}
-              />
-            </div>
-
-            <span className="toolbar__divider" aria-hidden />
-
-            <div className="toolbar__cluster toolbar__view" role="group" aria-label="View">
-              <button
-                type="button"
-                className="toolbar__toggle"
-                aria-pressed={!grouped}
-                title={
-                  searching
-                    ? 'Search results are shown in ranked order'
-                    : grouped
-                      ? 'Show one flat list instead of tag groups'
-                      : 'Group slides by tag'
-                }
-                onClick={() => setGrouped((prev) => !prev)}
-              >
-                {grouped ? 'Grouped' : 'Ungrouped'}
-              </button>
-
-              <div className="segmented" role="group" aria-label="Layout">
-                <button
-                  type="button"
-                  aria-pressed={layout === 'grid'}
-                  aria-label="Grid layout"
-                  onClick={() => setLayout('grid')}
-                >
-                  <GridIcon size={16} />
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={layout === 'list'}
-                  aria-label="List layout"
-                  onClick={() => setLayout('list')}
-                >
-                  <ListIcon size={16} />
-                </button>
-              </div>
-            </div>
-
             {selectedSlides.length > 0 ? (
               <div className="toolbar__actions" role="group" aria-label="Selection actions">
                 <span className="toolbar__selection-count">
@@ -1314,6 +1205,119 @@ export function SlidePicker({
                 </button>
               </div>
             ) : null}
+
+            <div className="toolbar__cluster toolbar__scope" role="group" aria-label="Scope">
+              <div className="scope-switch">
+                <button
+                  type="button"
+                  className="scope-switch__btn"
+                  aria-pressed={filter === 'all'}
+                  data-scope="all"
+                  onClick={() => onFilterChange('all')}
+                >
+                  All slides{' '}
+                  <span className="scope-switch__count">{repository.slides.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className="scope-switch__btn"
+                  aria-pressed={filter === 'selected'}
+                  data-scope="selected"
+                  onClick={() => onFilterChange('selected')}
+                >
+                  Selected <span className="scope-switch__count">{selected.size}</span>
+                </button>
+              </div>
+
+            </div>
+
+            <span className="toolbar__divider" aria-hidden />
+
+            <div
+              className="toolbar__filters toolbar__filter-group"
+              role="group"
+              aria-label="Filters"
+            >
+              <MenuSelect
+                label="Filter by tag"
+                filterId="tag"
+                className="filter--tag"
+                value={tag}
+                options={tagFilterOptions}
+                active={tag !== 'all'}
+                onChange={setTag}
+              />
+              <button
+                type="button"
+                className="toolbar__tags-btn toolbar__tags-btn--icon"
+                aria-label="Tags"
+                title="Manage tags and review suggestions"
+                onClick={onManageTags}
+              >
+                <SettingsIcon size={14} />
+              </button>
+              <MenuSelect
+                label="Filter by type"
+                filterId="type"
+                className="filter--type"
+                value={contentType}
+                options={typeFilterOptions}
+                active={contentType !== 'all'}
+                onChange={(value) => setContentType(value as 'all' | SlideContentType)}
+              />
+
+              <FiltersControl
+                deck={deck}
+                deckOptions={deckOptions}
+                section={section}
+                sectionOptions={sectionOptions}
+                hideBoilerplate={hideBoilerplate}
+                canReset={filtered}
+                onDeckChange={setDeck}
+                onSectionChange={setSection}
+                onHideBoilerplateChange={setHideBoilerplate}
+                onReset={resetFilters}
+              />
+            </div>
+
+            <span className="toolbar__divider" aria-hidden />
+
+            <div className="toolbar__cluster toolbar__view" role="group" aria-label="View">
+              <button
+                type="button"
+                className="toolbar__toggle"
+                aria-pressed={!grouped}
+                title={
+                  searching
+                    ? 'Search results are shown in ranked order'
+                    : grouped
+                      ? 'Show one flat list instead of tag groups'
+                      : 'Group slides by tag'
+                }
+                onClick={() => setGrouped((prev) => !prev)}
+              >
+                {grouped ? 'Grouped' : 'Ungrouped'}
+              </button>
+
+              <div className="segmented" role="group" aria-label="Layout">
+                <button
+                  type="button"
+                  aria-pressed={layout === 'grid'}
+                  aria-label="Grid layout"
+                  onClick={() => setLayout('grid')}
+                >
+                  <GridIcon size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={layout === 'list'}
+                  aria-label="List layout"
+                  onClick={() => setLayout('list')}
+                >
+                  <ListIcon size={16} />
+                </button>
+              </div>
+            </div>
           </div>
         ) : null}
       </div>

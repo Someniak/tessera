@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { popoverFilterCount } from '../lib/toolbar.ts';
 import { ChevronDownIcon } from './icons.tsx';
+import { MenuSelect } from './MenuSelect.tsx';
 
 interface FiltersControlProps {
   deck: string;
@@ -51,6 +52,8 @@ export function FiltersControl({
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // An open custom select menu inside the popover handles Escape first.
+      if (document.querySelector('.menu-select__menu') !== null) return;
       event.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
@@ -113,41 +116,35 @@ export function FiltersControl({
 
           <div className="filters-popover__group" role="group" aria-label="Source">
             <span className="filters-popover__group-title">Source</span>
-            <label className="filters-popover__field">
+            <div className="filters-popover__field">
               <span className="filter__label">Deck</span>
-              <select
-                className="select"
-                aria-label="Filter by deck"
-                data-active={deck !== 'all'}
+              <MenuSelect
+                label="Filter by deck"
+                filterId="deck"
                 value={deck}
-                onChange={(event) => onDeckChange(event.target.value)}
-              >
-                <option value="all">All decks</option>
-                {deckOptions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                active={deck !== 'all'}
+                options={[
+                  { value: 'all', label: 'All decks' },
+                  ...deckOptions.map((name) => ({ value: name, label: name })),
+                ]}
+                onChange={onDeckChange}
+              />
+            </div>
 
-            <label className="filters-popover__field">
+            <div className="filters-popover__field">
               <span className="filter__label">Section</span>
-              <select
-                className="select"
-                aria-label="Filter by section"
-                data-active={section !== 'all'}
+              <MenuSelect
+                label="Filter by section"
+                filterId="section"
                 value={section}
-                onChange={(event) => onSectionChange(event.target.value)}
-              >
-                <option value="all">All sections</option>
-                {sectionOptions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                active={section !== 'all'}
+                options={[
+                  { value: 'all', label: 'All sections' },
+                  ...sectionOptions.map((name) => ({ value: name, label: name })),
+                ]}
+                onChange={onSectionChange}
+              />
+            </div>
           </div>
 
           <button
