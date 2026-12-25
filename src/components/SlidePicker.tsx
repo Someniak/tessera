@@ -1150,12 +1150,11 @@ export function SlidePicker({
             <span className="toolbar__divider" aria-hidden />
 
             <div
-              className="toolbar__cluster toolbar__filters"
+              className="toolbar__filters toolbar__filter-group"
               role="group"
               aria-label="Filters"
             >
-              <label className="filter">
-                <span className="filter__label">Tag</span>
+              <label className="filter filter--tag">
                 <select
                   className="select select--tag"
                   aria-label="Filter by tag"
@@ -1176,16 +1175,14 @@ export function SlidePicker({
               </label>
               <button
                 type="button"
-                className="toolbar__tags-btn"
+                className="toolbar__tags-btn toolbar__tags-btn--icon"
                 aria-label="Tags"
                 title="Manage tags and review suggestions"
                 onClick={onManageTags}
               >
                 <SettingsIcon size={14} />
-                <span>Tags</span>
               </button>
-              <label className="filter">
-                <span className="filter__label">Type</span>
+              <label className="filter filter--type">
                 <select
                   className="select select--facet"
                   aria-label="Filter by type"

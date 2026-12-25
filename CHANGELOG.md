@@ -41,6 +41,9 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Merge the toolbar's Tag select, Tags manager button, Type select and Filters
+  popover into one compact borderless filter group, removing redundant visible
+  TAG/TYPE labels and duplicate pill outlines.
 - Reorganize the library toolbar into a left **filters & view** side
   (scope, tag/type/source filters and view controls) and a right **selection
   actions** side (`N selected`, Tag, Classify, Trash, Clear) that only appears
