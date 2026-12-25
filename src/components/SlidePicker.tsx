@@ -967,6 +967,7 @@ export function SlidePicker({
         onDeleteSlide={onDeleteSlide}
         classifierSettings={classifierSettings}
         onSetClassification={onSetClassification}
+        onSetVersionAnnotation={onSetVersionAnnotation}
         match={searching ? { titleRanges, snippet, snippetRanges } : undefined}
       />
     ));

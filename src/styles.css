@@ -4503,6 +4503,19 @@ select {
   fill: currentColor;
 }
 
+.card .card__actions .card__unpin-trigger {
+  color: var(--accent-strong);
+}
+
+.card .card__actions .card__unpin-trigger svg {
+  fill: currentColor;
+}
+
+.card .card__actions .card__unpin-trigger:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
 .card__version-note {
   margin-left: 3px;
   padding: 0 4px;

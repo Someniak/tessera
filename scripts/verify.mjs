@@ -1423,6 +1423,17 @@ check(
     ),
   (await annotateCard.locator('.card__version-pin').getAttribute('title')) ?? '',
 );
+await annotateCard.getByRole('button', { name: 'Unpin v2 of Project Plan' }).click();
+await page.waitForTimeout(200);
+check(
+  'card star action unpins the version while keeping its note',
+  (await annotateCard.locator('.card__version-pin').count()) === 0 &&
+    (await annotateCard.locator('.card__unpin-trigger').count()) === 0 &&
+    /Client feedback/.test(
+      (await annotateCard.locator('.card__version-note').getAttribute('title')) ?? '',
+    ),
+  (await annotateCard.locator('.card__version-note').getAttribute('title')) ?? '',
+);
 await page.locator('.header__history').click();
 await page.waitForSelector('#history-title');
 await page.getByRole('tab', { name: /Changelog/ }).click();
@@ -1431,6 +1442,9 @@ check(
   /Pinned v2 of “Project Plan”/.test(
     await page.locator('.history-activity').innerText(),
   ) &&
+    /Unpinned v2 of “Project Plan”/.test(
+      await page.locator('.history-activity').innerText(),
+    ) &&
     /Version note updated on v2 of “Project Plan”/.test(
       await page.locator('.history-activity').innerText(),
     ),

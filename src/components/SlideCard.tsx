@@ -1,6 +1,7 @@
 import { memo, useEffect, useState, type ReactNode } from 'react';
 import type { Slide, Tag } from '../lib/types.ts';
 import type { TextRange } from '../lib/text.ts';
+import type { VersionAnnotationUpdate } from '../lib/versions.ts';
 import { currentVersion } from '../lib/selection.ts';
 import { formatUpdatedAt } from '../lib/format.ts';
 import { tagLinkOf, tagSignalLabel } from '../lib/tags.ts';
@@ -57,6 +58,11 @@ interface SlideCardProps {
   onSetClassification: (
     slideId: string,
     update: ClassificationOverrideUpdate,
+  ) => void;
+  onSetVersionAnnotation: (
+    slideId: string,
+    versionNumber: number,
+    update: VersionAnnotationUpdate,
   ) => void;
   /** Search highlights and snippet when a ranked query is active. */
   match?: CardMatch | undefined;
@@ -119,6 +125,7 @@ function SlideCardView({
   onCompareVersions,
   onDeleteSlide,
   onSetClassification,
+  onSetVersionAnnotation,
   match,
 }: SlideCardProps) {
   const version = currentVersion(slide);
@@ -335,6 +342,21 @@ function SlideCardView({
             onAcceptSuggestion={onAcceptSuggestions}
             onDismissSuggestion={onDismissSuggestions}
           />
+          {version.pinned ? (
+            <button
+              type="button"
+              className="card__tag-add card__unpin-trigger"
+              aria-label={`Unpin v${version.version} of ${version.title}`}
+              aria-pressed="true"
+              data-tooltip="Unpin version"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSetVersionAnnotation(slide.id, version.version, { pinned: false });
+              }}
+            >
+              <StarIcon size={14} />
+            </button>
+          ) : null}
           {provenance.versions > 1 ? (
             <button
               type="button"
@@ -412,6 +434,7 @@ function sameCardProps(previous: SlideCardProps, next: SlideCardProps): boolean 
     previous.onDeleteSlide === next.onDeleteSlide &&
     previous.classifierSettings === next.classifierSettings &&
     previous.onSetClassification === next.onSetClassification &&
+    previous.onSetVersionAnnotation === next.onSetVersionAnnotation &&
     sameMatch(previous.match, next.match)
   );
 }
