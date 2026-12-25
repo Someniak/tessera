@@ -342,21 +342,27 @@ function SlideCardView({
             onAcceptSuggestion={onAcceptSuggestions}
             onDismissSuggestion={onDismissSuggestions}
           />
-          {version.pinned ? (
-            <button
-              type="button"
-              className="card__tag-add card__unpin-trigger"
-              aria-label={`Unpin v${version.version} of ${version.title}`}
-              aria-pressed="true"
-              data-tooltip="Unpin version"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSetVersionAnnotation(slide.id, version.version, { pinned: false });
-              }}
-            >
-              <StarIcon size={14} />
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className={`card__tag-add card__pin-trigger${
+              version.pinned ? ' is-pinned' : ''
+            }`}
+            aria-label={
+              version.pinned
+                ? `Unpin v${version.version} of ${version.title}`
+                : `Pin v${version.version} of ${version.title}`
+            }
+            aria-pressed={version.pinned === true}
+            data-tooltip={version.pinned ? 'Unpin version' : 'Pin version'}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSetVersionAnnotation(slide.id, version.version, {
+                pinned: version.pinned !== true,
+              });
+            }}
+          >
+            <StarIcon size={14} />
+          </button>
           {provenance.versions > 1 ? (
             <button
               type="button"

@@ -1423,16 +1423,33 @@ check(
     ),
   (await annotateCard.locator('.card__version-pin').getAttribute('title')) ?? '',
 );
+const cardPinButton = annotateCard.locator('.card__pin-trigger');
+check(
+  'card star button is always available for the current version',
+  (await cardPinButton.count()) === 1 &&
+    (await cardPinButton.getAttribute('aria-pressed')) === 'true' &&
+    (await annotateCard.locator('.card__pin-trigger').count()) === 1,
+);
 await annotateCard.getByRole('button', { name: 'Unpin v2 of Project Plan' }).click();
 await page.waitForTimeout(200);
 check(
   'card star action unpins the version while keeping its note',
   (await annotateCard.locator('.card__version-pin').count()) === 0 &&
-    (await annotateCard.locator('.card__unpin-trigger').count()) === 0 &&
+    (await cardPinButton.count()) === 1 &&
+    (await cardPinButton.getAttribute('aria-pressed')) === 'false' &&
+    (await cardPinButton.getAttribute('aria-label')) === 'Pin v2 of Project Plan' &&
     /Client feedback/.test(
       (await annotateCard.locator('.card__version-note').getAttribute('title')) ?? '',
     ),
   (await annotateCard.locator('.card__version-note').getAttribute('title')) ?? '',
+);
+await annotateCard.getByRole('button', { name: 'Pin v2 of Project Plan' }).click();
+await page.waitForTimeout(200);
+check(
+  'card star action can re-pin the version',
+  (await annotateCard.locator('.card__version-pin').count()) === 1 &&
+    (await cardPinButton.getAttribute('aria-pressed')) === 'true' &&
+    (await cardPinButton.getAttribute('aria-label')) === 'Unpin v2 of Project Plan',
 );
 await page.locator('.header__history').click();
 await page.waitForSelector('#history-title');
