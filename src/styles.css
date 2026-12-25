@@ -957,13 +957,6 @@ select {
   border-left: 1px solid var(--border);
 }
 
-.toolbar__filter-group .toolbar__tags-btn--icon {
-  justify-content: center;
-  width: 24px;
-  height: 28px;
-  padding: 0;
-}
-
 .toolbar__hide-boilerplate {
   display: inline-flex;
   align-items: center;
@@ -1198,29 +1191,6 @@ select {
 }
 
 .toolbar__icon-btn:hover {
-  color: var(--text);
-  background: var(--surface);
-  border-color: var(--border);
-}
-
-.toolbar__tags-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
-
-.toolbar__tags-btn:hover {
   color: var(--text);
   background: var(--surface);
   border-color: var(--border);
@@ -1605,6 +1575,14 @@ select {
 }
 
 .topics-panel {
+  min-width: 0;
+}
+
+.tags-topics__tabs {
+  margin-top: 12px;
+}
+
+.tags-topics__body {
   min-width: 0;
 }
 

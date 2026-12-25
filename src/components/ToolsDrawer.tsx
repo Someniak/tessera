@@ -27,7 +27,7 @@ interface ToolsDrawerProps {
 }
 
 const TOOL_LABELS: Record<ToolId, string> = {
-  topics: 'Topics',
+  topics: 'Tags & Topics',
   assistant: 'Assistant',
   shortlist: 'Export',
 };

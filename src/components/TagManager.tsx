@@ -8,7 +8,11 @@ import {
 } from '../lib/tags.ts';
 import { TrashIcon } from './icons.tsx';
 
-interface TagManagerProps {
+export type TagManagerTab = 'tags' | 'suggestions';
+
+export interface TagManagerProps {
+  /** Which merged Tags & Topics view to render. */
+  tab: TagManagerTab;
   tags: readonly Tag[];
   slides: readonly Slide[];
   suggestions: readonly TagSuggestionGroup[];
@@ -170,6 +174,7 @@ function TagRow({ tag, slideCount, onRename, onSetAliases, onDelete }: TagRowPro
  * can be auto-tagged on demand.
  */
 export function TagManager({
+  tab,
   tags,
   slides,
   suggestions,
@@ -182,7 +187,6 @@ export function TagManager({
   onSuggestForUntagged,
 }: TagManagerProps) {
   const [newTitle, setNewTitle] = useState('');
-  const [tab, setTab] = useState<'tags' | 'suggestions'>('tags');
   const untaggedCount = slides.filter(needsReview).length;
 
   const slideCountFor = (tagId: string) =>
@@ -190,41 +194,13 @@ export function TagManager({
 
   return (
     <div className="tag-manager">
-      <p className="tag-manager__lede">
-        One vocabulary for grouping, filtering and suggestions. Rename tags
-        without breaking slide links, add aliases for matching, or delete a tag
-        everywhere.
-      </p>
-
-      <div className="tag-manager__tabs" role="tablist" aria-label="Tag manager">
-        <button
-          type="button"
-          role="tab"
-          className={`tag-manager__tab${tab === 'tags' ? ' is-active' : ''}`}
-          aria-selected={tab === 'tags'}
-          onClick={() => setTab('tags')}
-        >
-          Tags
-          <span className="tag-manager__tab-count" aria-hidden>
-            {tags.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className={`tag-manager__tab${tab === 'suggestions' ? ' is-active' : ''}`}
-          aria-selected={tab === 'suggestions'}
-          onClick={() => setTab('suggestions')}
-        >
-          Suggestions
-          <span className="tag-manager__tab-count" aria-hidden>
-            {suggestions.length}
-          </span>
-        </button>
-      </div>
-
       {tab === 'tags' ? (
         <>
+          <p className="tag-manager__lede">
+            One vocabulary for grouping, filtering and suggestions. Rename tags
+            without breaking slide links, add aliases for matching, or delete a tag
+            everywhere.
+          </p>
           <form
             className="tag-manager__create"
             onSubmit={(event) => {

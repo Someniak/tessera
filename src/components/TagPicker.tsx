@@ -298,7 +298,7 @@ export function TagPicker({
               {hiddenSuggestionCount > 0 && !onReviewSuggestions ? (
                 <span className="tag-picker__suggestions-more">
                   {hiddenSuggestionCount} more suggestion
-                  {hiddenSuggestionCount === 1 ? '' : 's'} — review in Tags
+                  {hiddenSuggestionCount === 1 ? '' : 's'} — review in Tags &amp; Topics
                 </span>
               ) : null}
             </div>

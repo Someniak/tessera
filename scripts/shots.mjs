@@ -81,12 +81,14 @@ await page.locator('.toast__close').click();
 await page.waitForTimeout(250);
 await shot('08-after-import');
 
-// 8 — tag vocabulary manager
+// 8 — Tags & Topics panel on the Tags tab
 await fresh();
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTool('topics');
+await page.waitForSelector('#topics-panel');
+await page.locator('.tags-topics__tabs [data-taxonomy-tab="tags"]').click();
+await page.waitForSelector('.tag-manager__row');
 await shot('09-tag-manager');
-await page.locator('.dialog__close').click();
+await page.locator('.tools-panel__close').click();
 
 // 9 — review inbox with inline suggestion chips on the card
 await fresh({ review: true });
@@ -116,13 +118,14 @@ await detailsCard.getByRole('button', { name: 'Edit details for Agenda' }).click
 await page.locator('.details-editor__popover').waitFor();
 await shot('12-details-editor');
 
-// 12 — tag manager with aggregated suggested tags
+// 12 — Tags & Topics panel with aggregated suggested tags
 await fresh({ review: true });
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
-await page.getByRole('tab', { name: /Suggestions/ }).click();
+await openTool('topics');
+await page.waitForSelector('#topics-panel');
+await page.locator('.tags-topics__tabs [data-taxonomy-tab="suggestions"]').click();
+await page.waitForSelector('.tag-manager__suggestions');
 await shot('13-tag-manager-suggestions');
-await page.locator('.dialog__close').click();
+await page.locator('.tools-panel__close').click();
 
 // 13 — duplicate review inside Assistant with diffs and provenance
 await fresh({ duplicates: true });
