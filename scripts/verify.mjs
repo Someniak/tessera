@@ -319,6 +319,27 @@ const closeFilters = async () => {
     await page.waitForTimeout(80);
   }
 };
+const openFilterMenu = async (filter) => {
+  const trigger = page.locator(`.menu-select[data-filter="${filter}"] .menu-select__trigger`);
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+  await page.waitForSelector(`.menu-select[data-filter="${filter}"] .menu-select__menu`);
+};
+const chooseFilterMenu = async (filter, value) => {
+  await openFilterMenu(filter);
+  await page
+    .locator(`.menu-select[data-filter="${filter}"] .menu-select__option[data-value="${value}"]`)
+    .click();
+  await page.waitForTimeout(120);
+};
+const filterMenuOptionTexts = async (filter) => {
+  await openFilterMenu(filter);
+  const texts = await page
+    .locator(`.menu-select[data-filter="${filter}"] .menu-select__option`)
+    .allInnerTexts();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(80);
+  return texts.map((text) => text.trim());
+};
 const toolsButton = (tool) => toolButton(page, tool);
 const openTool = (tool) => openToolPanel(page, tool);
 
@@ -1128,12 +1149,17 @@ check(
 
 // ---------- tag vocabulary manager ----------
 await fresh();
+await openFilterMenu('tag');
 check(
-  'tag filter has one manage entry point outside the select',
-  (await page.locator('select[aria-label="Filter by tag"] option[value="__manage__"]').count()) === 0 &&
-    (await page.locator('select[aria-label="Filter by tag"] option', { hasText: 'Manage tags' }).count()) === 0 &&
+  'tag filter has one manage entry point outside the custom menu',
+  (await page.locator('.menu-select[data-filter="tag"] .menu-select__option[data-value="__manage__"]').count()) === 0 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option', { hasText: 'Manage tags' }).count()) === 0 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option').first().getAttribute('aria-selected')) === 'true' &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__check svg').count()) === 1 &&
     (await page.getByRole('button', { name: 'Tags', exact: true }).count()) === 1,
 );
+await page.keyboard.press('Escape');
+await page.waitForTimeout(80);
 await page.getByRole('button', { name: 'Tags', exact: true }).click();
 await page.waitForSelector('#tags-title');
 check(
@@ -1260,10 +1286,12 @@ await planCard
   .getByRole('button', { name: 'Create and add' })
   .click();
 await page.waitForTimeout(150);
+const tagMenuOptions = await filterMenuOptionTexts('tag');
 check(
   'inline create-and-add creates and applies a new tag',
   (await planCard.locator('.card__tag', { hasText: 'Roadmap' }).count()) === 1 &&
-    (await page.locator('select[aria-label="Filter by tag"] option', { hasText: 'Roadmap' }).count()) === 1,
+    tagMenuOptions.includes('Roadmap'),
+  tagMenuOptions.join('|'),
 );
 
 const agendaCard = cardWithTitle('Agenda');
@@ -1290,10 +1318,10 @@ check('two slides selected for bulk tagging', (await pressed()) === 2);
 const toolbarFiltersBox = await page.locator('.toolbar__filters').boundingBox();
 const toolbarActionsBox = await page.locator('.toolbar__actions').boundingBox();
 check(
-  'toolbar separates filters from selection actions with filters first',
+  'toolbar separates selection actions on the left from filters on the right',
   toolbarFiltersBox !== null &&
     toolbarActionsBox !== null &&
-    toolbarFiltersBox.x < toolbarActionsBox.x &&
+    toolbarActionsBox.x < toolbarFiltersBox.x &&
     /2 selected/.test(await page.locator('.toolbar__selection-count').innerText()) &&
     /Clear/.test(await page.locator('.toolbar__actions').innerText()),
   `${JSON.stringify(toolbarFiltersBox)} :: ${JSON.stringify(toolbarActionsBox)}`,
@@ -1560,18 +1588,46 @@ check(
 );
 
 check(
-  'toolbar filters live in one compact group',
-  (await page.locator('.toolbar__filter-group select[aria-label="Filter by tag"]').count()) === 1 &&
-    (await page.locator('.toolbar__filter-group select[aria-label="Filter by type"]').count()) === 1 &&
+  'toolbar filters live in one compact group with custom menus',
+  (await page.locator('.toolbar__filter-group .menu-select[data-filter="tag"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group .menu-select[data-filter="type"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group select').count()) === 0 &&
     (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Tags', exact: true }).count()) === 1 &&
     (await page.locator('.toolbar__filter-group .filters-trigger').count()) === 1 &&
     (await page.locator('.toolbar__filter-group .filter__label').count()) === 0,
 );
+await openFilterMenu('tag');
+check(
+  'filter dropdown opens a styled listbox menu instead of a native select popup',
+  (await page.locator('.menu-select[data-filter="tag"] .menu-select__menu[role="listbox"]').count()) === 1 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option').count()) > 3 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option.is-selected').innerText()).trim() ===
+      'All tags',
+  await page.locator('.menu-select[data-filter="tag"] .menu-select__menu').innerText(),
+);
+await page.keyboard.press('ArrowDown');
+await page.waitForTimeout(50);
+const focusedMenuOption = await page.evaluate(
+  () => document.activeElement?.textContent?.trim() ?? '',
+);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(80);
+const menuFocusReturned = await page.evaluate(
+  () =>
+    document.activeElement?.classList.contains('menu-select__trigger') === true &&
+    document.querySelector('.menu-select__menu') === null,
+);
+check(
+  'custom filter menu supports arrow navigation and Escape focus return',
+  /^Needs review/.test(focusedMenuOption) && menuFocusReturned,
+  `${focusedMenuOption} :: ${menuFocusReturned}`,
+);
 await openFilters();
 check(
   'Filters popover exposes deck, section and hide-boilerplate controls',
-  (await page.locator('.filters-popover select[aria-label="Filter by deck"]').count()) === 1 &&
-    (await page.locator('.filters-popover select[aria-label="Filter by section"]').count()) === 1 &&
+  (await page.locator('.filters-popover .menu-select[data-filter="deck"] .menu-select__trigger').count()) === 1 &&
+    (await page.locator('.filters-popover .menu-select[data-filter="section"] .menu-select__trigger').count()) === 1 &&
+    (await page.locator('.filters-popover select').count()) === 0 &&
     (await page.locator('.filters-popover').getByRole('button', { name: 'Hide boilerplate', exact: true }).count()) === 1,
 );
 await page.keyboard.press('Escape');
@@ -1584,12 +1640,10 @@ check(
   (await page.locator('.filters-popover').count()) === 0 && filterFocusAfterEscape,
 );
 await openFilters();
-await page.selectOption('select[aria-label="Filter by deck"]', 'planning-v1.pptx');
-await page.waitForTimeout(120);
+await chooseFilterMenu('deck', 'planning-v1.pptx');
 check('deck filter narrows to one source deck', (await cards()) === 4, String(await cards()));
-await page.selectOption('select[aria-label="Filter by deck"]', 'all');
-await page.selectOption('select[aria-label="Filter by section"]', 'Results');
-await page.waitForTimeout(120);
+await chooseFilterMenu('deck', 'all');
+await chooseFilterMenu('section', 'Results');
 check(
   'section filter narrows to one section',
   (await cards()) === 2,
@@ -1612,8 +1666,8 @@ await page.waitForTimeout(150);
 check(
   'Reset clears deck and section facets and search',
   (await cards()) === 9 &&
-    (await page.locator('select[aria-label="Filter by deck"]').inputValue()) === 'all' &&
-    (await page.locator('select[aria-label="Filter by section"]').inputValue()) === 'all' &&
+    (await page.locator('.filters-popover .menu-select[data-filter="deck"] .menu-select__value').innerText()).trim() === 'All decks' &&
+    (await page.locator('.filters-popover .menu-select[data-filter="section"] .menu-select__value').innerText()).trim() === 'All sections' &&
     (await page.locator('input[type="search"]').inputValue()) === '',
   String(await cards()),
 );
@@ -1789,8 +1843,10 @@ await page.locator('.topics-active__clear').click();
 await page.waitForTimeout(120);
 await launchChip.click();
 await page.waitForTimeout(120);
-await page.selectOption('select[aria-label="Filter by tag"]', 'metrics');
-await page.waitForTimeout(150);
+// Close the right-hand tools panel so the right-aligned filters are clear.
+await toolsButton('topics').click();
+await page.waitForSelector('#tools-panel', { state: 'detached' });
+await chooseFilterMenu('tag', 'metrics');
 check(
   'topic filtering composes with the existing tag filter',
   (await cards()) === 1 &&
@@ -1798,11 +1854,8 @@ check(
     (await page.locator('.topics-active .topic-chip').count()) === 1,
   `${await cards()} cards`,
 );
-// Close the right-hand tools panel so the toolbar's Filters control is clear.
-await toolsButton('topics').click();
-await page.waitForSelector('#tools-panel', { state: 'detached' });
 await openFilters();
-await page.selectOption('select[aria-label="Filter by deck"]', 'metrics-v1.pptx');
+await chooseFilterMenu('deck', 'metrics-v1.pptx');
 await page.locator('input[type="search"]').fill('Current');
 await page.waitForTimeout(180);
 check(
@@ -1982,15 +2035,13 @@ check(
     activeAfterDetailsEscape === 'Edit details for Agenda',
   activeAfterDetailsEscape,
 );
-await page.selectOption('select[aria-label="Filter by type"]', 'chart');
-await page.waitForTimeout(120);
+await chooseFilterMenu('type', 'chart');
 check(
   'type filter follows the manual content-type override',
   (await cards()) === 1 && (await cardWithTitle('Agenda').count()) === 1,
   String(await cards()),
 );
-await page.selectOption('select[aria-label="Filter by type"]', 'all');
-await page.waitForTimeout(100);
+await chooseFilterMenu('type', 'all');
 await overrideCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
 await overrideCard
   .locator('.details-editor__popover')
@@ -2536,23 +2587,25 @@ check(
   /needs review/.test(await reviewCard.locator('.sr-only').innerText()),
   await reviewCard.locator('.sr-only').innerText(),
 );
+const reviewTagOptions = await filterMenuOptionTexts('tag');
 check(
   'tag filter offers Needs review',
-  (await page
-    .locator('select[aria-label="Filter by tag"] option', { hasText: /^Needs review \(1\)$/ })
-    .count()) === 1,
+  reviewTagOptions.includes('Needs review (1)'),
+  reviewTagOptions.join('|'),
 );
-await page.selectOption('select[aria-label="Filter by tag"]', {
-  label: 'Needs review (1)',
-});
+await openFilterMenu('tag');
+await page
+  .locator('.menu-select[data-filter="tag"] .menu-select__option', {
+    hasText: /^Needs review \(1\)$/,
+  })
+  .click();
 await page.waitForTimeout(120);
 check(
   'Needs review filter narrows the pool to review slides',
   (await cards()) === 1 && (await cardWithTitle('Review queue').count()) === 1,
   String(await cards()),
 );
-await page.selectOption('select[aria-label="Filter by tag"]', 'all');
-await page.waitForTimeout(120);
+await chooseFilterMenu('tag', 'all');
 await reviewGroup.getByRole('button', { name: 'Select all' }).click();
 check('Needs review select-all selects its slides', (await pressed()) === 1);
 await reviewGroup.getByRole('button', { name: 'Clear' }).click();

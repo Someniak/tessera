@@ -41,14 +41,17 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
+- Replace the native Tag/Type/Deck/Section dropdowns with a custom accessible
+  `MenuSelect` listbox menu (checkmarked selection, hover/focus states,
+  Arrow/Home/End/Escape keyboard navigation and mobile bottom-sheet layout).
 - Merge the toolbar's Tag select, Tags manager button, Type select and Filters
   popover into one compact borderless filter group, removing redundant visible
   TAG/TYPE labels and duplicate pill outlines.
-- Reorganize the library toolbar into a left **filters & view** side
-  (scope, tag/type/source filters and view controls) and a right **selection
-  actions** side (`N selected`, Tag, Classify, Trash, Clear) that only appears
-  when slides are selected, with a clear divider and wrapping action row on
-  narrower screens.
+- Reorganize the library toolbar into a left **selection actions** group
+  (`N selected`, Tag, Classify, Trash, Clear) that only appears when slides are
+  selected, and a right-aligned **filters & view** side (scope, compact
+  tag/type/source filter group and view controls), with a clear divider and
+  wrapping action row on narrower screens.
 - Add a permanent card star button for the current version that pins or unpins
   it directly from the card while preserving its version note. Cards also expose
   the compare icon button permanently: multi-version cards open compare mode
