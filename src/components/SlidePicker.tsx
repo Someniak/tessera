@@ -70,13 +70,13 @@ import { SelectionAssistant } from './SelectionAssistant.tsx';
 import { SelectionOrderPanel } from './SelectionOrderPanel.tsx';
 import { splitReturnInfo, type VersionAnnotationUpdate } from '../lib/versions.ts';
 import { SlideLightbox } from './SlidePreviewOverlay.tsx';
-import { FiltersControl } from './FiltersControl.tsx';
 import { MenuSelect } from './MenuSelect.tsx';
 import { ToolsDrawer } from './ToolsDrawer.tsx';
 import { TopicsPanel } from './TopicsPanel.tsx';
 import { BulkClassificationPicker } from './BulkClassificationPicker.tsx';
 import { useIsNarrow } from './Drawer.tsx';
 import {
+  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -251,10 +251,10 @@ export function SlidePicker({
 }: SlidePickerProps) {
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [tag, setTag] = useState('all');
-  const [contentType, setContentType] = useState<'all' | SlideContentType>('all');
-  const [deck, setDeck] = useState('all');
-  const [section, setSection] = useState('all');
+  const [tagFilters, setTagFilters] = useState<readonly string[]>([]);
+  const [typeFilters, setTypeFilters] = useState<readonly SlideContentType[]>([]);
+  const [deckFilters, setDeckFilters] = useState<readonly string[]>([]);
+  const [sectionFilters, setSectionFilters] = useState<readonly string[]>([]);
   const [hideBoilerplate, setHideBoilerplate] = useState(false);
   const [activeTopicIds, setActiveTopicIds] = useState<readonly string[]>(() => []);
   const [grouped, setGrouped] = useState(true);
@@ -277,10 +277,10 @@ export function SlidePicker({
     repository.slides.length,
     filter,
     query,
-    tag,
-    contentType,
-    deck,
-    section,
+    [...tagFilters].sort().join(','),
+    [...typeFilters].sort().join(','),
+    [...deckFilters].sort().join(','),
+    [...sectionFilters].sort().join(','),
     hideBoilerplate ? '1' : '0',
     topicFilterSignature(activeTopicIds),
     grouped ? 'grouped' : 'flat',
@@ -506,7 +506,6 @@ export function SlidePicker({
 
   const tagFilterOptions = useMemo(
     () => [
-      { value: 'all', label: 'All tags' },
       {
         value: NEEDS_REVIEW_FILTER,
         label: `Needs review (${repository.slides.filter(needsReview).length})`,
@@ -516,13 +515,11 @@ export function SlidePicker({
     [repository.slides, repository.tags],
   );
   const typeFilterOptions = useMemo(
-    () => [
-      { value: 'all', label: 'All types' },
-      ...SLIDE_CONTENT_TYPES.map((value) => ({
+    () =>
+      SLIDE_CONTENT_TYPES.map((value) => ({
         value,
         label: CONTENT_TYPE_LABELS[value],
       })),
-    ],
     [],
   );
 
@@ -550,39 +547,59 @@ export function SlidePicker({
   );
 
   useEffect(() => {
-    if (tag === 'all' || tag === NEEDS_REVIEW_FILTER) return;
-    if (!repository.tags.some((candidate) => candidate.id === tag)) setTag('all');
-  }, [repository.tags, tag]);
+    setTagFilters((previous) =>
+      previous.every(
+        (value) =>
+          value === NEEDS_REVIEW_FILTER ||
+          repository.tags.some((candidate) => candidate.id === value),
+      )
+        ? previous
+        : previous.filter(
+            (value) =>
+              value === NEEDS_REVIEW_FILTER ||
+              repository.tags.some((candidate) => candidate.id === value),
+          ),
+    );
+  }, [repository.tags]);
 
   useEffect(() => {
-    if (deck === 'all') return;
-    if (!deckOptions.includes(deck)) setDeck('all');
-  }, [deck, deckOptions]);
+    setDeckFilters((previous) => {
+      const next = previous.filter((value) => deckOptions.includes(value));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [deckOptions]);
 
   useEffect(() => {
-    if (section === 'all') return;
-    if (!sectionOptions.includes(section)) setSection('all');
-  }, [section, sectionOptions]);
+    setSectionFilters((previous) => {
+      const next = previous.filter((value) => sectionOptions.includes(value));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [sectionOptions]);
 
   const visible = useMemo(() => {
     const filteredResults = filterSearchResults(results, {
-      tagId: tag === 'all' || tag === NEEDS_REVIEW_FILTER ? undefined : tag,
-      contentType: contentType === 'all' ? undefined : contentType,
-      deckName: deck === 'all' ? undefined : deck,
-      section: section === 'all' ? undefined : section,
+      contentTypes: typeFilters.length > 0 ? typeFilters : undefined,
+      deckNames: deckFilters.length > 0 ? deckFilters : undefined,
+      sections: sectionFilters.length > 0 ? sectionFilters : undefined,
       hideBoilerplate,
     });
-    const tagFiltered =
-      tag === NEEDS_REVIEW_FILTER
-        ? filteredResults.filter((result) => needsReview(result.slide))
-        : filteredResults;
+    let tagFiltered = filteredResults;
+    if (tagFilters.length > 0) {
+      const wantsReview = tagFilters.includes(NEEDS_REVIEW_FILTER);
+      const selectedTagIds = tagFilters.filter((value) => value !== NEEDS_REVIEW_FILTER);
+      tagFiltered = filteredResults.filter(
+        (result) =>
+          (wantsReview && needsReview(result.slide)) ||
+          selectedTagIds.some((tagId) => result.slide.tagIds.includes(tagId)),
+      );
+    }
     return filterSearchResultsByTopics(tagFiltered, activeTopics);
   }, [
     results,
-    tag,
-    contentType,
-    deck,
-    section,
+    tagFilters,
+    typeFilters,
+    deckFilters,
+    sectionFilters,
     hideBoilerplate,
     classifierSettings,
     activeTopics,
@@ -927,10 +944,10 @@ export function SlidePicker({
     [repository.slides],
   );
   const filtered =
-    tag !== 'all' ||
-    contentType !== 'all' ||
-    deck !== 'all' ||
-    section !== 'all' ||
+    tagFilters.length > 0 ||
+    typeFilters.length > 0 ||
+    deckFilters.length > 0 ||
+    sectionFilters.length > 0 ||
     hideBoilerplate ||
     activeTopics.length > 0 ||
     searching;
@@ -945,10 +962,10 @@ export function SlidePicker({
   };
 
   const resetFilters = () => {
-    setTag('all');
-    setContentType('all');
-    setDeck('all');
-    setSection('all');
+    setTagFilters([]);
+    setTypeFilters([]);
+    setDeckFilters([]);
+    setSectionFilters([]);
     setHideBoilerplate(false);
     setActiveTopicIds(clearActiveTopics());
     onFilterChange('all');
@@ -969,7 +986,7 @@ export function SlidePicker({
     (slideId: string, title: string) => onCreateAndAddTag([slideId], title),
     [onCreateAndAddTag],
   );
-  const filterByTag = useCallback((tagId: string) => setTag(tagId), []);
+  const filterByTag = useCallback((tagId: string) => setTagFilters([tagId]), []);
 
   const renderCards = (items: readonly SlideSearchResult[]) =>
     items.map(({ slide, titleRanges, snippet, snippetRanges }) => (
@@ -1242,10 +1259,11 @@ export function SlidePicker({
                 label="Filter by tag"
                 filterId="tag"
                 className="filter--tag"
-                value={tag}
+                values={tagFilters}
                 options={tagFilterOptions}
-                active={tag !== 'all'}
-                onChange={setTag}
+                allLabel="All tags"
+                summaryLabel={(count) => `${count} tags`}
+                onChange={setTagFilters}
               />
               <button
                 type="button"
@@ -1260,25 +1278,56 @@ export function SlidePicker({
                 label="Filter by type"
                 filterId="type"
                 className="filter--type"
-                value={contentType}
+                values={typeFilters}
                 options={typeFilterOptions}
-                active={contentType !== 'all'}
-                onChange={(value) => setContentType(value as 'all' | SlideContentType)}
+                allLabel="All types"
+                summaryLabel={(count) => `${count} types`}
+                onChange={(values) => setTypeFilters(values as SlideContentType[])}
               />
-
-              <FiltersControl
-                deck={deck}
-                deckOptions={deckOptions}
-                section={section}
-                sectionOptions={sectionOptions}
-                hideBoilerplate={hideBoilerplate}
-                canReset={filtered}
-                onDeckChange={setDeck}
-                onSectionChange={setSection}
-                onHideBoilerplateChange={setHideBoilerplate}
-                onReset={resetFilters}
+              <MenuSelect
+                label="Filter by deck"
+                filterId="deck"
+                className="filter--deck"
+                values={deckFilters}
+                options={deckOptions.map((name) => ({ value: name, label: name }))}
+                allLabel="All decks"
+                summaryLabel={(count) => `${count} decks`}
+                onChange={setDeckFilters}
               />
+              <MenuSelect
+                label="Filter by section"
+                filterId="section"
+                className="filter--section"
+                values={sectionFilters}
+                options={sectionOptions.map((name) => ({ value: name, label: name }))}
+                allLabel="All sections"
+                summaryLabel={(count) => `${count} sections`}
+                onChange={setSectionFilters}
+              />
+              <button
+                type="button"
+                className="toolbar__hide-boilerplate"
+                aria-pressed={hideBoilerplate}
+                aria-label="Hide boilerplate"
+                title="Hide slides classified as title, agenda, divider, closing or legal"
+                onClick={() => setHideBoilerplate((previous) => !previous)}
+              >
+                <span className="toolbar__hide-check" aria-hidden>
+                  {hideBoilerplate ? <CheckIcon size={10} strokeWidth={2.8} /> : null}
+                </span>
+                <span className="toolbar__hide-label">Hide boilerplate</span>
+              </button>
             </div>
+
+            {filtered ? (
+              <button
+                type="button"
+                className="text-btn toolbar__clear-filters"
+                onClick={resetFilters}
+              >
+                Clear filters
+              </button>
+            ) : null}
 
             <span className="toolbar__divider" aria-hidden />
 
