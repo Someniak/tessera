@@ -42,7 +42,9 @@ top when cutting a release — do not edit a released section.
 ### Fixes
 
 - Add a permanent card star button for the current version that pins or unpins
-  it directly from the card while preserving its version note.
+  it directly from the card while preserving its version note. Cards also expose
+  the amber compare button permanently: multi-version cards open compare mode
+  directly, while single-version cards open the slide preview.
 - Render **Import review** previews from the real slide package (stored deck
   bytes for existing versions, pending import bytes for incoming slides) instead
   of the simplified geometry fallback, so themes, backgrounds, images, charts

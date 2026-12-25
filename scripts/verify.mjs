@@ -450,7 +450,9 @@ await fresh({ versionAll: true });
 const versionCard = cardWithTitle('Current state');
 check(
   'multi-version cards expose a compare versions action',
-  (await versionCard.getByRole('button', { name: /Compare versions of Current state/ }).count()) === 1,
+  (await versionCard.getByRole('button', { name: /Compare versions of Current state/ }).count()) === 1 &&
+    (await versionCard.locator('.card__compare-trigger').count()) === 1 &&
+    (await versionCard.locator('.card__compare-trigger svg').count()) === 1,
 );
 await versionCard.locator('.card__frame').click();
 await page.waitForSelector('.slide-lightbox');
@@ -516,6 +518,21 @@ await page.waitForSelector('.slide-lightbox__compare');
 check(
   'card compare action opens the lightbox directly in compare mode',
   (await page.locator('.slide-lightbox__pane').count()) === 2,
+);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.slide-lightbox', { state: 'detached' });
+
+// Single-version cards keep the same compare/preview button and open the slide.
+await fresh();
+const singleCompareCard = cardWithTitle('Project Plan');
+await singleCompareCard.getByRole('button', { name: 'Preview Project Plan' }).click();
+await page.waitForSelector('.slide-lightbox');
+check(
+  'single-version cards keep the compare button and open preview',
+  (await singleCompareCard.locator('.card__compare-trigger').count()) === 1 &&
+    (await page.locator('.slide-lightbox__title').innerText()) === 'Project Plan' &&
+    (await page.locator('.slide-lightbox__compare').count()) === 0,
+  `${await singleCompareCard.locator('.card__compare-trigger').count()} button(s)`,
 );
 await page.keyboard.press('Escape');
 await page.waitForSelector('.slide-lightbox', { state: 'detached' });
