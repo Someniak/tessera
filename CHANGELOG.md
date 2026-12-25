@@ -41,18 +41,19 @@ top when cutting a release — do not edit a released section.
 
 ### Fixes
 
-- Replace the native Tag/Type/Deck/Section dropdowns with a custom accessible
-  multi-select `MenuSelect` listbox menu (checkbox marks, stays open while
-  toggling options, hover/focus states, Arrow/Home/End/Escape keyboard
-  navigation and mobile bottom-sheet layout). Tag, Type, Deck and Section
-  facets support multiple values (OR within a facet, AND across facets), with a
-  visible **Clear filters** button that resets all active filters/search/topics.
-- Flatten the Filters popover into the toolbar: Deck and Section are top-level
-  custom menus beside Tag and Type in one compact filter group, Hide
-  boilerplate is a direct toggle, and the redundant TAG/TYPE labels and pill
-  outlines are gone. Keep the Clear filters control in a permanent slot inside
-  the filter group (disabled when no filters are active) so activating filters
-  never shifts the bar.
+- Replace the native Tag/Type dropdowns with a custom accessible multi-select
+  `MenuSelect` listbox menu (checkbox marks, stays open while toggling options,
+  hover/focus states, Arrow/Home/End/Escape keyboard navigation and mobile
+  bottom-sheet layout). Tag and Type facets support multiple values (OR within
+  a facet, AND across facets), with a visible **Clear filters** button that
+  resets all active filters/search/topics.
+- Flatten the Filters popover into the toolbar: Hide boilerplate is a direct
+  toggle beside the Tag and Type menus in one compact filter group, while Deck
+  and Section are removed as filter facets and stay provenance-only. Keep the
+  Clear filters control in a permanent slot inside the filter group (disabled
+  when no filters are active) so activating filters never shifts the bar.
+- Remove the source deck filename from card meta lines, keeping section and
+  slide position with deck names reserved for provenance/version history.
 - Reorganize the library toolbar into a left **selection actions** group
   (`N selected`, Tag, Classify, Trash, Clear) that only appears when slides are
   selected, and a right-aligned **filters & view** side (scope, compact

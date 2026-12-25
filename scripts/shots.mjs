@@ -92,17 +92,17 @@ await page.locator('.dialog__close').click();
 await fresh({ review: true });
 await shot('10-review-inbox');
 
-// 10 — top-level filters with a custom multi-select menu, hide boilerplate and a section facet
+// 10 — top-level multi-select filter menu with hide boilerplate and an active tag filter
 await fresh();
 await page.locator('.menu-select[data-filter="tag"] .menu-select__trigger').click();
 await page.waitForSelector('.menu-select__menu');
 await shot('11a-filters-menu');
 await page.keyboard.press('Escape');
 await page.getByRole('button', { name: 'Hide boilerplate', exact: true }).click();
-await page.locator('.menu-select[data-filter="section"] .menu-select__trigger').click();
-await page.locator('.menu-select[data-filter="section"] .menu-select__option', {
-  hasText: /^Strategy$/,
-}).click();
+await page.locator('.menu-select[data-filter="tag"] .menu-select__trigger').click();
+await page
+  .locator('.menu-select[data-filter="tag"] .menu-select__option[data-value="planning"]')
+  .click();
 await page.keyboard.press('Escape');
 await shot('11-boilerplate-and-context');
 

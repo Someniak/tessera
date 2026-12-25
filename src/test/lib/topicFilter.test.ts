@@ -119,24 +119,13 @@ describe('topic filtering', () => {
     expect(filterSlidesByTopics([slide], active)).toEqual([]);
   });
 
-  it('composes with search, tag, section, deck and hide-boilerplate filters', () => {
+  it('composes with search, tag, type and hide-boilerplate filters', () => {
     const repository = {
       id: 'lib',
       name: 'Lib',
       updatedAt: NOW,
       tags: [],
-      slides: fixtureSlides().map((slide, index) => ({
-        ...slide,
-        versions: slide.versions.map((version) => ({
-          ...version,
-          sourceContext: {
-            deckName: slide.id === 's1' || slide.id === 's2' ? 'planning.pptx' : 'other.pptx',
-            section: slide.id === 's1' || slide.id === 's3' ? 'Strategy' : 'Results',
-            index,
-            total: 7,
-          },
-        })),
-      })),
+      slides: fixtureSlides(),
       snapshots: [],
     };
     const launch = topicByPhrase(repository.slides, 'Launch Readiness');
@@ -147,11 +136,10 @@ describe('topic filtering', () => {
     const launched = filterSearchResultsByTopics(ranked, [launch]);
     expect(launched.map((result) => result.slide.id)).toEqual(['s1', 's3']);
 
-    // Existing tag/type/deck/section filtering still intersects with topics.
+    // Existing tag/type filtering still intersects with topics.
     const filtered = filterSearchResults(ranked, {
       tagId: 'metrics',
-      deckName: 'other.pptx',
-      section: 'Strategy',
+      contentType: 'text',
     });
     expect(filtered.map((result) => result.slide.id)).toEqual(['s3']);
     expect(

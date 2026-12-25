@@ -101,10 +101,9 @@ export function sourceContextOf(
   return normalizeSourceContext(version?.sourceContext);
 }
 
-/** Compact meta line: `deck.pptx · Section · Slide 2 of 10`. */
+/** Compact meta line: `Section · Slide 2 of 10` (deck filename stays provenance). */
 export function sourceContextLabel(context: SlideSourceContext): string {
   const parts: string[] = [];
-  if (context.deckName) parts.push(context.deckName);
   if (context.section) parts.push(context.section);
   if (context.index !== undefined) {
     const slideNumber = context.index + 1;

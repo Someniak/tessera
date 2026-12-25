@@ -506,7 +506,8 @@ describe('source context', () => {
     expect(risks?.versions[0]?.sourceContext?.next).toBeUndefined();
 
     const ctx = context!.versions[0]!.sourceContext!;
-    expect(sourceContextLabel(ctx)).toBe('quarterly-review.pptx · Body · Slide 2 of 3');
+    expect(sourceContextLabel(ctx)).toBe('Body · Slide 2 of 3');
+    expect(sourceContextTooltip(ctx)).not.toContain('quarterly-review.pptx');
     expect(sourceContextTooltip(ctx)).toContain('Previous slide 1: Cover');
     expect(sourceContextTooltip(ctx)).toContain('Next slide 3: Risks');
   });
@@ -529,7 +530,7 @@ describe('source context', () => {
 });
 
 describe('search result filters', () => {
-  it('composes content type, hide-boilerplate, deck and section filters with ranked search', () => {
+  it('composes content type and hide-boilerplate filters with ranked search', () => {
     const repo = fileImportedSlides(buildRepository(new Date(NOW)), {
       fileName: 'metrics.pptx',
       slides: [
@@ -544,7 +545,6 @@ describe('search result filters', () => {
     const results = searchSlides(repo, 'revenue');
     expect(results).toHaveLength(2);
     const scorecardId = repo.slides[1]!.id;
-    const coverId = repo.slides[0]!.id;
 
     expect(
       filterSearchResults(results, { contentType: 'kpi' }).map((r) => r.slide.id),
@@ -552,15 +552,6 @@ describe('search result filters', () => {
     expect(
       filterSearchResults(results, { hideBoilerplate: true }).map((r) => r.slide.id),
     ).toEqual([scorecardId]);
-    expect(
-      filterSearchResults(results, { deckName: 'metrics.pptx', section: 'Results' }).map(
-        (r) => r.slide.id,
-      ),
-    ).toEqual([scorecardId]);
-    expect(filterSearchResults(results, { section: 'Opening' }).map((r) => r.slide.id)).toEqual([
-      coverId,
-    ]);
-    expect(filterSearchResults(results, { deckName: 'other.pptx' })).toEqual([]);
   });
 });
 

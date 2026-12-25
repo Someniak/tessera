@@ -21,9 +21,10 @@ selected Slide ids ──planExport()──► deck ──► .pptx
   are *filed* here, not into a deck.
 - **Tag** is a durable vocabulary label for browsing, grouping and search. It
   implies no order — slides are not chapters of a narrative, they are reusable
-  pieces. Deck filename metadata stays source context, while meaningful
-  PowerPoint section names are normalized into tags on import because they are
-  the author's own taxonomy.
+  pieces. Deck filename metadata stays internal provenance rather than a
+  top-level filter or card label, while meaningful PowerPoint section names
+  are normalized into tags on import because they are the author's own
+  taxonomy.
 - **Suggestion** is a proposed tag awaiting a decision. Divider titles,
   vocabulary, similarity, topic phrases and (when section auto-tagging is off)
   section names can suggest labels, but otherwise new tags are only created by
@@ -53,9 +54,9 @@ History shows the trash count). Below it, a sticky library bar groups
 controls into a left **selection actions** group (`N selected`, Tag selected,
 Classify, Trash, Clear) that only appears when a selection exists, and a
 right-aligned **filters & view** side — **scope** (All slides / Selected), a
-single compact **filter group** (multi-select custom Tag, Type, Deck and
-Section menus, icon-only **Tags** manager button, a Hide boilerplate toggle and
-a fixed-slot **Clear filters** button enabled only when filters are active), and **view**
+single compact **filter group** (multi-select custom Tag and Type menus,
+icon-only **Tags** manager button, a Hide boilerplate toggle and a fixed-slot
+**Clear filters** button enabled only when filters are active), and **view**
 (Grouped/Ungrouped and grid/list). Only one
 right-hand tools panel is mounted at a time and it starts closed, so the grid
 stays at the top of the page. On wide screens it is a fixed side sheet anchored
@@ -140,12 +141,13 @@ offline guarantee is unchanged.
 
 **Browse & select** — the pool grouped by tag (or flattened with
 Grouped/Ungrouped), tag select all/clear, All/Selected scope, multi-select
-custom Tag/Type/Deck/Section filter menus, a Hide boilerplate toggle and a
-visible **Clear filters** action when any filter is active, the header
+custom Tag and Type filter menus, a Hide boilerplate toggle and a fixed-slot
+**Clear filters** button enabled when any filter is active, the header
 **Topics** explorer with intersecting topic filter chips, search, and grid or
 list layout. Cards keep the
 thumbnail, title, version/time, a single muted source-context + classification
-meta line, and removable tag chips; hovering a thumbnail shows a larger floating
+meta line (without the source deck filename), and removable tag chips;
+hovering a thumbnail shows a larger floating
 preview beside the card, and clicking the picture opens a lightbox dialog with
 arrow-key and subtle previous/next buttons to page through the current library
 order (click the title/meta area or checkbox to select). Slides without applied
@@ -238,9 +240,9 @@ pressed state and screen-reader labels. Clicking a chip filters the visible
 library to slides whose current version matches that topic; multiple active
 chips intersect (AND). Active chips appear in a bar above the grid, with
 individual remove/clear-all controls, and compose with search, tag, type,
-scope, deck, section and hide-boilerplate filters (**Clear filters** clears
-topics too). The panel also offers **Select all visible** (and clear visible
-selection) for the current filtered result. Topic extraction caches
+scope and hide-boilerplate filters (**Clear filters** clears topics too). The
+panel also offers **Select all visible** (and clear visible selection) for the
+current filtered result. Topic extraction caches
 per-version tokenized fields (line keys, segments) across repeated passes.
 Topic phrases remain an internal tag-suggestion source as well and never create
 or auto-apply tags: qualifying phrases (at least two words, ≥2 slides or a
@@ -435,13 +437,16 @@ content types, otherwise `content`/`text`).
 
 Each version also stores source context: source deck file name, PowerPoint
 section, zero-based slide index, deck length and adjacent slide titles/indices.
-Cards combine this source context and the role/content classification into one
-muted meta line, with tooltips for neighbours and classification evidence. The
-library **Filters** popover can filter by **Deck** and **Section** independently
-of tags and search. **Hide boilerplate** (default off) hides slides whose
-resolved role is marked boilerplate (`title`, `agenda`, `divider`, `closing` or
-`legal` by default; `team` is off because team/about slides can carry
-substantive content). The header **Settings** button opens the auto-classifier
+Cards combine the visible source context with the role/content classification
+into one muted meta line — section when present plus slide position, while the
+source deck filename stays internal provenance for version history, imports
+and deduping rather than appearing on every card — with tooltips for neighbours
+and classification evidence. Filters stay content-oriented: multi-select Tag
+and Type menus plus **Hide boilerplate** (default off), which hides slides
+whose resolved role is marked boilerplate (`title`, `agenda`, `divider`,
+`closing` or `legal` by default; `team` is off because team/about slides can
+carry substantive content). Deck and Section are not filter facets. The header
+**Settings** button opens the auto-classifier
 configurator where any role list can be marked/unmarked as boilerplate, plus a
 compact section auto-tagging card with a toggle and comma/newline-separated
 ignored section names; each card has Reset defaults, and all settings persist
@@ -506,7 +511,7 @@ bullets (Wingdings/Symbol) are mapped to Unicode glyphs in the preview only.
 src/
   App.tsx                    shell: library collection, header, wiring
   components/                SlidePicker, SlideCard, TagPicker, TagManager,
-                             FiltersControl, ToolsDrawer, ImportMenu, SelectionOrderPanel,
+                             ToolsDrawer, ImportMenu, SelectionOrderPanel,
                              DuplicatesPanel, SelectionAssistant, TopicsPanel,
                              SlideDetailsEditor, SlideThumb, RenderedSlide,
                              HistoryPanel, SettingsPanel, SidePanelHeader,

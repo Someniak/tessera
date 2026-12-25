@@ -65,8 +65,8 @@ export function filterSlidesByTopics<T extends Pick<Slide, 'versions'>>(
 
 /**
  * Filter search/ranked results by active topics without disturbing order.
- * Compose after `filterSearchResults` so search, tag, type, scope, deck,
- * section and hide-boilerplate filters all intersect with topics.
+ * Compose after `filterSearchResults` so search, tag, type, scope and
+ * hide-boilerplate filters all intersect with topics.
  */
 export function filterSearchResultsByTopics(
   results: readonly SlideSearchResult[],
