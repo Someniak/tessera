@@ -239,12 +239,12 @@ function SlideCardView({
             <span className="card__provenance-spacer" aria-hidden />
           )}
           <span className="card__meta-line">
-            {context ? (
+            {contextLabel !== '' ? (
               <span className="card__context" title={contextTooltip}>
                 {contextLabel}
               </span>
             ) : null}
-            {context ? (
+            {contextLabel !== '' ? (
               <span className="card__meta-sep" aria-hidden>
                 ·
               </span>

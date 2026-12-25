@@ -13,7 +13,6 @@ import {
   resolvedContentType,
   resolvedRole,
 } from './classify.ts';
-import { sourceContextOf } from './source.ts';
 import { resolveCurrentVersion } from './selection.ts';
 
 /**
@@ -511,28 +510,15 @@ export interface SearchResultFilter {
   contentTypes?: readonly SlideContentType[] | undefined;
   /** Only keep slides whose resolved role matches (honours overrides). */
   role?: SlideRole | undefined;
-  /** Only keep slides whose current version came from this source deck name. */
-  deckName?: string | undefined;
-  /** Multi-select deck facet (OR within the facet). */
-  deckNames?: readonly string[] | undefined;
-  /** Only keep slides whose current version came from this section. */
-  section?: string | undefined;
-  /** Multi-select section facet (OR within the facet). */
-  sections?: readonly string[] | undefined;
   /** Hide resolved boilerplate roles (title/agenda/divider/closing/legal). */
   hideBoilerplate?: boolean | undefined;
 }
 
-/** Narrow ranked results by tag/type/context without disturbing rank order. */
+/** Narrow ranked results by tag/type/role without disturbing rank order. */
 export function filterSearchResults(
   results: readonly SlideSearchResult[],
   filter: SearchResultFilter,
 ): SlideSearchResult[] {
-  const contextCache = new Map<string, ReturnType<typeof sourceContextOf>>();
-  const contextFor = (slide: Slide) => {
-    if (!contextCache.has(slide.id)) contextCache.set(slide.id, sourceContextOf(slide));
-    return contextCache.get(slide.id);
-  };
   const tagIds = [
     ...(filter.tagId !== undefined ? [filter.tagId] : []),
     ...(filter.tagIds ?? []),
@@ -540,14 +526,6 @@ export function filterSearchResults(
   const contentTypes = [
     ...(filter.contentType !== undefined ? [filter.contentType] : []),
     ...(filter.contentTypes ?? []),
-  ];
-  const deckNames = [
-    ...(filter.deckName !== undefined ? [filter.deckName] : []),
-    ...(filter.deckNames ?? []),
-  ];
-  const sections = [
-    ...(filter.section !== undefined ? [filter.section] : []),
-    ...(filter.sections ?? []),
   ];
   return results.filter(({ slide }) => {
     if (tagIds.length > 0 && !tagIds.some((tagId) => slide.tagIds.includes(tagId))) {
@@ -562,18 +540,6 @@ export function filterSearchResults(
     }
     if (filter.role !== undefined && resolvedRole(slide) !== filter.role) return false;
     if (filter.hideBoilerplate === true && isBoilerplateRole(resolvedRole(slide))) {
-      return false;
-    }
-    if (
-      deckNames.length > 0 &&
-      !deckNames.includes(contextFor(slide)?.deckName ?? '')
-    ) {
-      return false;
-    }
-    if (
-      sections.length > 0 &&
-      !sections.includes(contextFor(slide)?.section ?? '')
-    ) {
       return false;
     }
     return true;

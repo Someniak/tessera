@@ -944,14 +944,6 @@ select {
   width: 84px;
 }
 
-.toolbar__filter-group .filter--deck .menu-select__trigger {
-  width: 86px;
-}
-
-.toolbar__filter-group .filter--section .menu-select__trigger {
-  width: 96px;
-}
-
 .toolbar__filter-group .menu-select__value {
   flex: 1 1 auto;
   max-width: none;
@@ -959,8 +951,6 @@ select {
 }
 
 .toolbar__filter-group .filter--type,
-.toolbar__filter-group .filter--deck,
-.toolbar__filter-group .filter--section,
 .toolbar__filter-group .toolbar__hide-boilerplate {
   margin-left: 2px;
   padding-left: 2px;

@@ -47,7 +47,6 @@ import {
   type ClassificationOverrideUpdate,
   type ClassifierSettings,
 } from '../lib/classify.ts';
-import { sourceContextOf } from '../lib/source.ts';
 import { findDuplicateClusters } from '../lib/duplicates.ts';
 import {
   coverageHints,
@@ -253,8 +252,6 @@ export function SlidePicker({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [tagFilters, setTagFilters] = useState<readonly string[]>([]);
   const [typeFilters, setTypeFilters] = useState<readonly SlideContentType[]>([]);
-  const [deckFilters, setDeckFilters] = useState<readonly string[]>([]);
-  const [sectionFilters, setSectionFilters] = useState<readonly string[]>([]);
   const [hideBoilerplate, setHideBoilerplate] = useState(false);
   const [activeTopicIds, setActiveTopicIds] = useState<readonly string[]>(() => []);
   const [grouped, setGrouped] = useState(true);
@@ -279,8 +276,6 @@ export function SlidePicker({
     query,
     [...tagFilters].sort().join(','),
     [...typeFilters].sort().join(','),
-    [...deckFilters].sort().join(','),
-    [...sectionFilters].sort().join(','),
     hideBoilerplate ? '1' : '0',
     topicFilterSignature(activeTopicIds),
     grouped ? 'grouped' : 'flat',
@@ -523,29 +518,6 @@ export function SlidePicker({
     [],
   );
 
-  const deckOptions = useMemo(
-    () =>
-      [
-        ...new Set(
-          repository.slides
-            .map((slide) => sourceContextOf(slide)?.deckName)
-            .filter((value): value is string => value !== undefined),
-        ),
-      ].toSorted((a, b) => a.localeCompare(b)),
-    [repository.slides],
-  );
-  const sectionOptions = useMemo(
-    () =>
-      [
-        ...new Set(
-          repository.slides
-            .map((slide) => sourceContextOf(slide)?.section)
-            .filter((value): value is string => value !== undefined),
-        ),
-      ].toSorted((a, b) => a.localeCompare(b)),
-    [repository.slides],
-  );
-
   useEffect(() => {
     setTagFilters((previous) =>
       previous.every(
@@ -562,25 +534,9 @@ export function SlidePicker({
     );
   }, [repository.tags]);
 
-  useEffect(() => {
-    setDeckFilters((previous) => {
-      const next = previous.filter((value) => deckOptions.includes(value));
-      return next.length === previous.length ? previous : next;
-    });
-  }, [deckOptions]);
-
-  useEffect(() => {
-    setSectionFilters((previous) => {
-      const next = previous.filter((value) => sectionOptions.includes(value));
-      return next.length === previous.length ? previous : next;
-    });
-  }, [sectionOptions]);
-
   const visible = useMemo(() => {
     const filteredResults = filterSearchResults(results, {
       contentTypes: typeFilters.length > 0 ? typeFilters : undefined,
-      deckNames: deckFilters.length > 0 ? deckFilters : undefined,
-      sections: sectionFilters.length > 0 ? sectionFilters : undefined,
       hideBoilerplate,
     });
     let tagFiltered = filteredResults;
@@ -598,8 +554,6 @@ export function SlidePicker({
     results,
     tagFilters,
     typeFilters,
-    deckFilters,
-    sectionFilters,
     hideBoilerplate,
     classifierSettings,
     activeTopics,
@@ -946,8 +900,6 @@ export function SlidePicker({
   const filtered =
     tagFilters.length > 0 ||
     typeFilters.length > 0 ||
-    deckFilters.length > 0 ||
-    sectionFilters.length > 0 ||
     hideBoilerplate ||
     activeTopics.length > 0 ||
     searching;
@@ -964,8 +916,6 @@ export function SlidePicker({
   const resetFilters = () => {
     setTagFilters([]);
     setTypeFilters([]);
-    setDeckFilters([]);
-    setSectionFilters([]);
     setHideBoilerplate(false);
     setActiveTopicIds(clearActiveTopics());
     onFilterChange('all');
@@ -1283,26 +1233,6 @@ export function SlidePicker({
                 allLabel="All types"
                 summaryLabel={(count) => `${count} types`}
                 onChange={(values) => setTypeFilters(values as SlideContentType[])}
-              />
-              <MenuSelect
-                label="Filter by deck"
-                filterId="deck"
-                className="filter--deck"
-                values={deckFilters}
-                options={deckOptions.map((name) => ({ value: name, label: name }))}
-                allLabel="All decks"
-                summaryLabel={(count) => `${count} decks`}
-                onChange={setDeckFilters}
-              />
-              <MenuSelect
-                label="Filter by section"
-                filterId="section"
-                className="filter--section"
-                values={sectionFilters}
-                options={sectionOptions.map((name) => ({ value: name, label: name }))}
-                allLabel="All sections"
-                summaryLabel={(count) => `${count} sections`}
-                onChange={setSectionFilters}
               />
               <button
                 type="button"

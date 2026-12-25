@@ -1558,8 +1558,8 @@ await fresh();
 const classifiedPlanCard = cardWithTitle('Project Plan');
 const planContext = await classifiedPlanCard.locator('.card__context').innerText();
 check(
-  'card shows source deck, section and slide number',
-  /planning-v1\.pptx/.test(planContext) &&
+  'card shows section and slide position without the source deck filename',
+  /planning-v1\.pptx/.test(planContext) === false &&
     /Strategy/.test(planContext) &&
     /Slide 1 of 4/.test(planContext),
   planContext,
@@ -1588,11 +1588,11 @@ check(
 );
 
 check(
-  'toolbar filters live in one compact group with top-level custom menus',
-  (await page.locator('.toolbar__filter-group .menu-select[data-filter="tag"]').count()) === 1 &&
+  'toolbar filters keep only multi-select tag and type menus without source filters',
+  (await page.locator('.toolbar__filter-group .menu-select').count()) === 2 &&
+    (await page.locator('.toolbar__filter-group .menu-select[data-filter="tag"]').count()) === 1 &&
     (await page.locator('.toolbar__filter-group .menu-select[data-filter="type"]').count()) === 1 &&
-    (await page.locator('.toolbar__filter-group .menu-select[data-filter="deck"]').count()) === 1 &&
-    (await page.locator('.toolbar__filter-group .menu-select[data-filter="section"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group .menu-select[data-filter="deck"], .toolbar__filter-group .menu-select[data-filter="section"]').count()) === 0 &&
     (await page.locator('.toolbar__filter-group select').count()) === 0 &&
     (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Tags', exact: true }).count()) === 1 &&
     (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Hide boilerplate', exact: true }).count()) === 1 &&
@@ -1664,29 +1664,22 @@ const filterGroupBefore = await page.locator('.toolbar__filter-group').boundingB
   );
 }
 
-await chooseFilterMenu('deck', 'planning-v1.pptx');
-check('deck filter narrows to one source deck', (await cards()) === 4, String(await cards()));
-await chooseFilterMenu('deck', 'planning-v1.pptx');
-await chooseFilterMenu('section', 'Results');
-check(
-  'section filter narrows to one section',
-  (await cards()) === 2,
-  String(await cards()),
-);
 await page.locator('input[type="search"]').fill('Current');
 await page.waitForTimeout(180);
 check(
-  'context filters compose with ranked search results',
+  'ranked search narrows the pool',
   (await cards()) === 1 && (await cardWithTitle('Current state').count()) === 1,
   String(await cards()),
 );
 await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
 await page.waitForTimeout(150);
 check(
-  'Clear filters clears deck and section facets and search',
+  'Clear filters clears search after ranked search narrows the pool',
   (await cards()) === 9 &&
-    (await page.locator('.menu-select[data-filter="deck"] .menu-select__value').innerText()).trim() === 'All decks' &&
-    (await page.locator('.menu-select[data-filter="section"] .menu-select__value').innerText()).trim() === 'All sections' &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText()).trim() ===
+      'All tags' &&
+    (await page.locator('.menu-select[data-filter="type"] .menu-select__value').innerText()).trim() ===
+      'All types' &&
     (await page.locator('input[type="search"]').inputValue()) === '',
   String(await cards()),
 );
@@ -1872,11 +1865,10 @@ check(
     (await page.locator('.topics-active .topic-chip').count()) === 1,
   `${await cards()} cards`,
 );
-await chooseFilterMenu('deck', 'metrics-v1.pptx');
 await page.locator('input[type="search"]').fill('Current');
 await page.waitForTimeout(180);
 check(
-  'topic filtering composes with deck and search filters',
+  'topic filtering composes with tag and search filters',
   (await cards()) === 1 && (await cardWithTitle('Current state').count()) === 1,
   `${await cards()} cards`,
 );
@@ -3372,10 +3364,13 @@ check(
   persistedTitles.join('|'),
 );
 check(
-  'persisted slides keep source context',
-  /two-slides\.pptx/.test(
+  'persisted slides keep source context without deck filenames',
+  /Slide 1 of 2/.test(
     (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
-  ),
+  ) &&
+    !/two-slides\.pptx/.test(
+      (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
+    ),
   (await cardWithTitle('New Topic').locator('.card__context').innerText()) ?? '',
 );
 await openSettings();
