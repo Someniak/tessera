@@ -42,11 +42,15 @@ top when cutting a release — do not edit a released section.
 ### Fixes
 
 - Replace the native Tag/Type/Deck/Section dropdowns with a custom accessible
-  `MenuSelect` listbox menu (checkmarked selection, hover/focus states,
-  Arrow/Home/End/Escape keyboard navigation and mobile bottom-sheet layout).
-- Merge the toolbar's Tag select, Tags manager button, Type select and Filters
-  popover into one compact borderless filter group, removing redundant visible
-  TAG/TYPE labels and duplicate pill outlines.
+  multi-select `MenuSelect` listbox menu (checkbox marks, stays open while
+  toggling options, hover/focus states, Arrow/Home/End/Escape keyboard
+  navigation and mobile bottom-sheet layout). Tag, Type, Deck and Section
+  facets support multiple values (OR within a facet, AND across facets), with a
+  visible **Clear filters** button that resets all active filters/search/topics.
+- Flatten the Filters popover into the toolbar: Deck and Section are top-level
+  custom menus beside Tag and Type in one compact filter group, Hide
+  boilerplate is a direct toggle, and the redundant TAG/TYPE labels and pill
+  outlines are gone.
 - Reorganize the library toolbar into a left **selection actions** group
   (`N selected`, Tag, Classify, Trash, Clear) that only appears when slides are
   selected, and a right-aligned **filters & view** side (scope, compact

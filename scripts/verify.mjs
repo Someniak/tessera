@@ -307,29 +307,29 @@ const waitForCards = async (page, titles, timeout = 12_000) => {
   );
 };
 
-const openFilters = async () => {
-  const trigger = page.locator('.filters-trigger');
-  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
-  await page.waitForSelector('.filters-popover');
-};
-const closeFilters = async () => {
-  const trigger = page.locator('.filters-trigger');
-  if ((await trigger.count()) > 0 && (await trigger.getAttribute('aria-expanded')) === 'true') {
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(80);
-  }
-};
+
 const openFilterMenu = async (filter) => {
   const trigger = page.locator(`.menu-select[data-filter="${filter}"] .menu-select__trigger`);
   if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
   await page.waitForSelector(`.menu-select[data-filter="${filter}"] .menu-select__menu`);
 };
-const chooseFilterMenu = async (filter, value) => {
+const toggleFilterMenuOption = async (filter, value) => {
   await openFilterMenu(filter);
   await page
     .locator(`.menu-select[data-filter="${filter}"] .menu-select__option[data-value="${value}"]`)
     .click();
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(80);
+};
+const closeFilterMenu = async () => {
+  if ((await page.locator('.menu-select__menu').count()) > 0) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(80);
+  }
+};
+const chooseFilterMenu = async (filter, value) => {
+  await toggleFilterMenuOption(filter, value);
+  await closeFilterMenu();
+  await page.waitForTimeout(60);
 };
 const filterMenuOptionTexts = async (filter) => {
   await openFilterMenu(filter);
@@ -1154,8 +1154,8 @@ check(
   'tag filter has one manage entry point outside the custom menu',
   (await page.locator('.menu-select[data-filter="tag"] .menu-select__option[data-value="__manage__"]').count()) === 0 &&
     (await page.locator('.menu-select[data-filter="tag"] .menu-select__option', { hasText: 'Manage tags' }).count()) === 0 &&
-    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option').first().getAttribute('aria-selected')) === 'true' &&
-    (await page.locator('.menu-select[data-filter="tag"] .menu-select__check svg').count()) === 1 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__menu[aria-multiselectable="true"]').count()) === 1 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__check').count()) > 3 &&
     (await page.getByRole('button', { name: 'Tags', exact: true }).count()) === 1,
 );
 await page.keyboard.press('Escape');
@@ -1588,20 +1588,24 @@ check(
 );
 
 check(
-  'toolbar filters live in one compact group with custom menus',
+  'toolbar filters live in one compact group with top-level custom menus',
   (await page.locator('.toolbar__filter-group .menu-select[data-filter="tag"]').count()) === 1 &&
     (await page.locator('.toolbar__filter-group .menu-select[data-filter="type"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group .menu-select[data-filter="deck"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group .menu-select[data-filter="section"]').count()) === 1 &&
     (await page.locator('.toolbar__filter-group select').count()) === 0 &&
     (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Tags', exact: true }).count()) === 1 &&
-    (await page.locator('.toolbar__filter-group .filters-trigger').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Hide boilerplate', exact: true }).count()) === 1 &&
+    (await page.locator('.filters-trigger, .filters-popover').count()) === 0 &&
     (await page.locator('.toolbar__filter-group .filter__label').count()) === 0,
 );
 await openFilterMenu('tag');
 check(
-  'filter dropdown opens a styled listbox menu instead of a native select popup',
-  (await page.locator('.menu-select[data-filter="tag"] .menu-select__menu[role="listbox"]').count()) === 1 &&
+  'filter dropdown opens a styled multi-select listbox menu',
+  (await page.locator('.menu-select[data-filter="tag"] .menu-select__menu[role="listbox"][aria-multiselectable="true"]').count()) === 1 &&
     (await page.locator('.menu-select[data-filter="tag"] .menu-select__option').count()) > 3 &&
-    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option.is-selected').innerText()).trim() ===
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__option.is-selected').count()) === 0 &&
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText()).trim() ===
       'All tags',
   await page.locator('.menu-select[data-filter="tag"] .menu-select__menu').innerText(),
 );
@@ -1619,40 +1623,49 @@ const menuFocusReturned = await page.evaluate(
 );
 check(
   'custom filter menu supports arrow navigation and Escape focus return',
-  /^Needs review/.test(focusedMenuOption) && menuFocusReturned,
+  /^Planning$/.test(focusedMenuOption) && menuFocusReturned,
   `${focusedMenuOption} :: ${menuFocusReturned}`,
 );
-await openFilters();
-check(
-  'Filters popover exposes deck, section and hide-boilerplate controls',
-  (await page.locator('.filters-popover .menu-select[data-filter="deck"] .menu-select__trigger').count()) === 1 &&
-    (await page.locator('.filters-popover .menu-select[data-filter="section"] .menu-select__trigger').count()) === 1 &&
-    (await page.locator('.filters-popover select').count()) === 0 &&
-    (await page.locator('.filters-popover').getByRole('button', { name: 'Hide boilerplate', exact: true }).count()) === 1,
-);
-await page.keyboard.press('Escape');
-await page.waitForTimeout(80);
-const filterFocusAfterEscape = await page.evaluate(
-  () => document.activeElement?.classList.contains('filters-trigger') ?? false,
-);
-check(
-  'Filters popover closes on Escape and restores focus',
-  (await page.locator('.filters-popover').count()) === 0 && filterFocusAfterEscape,
-);
-await openFilters();
+
+{
+  await openFilterMenu('tag');
+  await toggleFilterMenuOption('tag', 'planning');
+  await toggleFilterMenuOption('tag', 'metrics');
+  check(
+    'tag menu supports multi-select and stays open while toggling options',
+    (await page.locator('.menu-select[data-filter="tag"] .menu-select__menu').count()) === 1 &&
+      (await page.locator('.menu-select[data-filter="tag"] .menu-select__option[aria-selected="true"]').count()) === 2 &&
+      (await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText()).trim() ===
+        '2 tags',
+    await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText(),
+  );
+  await closeFilterMenu();
+  check(
+    'multi-select tag facet matches any selected tag',
+    (await cards()) === 6 &&
+      (await page.locator('.toolbar__clear-filters').count()) === 1,
+    `${await cards()} cards`,
+  );
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.waitForTimeout(150);
+  check(
+    'Clear filters clears multi-select dropdowns and search',
+    (await cards()) === 9 &&
+      (await page.locator('.menu-select[data-filter="tag"] .menu-select__value').innerText()).trim() ===
+        'All tags' &&
+      (await page.locator('.toolbar__clear-filters').count()) === 0,
+    `${await cards()} cards`,
+  );
+}
+
 await chooseFilterMenu('deck', 'planning-v1.pptx');
 check('deck filter narrows to one source deck', (await cards()) === 4, String(await cards()));
-await chooseFilterMenu('deck', 'all');
+await chooseFilterMenu('deck', 'planning-v1.pptx');
 await chooseFilterMenu('section', 'Results');
 check(
   'section filter narrows to one section',
   (await cards()) === 2,
   String(await cards()),
-);
-check(
-  'Filters trigger shows the active filter count',
-  (await page.locator('.filters-trigger .toolbar__badge').innerText()) === '1',
-  await page.locator('.filters-trigger .toolbar__badge').innerText(),
 );
 await page.locator('input[type="search"]').fill('Current');
 await page.waitForTimeout(180);
@@ -1661,18 +1674,18 @@ check(
   (await cards()) === 1 && (await cardWithTitle('Current state').count()) === 1,
   String(await cards()),
 );
-await page.locator('.filters-popover').getByRole('button', { name: 'Reset' }).click();
+await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
 await page.waitForTimeout(150);
 check(
-  'Reset clears deck and section facets and search',
+  'Clear filters clears deck and section facets and search',
   (await cards()) === 9 &&
-    (await page.locator('.filters-popover .menu-select[data-filter="deck"] .menu-select__value').innerText()).trim() === 'All decks' &&
-    (await page.locator('.filters-popover .menu-select[data-filter="section"] .menu-select__value').innerText()).trim() === 'All sections' &&
+    (await page.locator('.menu-select[data-filter="deck"] .menu-select__value').innerText()).trim() === 'All decks' &&
+    (await page.locator('.menu-select[data-filter="section"] .menu-select__value').innerText()).trim() === 'All sections' &&
     (await page.locator('input[type="search"]').inputValue()) === '',
   String(await cards()),
 );
 
-const hideBoilerplate = page.locator('.filters-popover').getByRole('button', {
+const hideBoilerplate = page.getByRole('button', {
   name: 'Hide boilerplate',
   exact: true,
 });
@@ -1694,7 +1707,6 @@ check(
 );
 await hideBoilerplate.click();
 await page.waitForTimeout(150);
-await closeFilters();
 await page.locator('input[type="search"]').fill('Agenda');
 await page.waitForTimeout(180);
 check(
@@ -1854,7 +1866,6 @@ check(
     (await page.locator('.topics-active .topic-chip').count()) === 1,
   `${await cards()} cards`,
 );
-await openFilters();
 await chooseFilterMenu('deck', 'metrics-v1.pptx');
 await page.locator('input[type="search"]').fill('Current');
 await page.waitForTimeout(180);
@@ -1863,16 +1874,15 @@ check(
   (await cards()) === 1 && (await cardWithTitle('Current state').count()) === 1,
   `${await cards()} cards`,
 );
-await page.locator('.filters-popover').getByRole('button', { name: 'Reset' }).click();
+await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
 await page.waitForTimeout(180);
 check(
-  'Reset clears topic filters together with the other filters',
+  'Clear filters clears topic filters together with the other filters',
   (await cards()) === 9 &&
     (await page.locator('.topics-active').count()) === 0 &&
     (await page.locator('input[type="search"]').inputValue()) === '',
   `${await cards()} cards`,
 );
-await closeFilters();
 await openTool('topics');
 await page.waitForSelector('#topics-panel');
 check(
@@ -2041,7 +2051,7 @@ check(
   (await cards()) === 1 && (await cardWithTitle('Agenda').count()) === 1,
   String(await cards()),
 );
-await chooseFilterMenu('type', 'all');
+await chooseFilterMenu('type', 'chart');
 await overrideCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
 await overrideCard
   .locator('.details-editor__popover')
@@ -2055,7 +2065,6 @@ check(
   `${await overrideCard.getAttribute('data-role')} / ${await overrideCard.getAttribute('data-role-source')}`,
 );
 await page.keyboard.press('Escape');
-await openFilters();
 await page.getByRole('button', { name: 'Hide boilerplate', exact: true }).click();
 await page.waitForTimeout(120);
 check(
@@ -2065,7 +2074,6 @@ check(
 );
 await page.getByRole('button', { name: 'Hide boilerplate', exact: true }).click();
 await page.waitForTimeout(120);
-await closeFilters();
 await overrideCard.getByRole('button', { name: 'Edit details for Agenda' }).click();
 const resetPopover = overrideCard.locator('.details-editor__popover');
 await resetPopover.getByRole('combobox', { name: 'Role for Agenda' }).selectOption('auto');
@@ -2605,7 +2613,7 @@ check(
   (await cards()) === 1 && (await cardWithTitle('Review queue').count()) === 1,
   String(await cards()),
 );
-await chooseFilterMenu('tag', 'all');
+await chooseFilterMenu('tag', '__needs_review__');
 await reviewGroup.getByRole('button', { name: 'Select all' }).click();
 check('Needs review select-all selects its slides', (await pressed()) === 1);
 await reviewGroup.getByRole('button', { name: 'Clear' }).click();
@@ -3004,10 +3012,10 @@ await page.setViewportSize({ width: 420, height: 900 });
 await page.waitForTimeout(200);
 const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 check('no horizontal overflow at 420px', overflow2 <= 1, String(overflow2));
-await page.locator('.filters-trigger').click();
-await page.waitForSelector('.filters-popover');
+await page.locator('.menu-select[data-filter="tag"] .menu-select__trigger').click();
+await page.waitForSelector('.menu-select__menu');
 const overflowFilters = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-check('no horizontal overflow with filters open at 420px', overflowFilters <= 1, String(overflowFilters));
+check('no horizontal overflow with filter menu open at 420px', overflowFilters <= 1, String(overflowFilters));
 await page.keyboard.press('Escape');
 await openTool('assistant');
 const overflowTools = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

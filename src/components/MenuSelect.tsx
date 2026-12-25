@@ -18,25 +18,32 @@ interface MenuSelectProps {
   label: string;
   /** Optional stable hook for styling/tests, e.g. "tag". */
   filterId?: string | undefined;
-  value: string;
+  /** Selected option values; empty means no filter applied. */
+  values: readonly string[];
   options: readonly MenuSelectOption[];
-  onChange: (value: string) => void;
-  active?: boolean | undefined;
+  onChange: (values: readonly string[]) => void;
+  /** Trigger text when nothing is selected, e.g. "All tags". */
+  allLabel: string;
+  /** Trigger summary when more than one option is selected. */
+  summaryLabel?: ((count: number) => string) | undefined;
   className?: string | undefined;
 }
 
 /**
- * Custom accessible menu select used by toolbar filters. Renders a compact
- * trigger with a styled listbox popover (checkmark, highlighted selection and
- * arrow/Home/End/Escape keyboard navigation) instead of the native OS menu.
+ * Custom accessible multi-select menu used by toolbar filters. Renders a
+ * compact trigger with a styled listbox popover (checkbox marks, selected
+ * highlights and Arrow/Home/End/Escape keyboard navigation) instead of the
+ * native OS menu. Selecting an option keeps the menu open for quick
+ * multi-select; Escape, click-outside or the trigger closes it.
  */
 export function MenuSelect({
   label,
   filterId,
-  value,
+  values,
   options,
   onChange,
-  active = false,
+  allLabel,
+  summaryLabel,
   className,
 }: MenuSelectProps) {
   const [open, setOpen] = useState(false);
@@ -45,10 +52,18 @@ export function MenuSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = `${id}-menu`;
-  const selected = options.find((option) => option.value === value) ?? options[0];
-  const selectedIndex = Math.max(
+  const selected = new Set(values);
+  const selectedOptions = options.filter((option) => selected.has(option.value));
+  const displayLabel =
+    selectedOptions.length === 0
+      ? allLabel
+      : selectedOptions.length === 1
+        ? selectedOptions[0]!.label
+        : (summaryLabel?.(selectedOptions.length) ?? `${selectedOptions.length} selected`);
+  const active = selectedOptions.length > 0;
+  const firstSelectedIndex = Math.max(
     0,
-    options.findIndex((option) => option.value === selected?.value),
+    options.findIndex((option) => selected.has(option.value)),
   );
 
   useEffect(() => {
@@ -65,18 +80,20 @@ export function MenuSelect({
 
   useLayoutEffect(() => {
     if (!open) return;
-    const target = optionRefs.current[selectedIndex] ?? optionRefs.current[0];
+    const target = optionRefs.current[firstSelectedIndex] ?? optionRefs.current[0];
     target?.focus();
-  }, [open, selectedIndex]);
+  }, [open, firstSelectedIndex]);
 
   const close = (restoreFocus = true) => {
     setOpen(false);
     if (restoreFocus) triggerRef.current?.focus();
   };
 
-  const choose = (next: string) => {
-    onChange(next);
-    close();
+  const toggle = (nextValue: string) => {
+    const next = new Set(values);
+    if (next.has(nextValue)) next.delete(nextValue);
+    else next.add(nextValue);
+    onChange([...next]);
   };
 
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -95,7 +112,7 @@ export function MenuSelect({
     const focusedIndex = optionRefs.current.findIndex(
       (element) => element === document.activeElement,
     );
-    const baseIndex = focusedIndex >= 0 ? focusedIndex : selectedIndex;
+    const baseIndex = focusedIndex >= 0 ? focusedIndex : firstSelectedIndex;
     let next: number | undefined;
     if (event.key === 'ArrowDown') {
       next = (baseIndex + 1) % count;
@@ -119,7 +136,7 @@ export function MenuSelect({
       if (!open) {
         setOpen(true);
       } else {
-        const target = optionRefs.current[selectedIndex] ?? optionRefs.current[0];
+        const target = optionRefs.current[firstSelectedIndex] ?? optionRefs.current[0];
         target?.focus();
       }
     } else if (event.key === 'Escape' && open) {
@@ -142,12 +159,12 @@ export function MenuSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={menuId}
-        aria-label={`${label}: ${selected?.label ?? ''}`}
+        aria-label={`${label}: ${displayLabel}`}
         data-active={active ? 'true' : undefined}
         onClick={() => setOpen((previous) => !previous)}
         onKeyDown={onTriggerKeyDown}
       >
-        <span className="menu-select__value">{selected?.label ?? ''}</span>
+        <span className="menu-select__value">{displayLabel}</span>
         <ChevronDownIcon
           size={13}
           className={open ? 'menu-select__chevron is-open' : 'menu-select__chevron'}
@@ -160,10 +177,14 @@ export function MenuSelect({
           className="menu-select__menu"
           role="listbox"
           aria-label={label}
+          aria-multiselectable="true"
           onKeyDown={onMenuKeyDown}
         >
+          {options.length === 0 ? (
+            <span className="menu-select__empty">No options</span>
+          ) : null}
           {options.map((option, index) => {
-            const isSelected = option.value === selected?.value;
+            const isSelected = selected.has(option.value);
             return (
               <button
                 key={option.value}
@@ -176,10 +197,10 @@ export function MenuSelect({
                 className={`menu-select__option${isSelected ? ' is-selected' : ''}`}
                 data-value={option.value}
                 tabIndex={-1}
-                onClick={() => choose(option.value)}
+                onClick={() => toggle(option.value)}
               >
                 <span className="menu-select__check" aria-hidden>
-                  {isSelected ? <CheckIcon size={12} strokeWidth={2.5} /> : null}
+                  {isSelected ? <CheckIcon size={11} strokeWidth={2.8} /> : null}
                 </span>
                 <span>{option.label}</span>
               </button>
