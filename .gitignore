@@ -2,6 +2,7 @@ node_modules/
 dist/
 tmp/
 shots/
+test_data/
 *.local
 .DS_Store
 core.*
