@@ -1559,6 +1559,14 @@ check(
   planClassificationTitle ?? '',
 );
 
+check(
+  'toolbar filters live in one compact group',
+  (await page.locator('.toolbar__filter-group select[aria-label="Filter by tag"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group select[aria-label="Filter by type"]').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Tags', exact: true }).count()) === 1 &&
+    (await page.locator('.toolbar__filter-group .filters-trigger').count()) === 1 &&
+    (await page.locator('.toolbar__filter-group .filter__label').count()) === 0,
+);
 await openFilters();
 check(
   'Filters popover exposes deck, section and hide-boilerplate controls',

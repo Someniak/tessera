@@ -776,6 +776,86 @@ select {
   border-left: 1px solid var(--border);
 }
 
+.toolbar__filter-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0;
+  max-width: 100%;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: var(--shadow-xs);
+}
+
+.toolbar__filter-group .filter {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.toolbar__filter-group .filter__label {
+  display: none;
+}
+
+.toolbar__filter-group .select {
+  padding: 4px 24px 4px 9px;
+  background-color: transparent;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.toolbar__filter-group .select:hover {
+  background-color: var(--surface-soft);
+}
+
+.toolbar__filter-group .select:focus-visible {
+  outline: none;
+  background-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.toolbar__filter-group .select[data-active='true'] {
+  color: var(--accent-strong);
+  background-color: var(--accent-soft);
+  border-color: transparent;
+}
+
+.toolbar__filter-group .filter--type,
+.toolbar__filter-group .filters-control {
+  margin-left: 2px;
+  padding-left: 2px;
+  border-left: 1px solid var(--border);
+}
+
+.toolbar__filter-group .toolbar__tags-btn--icon {
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+}
+
+.toolbar__filter-group .filters-trigger {
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.toolbar__filter-group .filters-trigger:hover {
+  background: var(--surface-soft);
+  border-color: transparent;
+}
+
+.toolbar__filter-group .filters-trigger[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+
+.toolbar__filter-group .filters-trigger__chevron {
+  margin-left: 1px;
+}
+
 .toolbar__selection-count {
   font-size: 11.5px;
   font-weight: 600;
