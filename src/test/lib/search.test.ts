@@ -272,6 +272,40 @@ describe('filter composition', () => {
     expect(ids(all)).toEqual(['s1', 's4', 's2']);
     expect(ids(filterSearchResults(all, { tagId: 'metrics' }))).toEqual(['s1', 's2']);
   });
+
+  it('supports multi-select facets with OR within a facet and AND across facets', () => {
+    const all = searchSlides(REPO, 'customer');
+    expect(ids(filterSearchResults(all, { tagIds: ['metrics', 'planning'] }))).toEqual([
+      's1',
+      's4',
+      's2',
+    ]);
+    expect(ids(filterSearchResults(all, { tagIds: ['risk', 'finance'] }))).toEqual([]);
+    expect(
+      ids(
+        filterSearchResults(all, {
+          tagIds: ['metrics', 'planning'],
+          contentTypes: ['chart', 'text'],
+        }),
+      ),
+    ).toEqual(['s1', 's4', 's2']);
+    expect(
+      ids(
+        filterSearchResults(all, {
+          tagIds: ['metrics'],
+          contentTypes: ['chart'],
+        }),
+      ),
+    ).toEqual(['s1', 's2']);
+    expect(
+      ids(
+        filterSearchResults(all, {
+          tagIds: ['metrics'],
+          contentTypes: ['table'],
+        }),
+      ),
+    ).toEqual([]);
+  });
 });
 
 

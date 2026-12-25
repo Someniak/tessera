@@ -501,16 +501,24 @@ export function createLazySearchIndex(
 export interface SearchResultFilter {
   /** Only keep slides carrying this tag id. */
   tagId?: string | undefined;
+  /** Multi-select tag facet (OR within the facet). */
+  tagIds?: readonly string[] | undefined;
   /** Only keep slides with this legacy visual type. */
   visual?: SlideVisual | undefined;
   /** Only keep slides whose resolved content type matches (honours overrides). */
   contentType?: SlideContentType | undefined;
+  /** Multi-select content-type facet (OR within the facet). */
+  contentTypes?: readonly SlideContentType[] | undefined;
   /** Only keep slides whose resolved role matches (honours overrides). */
   role?: SlideRole | undefined;
   /** Only keep slides whose current version came from this source deck name. */
   deckName?: string | undefined;
+  /** Multi-select deck facet (OR within the facet). */
+  deckNames?: readonly string[] | undefined;
   /** Only keep slides whose current version came from this section. */
   section?: string | undefined;
+  /** Multi-select section facet (OR within the facet). */
+  sections?: readonly string[] | undefined;
   /** Hide resolved boilerplate roles (title/agenda/divider/closing/legal). */
   hideBoilerplate?: boolean | undefined;
 }
@@ -525,12 +533,30 @@ export function filterSearchResults(
     if (!contextCache.has(slide.id)) contextCache.set(slide.id, sourceContextOf(slide));
     return contextCache.get(slide.id);
   };
+  const tagIds = [
+    ...(filter.tagId !== undefined ? [filter.tagId] : []),
+    ...(filter.tagIds ?? []),
+  ];
+  const contentTypes = [
+    ...(filter.contentType !== undefined ? [filter.contentType] : []),
+    ...(filter.contentTypes ?? []),
+  ];
+  const deckNames = [
+    ...(filter.deckName !== undefined ? [filter.deckName] : []),
+    ...(filter.deckNames ?? []),
+  ];
+  const sections = [
+    ...(filter.section !== undefined ? [filter.section] : []),
+    ...(filter.sections ?? []),
+  ];
   return results.filter(({ slide }) => {
-    if (filter.tagId !== undefined && !slide.tagIds.includes(filter.tagId)) return false;
+    if (tagIds.length > 0 && !tagIds.some((tagId) => slide.tagIds.includes(tagId))) {
+      return false;
+    }
     if (filter.visual !== undefined && slide.visual !== filter.visual) return false;
     if (
-      filter.contentType !== undefined &&
-      resolvedContentType(slide) !== filter.contentType
+      contentTypes.length > 0 &&
+      !contentTypes.includes(resolvedContentType(slide))
     ) {
       return false;
     }
@@ -538,10 +564,16 @@ export function filterSearchResults(
     if (filter.hideBoilerplate === true && isBoilerplateRole(resolvedRole(slide))) {
       return false;
     }
-    if (filter.deckName !== undefined && contextFor(slide)?.deckName !== filter.deckName) {
+    if (
+      deckNames.length > 0 &&
+      !deckNames.includes(contextFor(slide)?.deckName ?? '')
+    ) {
       return false;
     }
-    if (filter.section !== undefined && contextFor(slide)?.section !== filter.section) {
+    if (
+      sections.length > 0 &&
+      !sections.includes(contextFor(slide)?.section ?? '')
+    ) {
       return false;
     }
     return true;

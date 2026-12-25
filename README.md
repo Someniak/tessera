@@ -53,9 +53,10 @@ History shows the trash count). Below it, a sticky library bar groups
 controls into a left **selection actions** group (`N selected`, Tag selected,
 Classify, Trash, Clear) that only appears when a selection exists, and a
 right-aligned **filters & view** side — **scope** (All slides / Selected), a
-single compact **filter group** (custom Tag menu, icon-only **Tags** manager
-button, custom Type menu, and a **Filters** popover with custom Deck/Section
-menus and Hide boilerplate) and **view** (Grouped/Ungrouped and grid/list). Only one
+single compact **filter group** (multi-select custom Tag, Type, Deck and
+Section menus, icon-only **Tags** manager button and a Hide boilerplate toggle),
+a **Clear filters** button when filters are active, and **view**
+(Grouped/Ungrouped and grid/list). Only one
 right-hand tools panel is mounted at a time and it starts closed, so the grid
 stays at the top of the page. On wide screens it is a fixed side sheet anchored
 directly beneath the dark header that slides over the right edge (including the
@@ -138,10 +139,11 @@ offline guarantee is unchanged.
 ## Features
 
 **Browse & select** — the pool grouped by tag (or flattened with
-Grouped/Ungrouped), tag select all/clear, All/Selected scope, tag and type
-filters, the header **Topics** explorer with intersecting topic filter chips,
-a **Filters** popover for Deck/Section/Hide boilerplate with an active
-count badge and Reset, search, and grid or list layout. Cards keep the
+Grouped/Ungrouped), tag select all/clear, All/Selected scope, multi-select
+custom Tag/Type/Deck/Section filter menus, a Hide boilerplate toggle and a
+visible **Clear filters** action when any filter is active, the header
+**Topics** explorer with intersecting topic filter chips, search, and grid or
+list layout. Cards keep the
 thumbnail, title, version/time, a single muted source-context + classification
 meta line, and removable tag chips; hovering a thumbnail shows a larger floating
 preview beside the card, and clicking the picture opens a lightbox dialog with
@@ -236,7 +238,7 @@ pressed state and screen-reader labels. Clicking a chip filters the visible
 library to slides whose current version matches that topic; multiple active
 chips intersect (AND). Active chips appear in a bar above the grid, with
 individual remove/clear-all controls, and compose with search, tag, type,
-scope, deck, section and hide-boilerplate filters (Filters **Reset** clears
+scope, deck, section and hide-boilerplate filters (**Clear filters** clears
 topics too). The panel also offers **Select all visible** (and clear visible
 selection) for the current filtered result. Topic extraction caches
 per-version tokenized fields (line keys, segments) across repeated passes.
@@ -761,8 +763,8 @@ Do not tag by hand.
 
 The browser test and `scripts/shots.mjs` screenshot set covers the calm default
 workspace (`01-workspace`), selected-only scope (`03-selected-filter`),
-grid/list and ungrouped views (`04-list-layout`, `05-ungrouped`), the Filters
-popover and active-filter badge (`11a-filters-popover`, `11-boilerplate-and-context`),
+grid/list and ungrouped views (`04-list-layout`, `05-ungrouped`), the custom
+filter menu and active-filter state (`11a-filters-menu`, `11-boilerplate-and-context`),
 Assistant with embedded duplicate review (`15-duplicates`,
 `16-selection-assistant`), the tag manager with aggregated suggested tags
 (`13-tag-manager-suggestions`), the unified selection-order panel
