@@ -1145,62 +1145,6 @@ export function SlidePicker({
                 </button>
               </div>
 
-              {selected.size > 0 ? (
-                <button type="button" className="text-btn" onClick={onClearSelection}>
-                  Clear
-                </button>
-              ) : null}
-
-              {selectedSlides.length > 0 ? (
-                <>
-                  <TagPicker
-                    tags={repository.tags}
-                    targets={selectedSlides}
-                    triggerLabel="Tag selected"
-                    triggerAriaLabel={`Tag ${selectedSlides.length} selected slide${
-                      selectedSlides.length === 1 ? '' : 's'
-                    }`}
-                    triggerClassName="toolbar__bulk-tag"
-                    onAddTag={(tagId) => onAddTag(selectedSlides.map((slide) => slide.id), tagId)}
-                    onRemoveTag={(tagId) =>
-                      onRemoveTag(selectedSlides.map((slide) => slide.id), tagId)
-                    }
-                    onCreateTag={(title) =>
-                      onCreateAndAddTag(selectedSlides.map((slide) => slide.id), title)
-                    }
-                    onAcceptSuggestion={(slideIds, tagId, label) =>
-                      onAcceptSuggestions(slideIds, tagId, label)
-                    }
-                    onDismissSuggestion={(slideIds, tagId) =>
-                      onDismissSuggestions(slideIds, tagId)
-                    }
-                    onReviewSuggestions={onManageTags}
-                  />
-                  <BulkClassificationPicker
-                    selectedCount={selectedSlides.length}
-                    onApply={(update) =>
-                      onBulkClassify(
-                        selectedSlides.map((slide) => slide.id),
-                        update,
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="toolbar__bulk-trash"
-                    aria-label={`Move ${selectedSlides.length} selected slide${
-                      selectedSlides.length === 1 ? '' : 's'
-                    } to Trash`}
-                    title="Move selected slides to Trash"
-                    onClick={() =>
-                      onBulkDelete(selectedSlides.map((slide) => slide.id))
-                    }
-                  >
-                    <TrashIcon size={13} />
-                    <span>Trash</span>
-                  </button>
-                </>
-              ) : null}
             </div>
 
             <span className="toolbar__divider" aria-hidden />
@@ -1313,6 +1257,66 @@ export function SlidePicker({
               </div>
             </div>
 
+            {selectedSlides.length > 0 ? (
+              <div className="toolbar__actions" role="group" aria-label="Selection actions">
+                <span className="toolbar__selection-count">
+                  {selectedSlides.length} selected
+                </span>
+                <TagPicker
+                  tags={repository.tags}
+                  targets={selectedSlides}
+                  triggerLabel="Tag selected"
+                  triggerAriaLabel={`Tag ${selectedSlides.length} selected slide${
+                    selectedSlides.length === 1 ? '' : 's'
+                  }`}
+                  triggerClassName="toolbar__bulk-tag"
+                  onAddTag={(tagId) => onAddTag(selectedSlides.map((slide) => slide.id), tagId)}
+                  onRemoveTag={(tagId) =>
+                    onRemoveTag(selectedSlides.map((slide) => slide.id), tagId)
+                  }
+                  onCreateTag={(title) =>
+                    onCreateAndAddTag(selectedSlides.map((slide) => slide.id), title)
+                  }
+                  onAcceptSuggestion={(slideIds, tagId, label) =>
+                    onAcceptSuggestions(slideIds, tagId, label)
+                  }
+                  onDismissSuggestion={(slideIds, tagId) =>
+                    onDismissSuggestions(slideIds, tagId)
+                  }
+                  onReviewSuggestions={onManageTags}
+                />
+                <BulkClassificationPicker
+                  selectedCount={selectedSlides.length}
+                  onApply={(update) =>
+                    onBulkClassify(
+                      selectedSlides.map((slide) => slide.id),
+                      update,
+                    )
+                  }
+                />
+                <button
+                  type="button"
+                  className="toolbar__bulk-trash"
+                  aria-label={`Move ${selectedSlides.length} selected slide${
+                    selectedSlides.length === 1 ? '' : 's'
+                  } to Trash`}
+                  title="Move selected slides to Trash"
+                  onClick={() =>
+                    onBulkDelete(selectedSlides.map((slide) => slide.id))
+                  }
+                >
+                  <TrashIcon size={13} />
+                  <span>Trash</span>
+                </button>
+                <button
+                  type="button"
+                  className="text-btn toolbar__clear-selection"
+                  onClick={onClearSelection}
+                >
+                  Clear
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
