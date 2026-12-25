@@ -1287,6 +1287,17 @@ await fresh();
 await cardWithTitle('Project Plan').locator('.card__meta').click();
 await cardWithTitle('Current state').locator('.card__meta').click();
 check('two slides selected for bulk tagging', (await pressed()) === 2);
+const toolbarFiltersBox = await page.locator('.toolbar__filters').boundingBox();
+const toolbarActionsBox = await page.locator('.toolbar__actions').boundingBox();
+check(
+  'toolbar separates filters from selection actions with filters first',
+  toolbarFiltersBox !== null &&
+    toolbarActionsBox !== null &&
+    toolbarFiltersBox.x < toolbarActionsBox.x &&
+    /2 selected/.test(await page.locator('.toolbar__selection-count').innerText()) &&
+    /Clear/.test(await page.locator('.toolbar__actions').innerText()),
+  `${JSON.stringify(toolbarFiltersBox)} :: ${JSON.stringify(toolbarActionsBox)}`,
+);
 await page.getByRole('button', { name: 'Tag 2 selected slides' }).click();
 const bulkPopover = page.locator('.toolbar .tag-picker__popover');
 check(

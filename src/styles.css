@@ -760,10 +760,32 @@ select {
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px 7px;
   min-width: 0;
   margin-left: auto;
+}
+
+.toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.toolbar__selection-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.toolbar__clear-selection {
+  margin-left: 2px;
+  white-space: nowrap;
 }
 
 .toolbar__cluster {
@@ -7144,6 +7166,15 @@ select {
   .library-bar {
     position: static;
     background: transparent;
+  }
+
+  .toolbar__actions {
+    width: 100%;
+    margin-left: 0;
+    padding-top: 6px;
+    padding-left: 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
   }
 
   .library-body--tools {

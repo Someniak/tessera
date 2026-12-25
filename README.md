@@ -50,10 +50,12 @@ The dark header stays for library switching, search, file actions, and the
 **Workspace**, **History**, **Import**, **Topics**, **Assistant**, **Settings**
 and **Export** buttons (Assistant and Export carry count/warning badges;
 History shows the trash count). Below it, a sticky library bar groups
-controls into three calm clusters: **scope** (All slides / Selected + Clear +
-bulk tag when a selection exists), **filters** (Tag, Type and a **Tags** manager
-button, plus a **Filters** popover with a **Source** group for Deck/Section and
-Hide boilerplate), and **view** (Grouped/Ungrouped and grid/list). Only one
+controls into a left **filters & view** side — **scope** (All slides /
+Selected), **filters** (Tag, Type, a **Tags** manager button, and a **Filters**
+popover with a **Source** group for Deck/Section and Hide boilerplate) and
+**view** (Grouped/Ungrouped and grid/list) — with a right-aligned **selection
+actions** group (`N selected`, Tag selected, Classify, Trash, Clear) that only
+appears when a selection exists. Only one
 right-hand tools panel is mounted at a time and it starts closed, so the grid
 stays at the top of the page. On wide screens it is a fixed side sheet anchored
 directly beneath the dark header that slides over the right edge (including the
