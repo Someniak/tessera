@@ -54,8 +54,8 @@ controls into a left **selection actions** group (`N selected`, Tag selected,
 Classify, Trash, Clear) that only appears when a selection exists, and a
 right-aligned **filters & view** side — **scope** (All slides / Selected), a
 single compact **filter group** (multi-select custom Tag, Type, Deck and
-Section menus, icon-only **Tags** manager button and a Hide boilerplate toggle),
-a **Clear filters** button when filters are active, and **view**
+Section menus, icon-only **Tags** manager button, a Hide boilerplate toggle and
+a fixed-slot **Clear filters** button enabled only when filters are active), and **view**
 (Grouped/Ungrouped and grid/list). Only one
 right-hand tools panel is mounted at a time and it starts closed, so the grid
 stays at the top of the page. On wide screens it is a fixed side sheet anchored
