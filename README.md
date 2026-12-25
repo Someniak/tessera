@@ -177,9 +177,9 @@ style query.
 shows the all-versions strip, a **Decks** history row with per-deck version
 counts (active deck highlighted, clickable to jump), and a **Compare versions** mode.
 Each version can be starred/pinned and given a short annotation note in the
-lightbox; pinned versions carry a star in the strip and a clickable unpin
-action on cards, notes show in tooltips and card details, and both sync through
-the shared annotate op.
+lightbox; pinned versions carry a star in the strip and cards have a permanent
+star button to pin/unpin the current version, notes show in tooltips and card
+details, and both sync through the shared annotate op.
 with before/after panes, base/compare selectors and a toggleable change
 highlight. When both versions carry captured preview geometry, matched shapes
 are diffed into normalized highlight boxes (added, changed, moved, removed);

@@ -4503,15 +4503,15 @@ select {
   fill: currentColor;
 }
 
-.card .card__actions .card__unpin-trigger {
+.card .card__actions .card__pin-trigger.is-pinned {
   color: var(--accent-strong);
 }
 
-.card .card__actions .card__unpin-trigger svg {
+.card .card__actions .card__pin-trigger.is-pinned svg {
   fill: currentColor;
 }
 
-.card .card__actions .card__unpin-trigger:hover {
+.card .card__actions .card__pin-trigger:hover {
   color: var(--accent-strong);
   background: var(--accent-soft);
 }
