@@ -27,7 +27,7 @@ import { SlideThumb } from './SlideThumb.tsx';
 import { SlideHoverPreview } from './SlidePreviewOverlay.tsx';
 import { TagPicker } from './TagPicker.tsx';
 import { SlideDetailsEditor } from './SlideDetailsEditor.tsx';
-import { CheckIcon, CloseIcon, StarIcon, TrashIcon, VersionsIcon } from './icons.tsx';
+import { CheckIcon, CloseIcon, CompareIcon, StarIcon, TrashIcon } from './icons.tsx';
 
 export interface CardMatch {
   titleRanges: readonly TextRange[];
@@ -363,20 +363,29 @@ function SlideCardView({
           >
             <StarIcon size={14} />
           </button>
-          {provenance.versions > 1 ? (
-            <button
-              type="button"
-              className="card__tag-add card__compare-trigger"
-              aria-label={`Compare versions of ${version.title}`}
-              data-tooltip="Compare versions"
-              onClick={(event) => {
-                event.stopPropagation();
-                onCompareVersions(slide.id);
-              }}
-            >
-              <VersionsIcon size={14} />
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className={`card__tag-add card__compare-trigger${
+              provenance.versions > 1 ? '' : ' card__compare-trigger--single'
+            }`}
+            aria-label={
+              provenance.versions > 1
+                ? `Compare versions of ${version.title}`
+                : `Preview ${version.title}`
+            }
+            data-tooltip={
+              provenance.versions > 1
+                ? 'Compare versions'
+                : 'Preview slide (only one version)'
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              if (provenance.versions > 1) onCompareVersions(slide.id);
+              else onPreview(slide.id);
+            }}
+          >
+            <CompareIcon size={14} />
+          </button>
           <button
             type="button"
             className="card__tag-add card__delete-trigger"

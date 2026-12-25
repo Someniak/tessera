@@ -190,8 +190,10 @@ existing version current without deleting or renumbering any newer versions),
 marking the source version gray as **moved off** with an option to return it
 unless the split slide has since gained versions or been matched/merged away)
 and **compare** as symbol buttons separated from the view controls in the
-toolbar. Multi-version cards also carry a compare-versions action in
-the card action group. Comparisons are read-only, deterministic and offline.
+toolbar. Cards carry the same amber compare button permanently: multi-version
+cards open compare mode directly (so any two versions can be selected), while
+single-version cards open the slide preview. Comparisons are read-only,
+deterministic and offline.
 
 Rendered thumbnails are also cached as optimized WebP/JPEG raster blobs in a
 separate per-device IndexedDB database `tessera-thumbnails` (`thumbnails`

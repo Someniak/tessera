@@ -4230,6 +4230,18 @@ select {
   background: var(--accent-soft);
 }
 
+.card .card__actions .card__compare-trigger {
+  color: #7c4a00;
+  background: #fdf1d6;
+  border: 1px solid #ecd08c;
+}
+
+.card .card__actions .card__compare-trigger:hover {
+  color: #7c4a00;
+  background: #fbe6b5;
+  border-color: #e0c06d;
+}
+
 .card__tag {
   display: inline-flex;
   align-items: center;
