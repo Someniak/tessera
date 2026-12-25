@@ -3,7 +3,7 @@ import type { SlideSearchResult } from './search.ts';
 import { slideMatchesTopics, type Topic } from './topics.ts';
 
 /**
- * Pure topic-filter helpers shared by the Topics panel and library view.
+ * Pure topic-filter helpers shared by the Tags & Topics panel and library view.
  *
  * Active topic ids are kept as a list; matching semantics are AND across all
  * active topics, order-preserving for the filtered slides/results, and

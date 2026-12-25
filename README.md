@@ -48,16 +48,17 @@ duplicating the slide.
 ### Workspace layout
 
 The dark header stays for library switching, search, file actions, and the
-**Workspace**, **History**, **Import**, **Topics**, **Assistant**, **Settings**
+**Workspace**, **History**, **Import**, **Tags & Topics**, **Assistant**, **Settings**
 and **Export** buttons (Assistant and Export carry count/warning badges;
 History shows the trash count). Below it, a sticky library bar groups
 controls into a left **selection actions** group (`N selected`, Tag selected,
 Classify, Trash, Clear) that only appears when a selection exists, and a
 right-aligned **filters & view** side — **scope** (All slides / Selected), a
 single compact **filter group** (multi-select custom Tag and Type menus,
-icon-only **Tags** manager button, a Hide boilerplate toggle and a fixed-slot
-**Clear filters** button enabled only when filters are active), and **view**
-(Grouped/Ungrouped and grid/list). Only one
+a Hide boilerplate toggle and a fixed-slot **Clear filters** button enabled
+only when filters are active), and **view** (Grouped/Ungrouped and grid/list).
+Only filters live in the filter bar; tag management and topic exploration share
+the header **Tags & Topics** tool. Only one
 right-hand tools panel is mounted at a time and it starts closed, so the grid
 stays at the top of the page. On wide screens it is a fixed side sheet anchored
 directly beneath the dark header that slides over the right edge (including the
@@ -67,8 +68,8 @@ screens the panel becomes a modal overlay sheet with its own tab strip.
 Card action icons (Tag, Details, Compare versions when multi-version, Move to
 trash) stay compact in a subtle action group and are always visible on
 touch/narrow layouts. There is no separate shortlist:
-the checkbox selection is the ordered export composition. Export, Workspace
-and tag-manager drawers also slide over the right edge directly beneath the
+the checkbox selection is the ordered export composition. Export and Workspace
+drawers also slide over the right edge directly beneath the
 fixed dark header (covering the library bar on that side), so the header buttons
 never move or reflow; they close the tools panel so two right-hand surfaces
 never fight for the same edge.
@@ -143,8 +144,8 @@ offline guarantee is unchanged.
 Grouped/Ungrouped), tag select all/clear, All/Selected scope, multi-select
 custom Tag and Type filter menus, a Hide boilerplate toggle and a fixed-slot
 **Clear filters** button enabled when any filter is active, the header
-**Topics** explorer with intersecting topic filter chips, search, and grid or
-list layout. Cards keep the
+**Tags & Topics** tool with **Topics**, **Tags** and **Suggestions** tabs and
+intersecting topic filter chips, search, and grid or list layout. Cards keep the
 thumbnail, title, version/time, a single muted source-context + classification
 meta line (without the source deck filename), and removable tag chips;
 hovering a thumbnail shows a larger floating
@@ -225,10 +226,10 @@ unreferenced versions/decks. Size policy is a bounded LRU of 300 entries or
 48 MB (48 hot records and 96 warm object URLs in memory), with all storage
 errors/quota failures falling back to memory-only operation.
 
-**Topics explorer** — the header **Topics** tool opens a ranked, clickable
-index of salient phrases computed offline from the library's current slide
-titles and body text, so topics appear immediately after import without any
-tags. The extractor builds unigram/bigram/trigram candidates with TF-IDF-style
+**Topics explorer** — the **Topics** tab of the header **Tags & Topics** tool
+opens a ranked, clickable index of salient phrases computed offline from the
+library's current slide titles and body text, so topics appear immediately
+after import without any tags. The extractor builds unigram/bigram/trigram candidates with TF-IDF-style
 scoring (title-weighted, with a small phrase-length boost), groups surface
 variants by normalized stemmed keys, and suppresses boilerplate-role slides,
 repeated template/footer lines (≥60% of slides), stopwords/pure numbers,
@@ -463,14 +464,16 @@ that carries a badge when suggestions exist, with no always-visible suggestion
 chips on the card itself. Pending suggestions are reviewed in **Assistant**
 under **Review suggestions** (per slide, with visible signal reasons and
 one-click Accept/Create and Dismiss actions) and remain available in the tag
-popover and Tags drawer. The shared tag popover on cards,
-bulk selection and group headers combines applied tags (with partial states and
-search), quick create-and-add, and up to four suggested tags with
-Accept/Create or Dismiss actions; more suggestions link to the Tags drawer. The
-**Tags** button beside the Tag filter opens one manager with two tabs: **Tags**
-for create, rename, aliases and delete (purging slides, suggestions and
-dismissals), and **Suggestions** for the aggregated review inbox with slide
-counts, signal/score tooltips, Accept/Create and Dismiss. A **Suggest tags for
+popover and the **Suggestions** tab of **Tags & Topics**. The shared tag
+popover on cards, bulk selection and group headers combines applied tags (with
+partial states and search), quick create-and-add, and up to four suggested tags
+with Accept/Create or Dismiss actions; more suggestions link to the
+**Suggestions** tab. The header **Tags & Topics** tool merges taxonomy work
+into three tabs: **Topics** for the phrase explorer, **Tags** for create,
+rename, aliases and delete (purging slides, suggestions and dismissals), and
+**Suggestions** for the aggregated review inbox with slide
+counts, signal/score tooltips, Accept/Create and Dismiss. There is no tag
+settings button in the filter bar — only filters live there. A **Suggest tags for
 slides needing review** action runs vocabulary/similarity plus the topic pass
 on slides with no applied tags, records a changelog action and offers Undo; it only
 applies existing matching tags and stores everything else as suggestions. Bulk
@@ -512,7 +515,7 @@ src/
   App.tsx                    shell: library collection, header, wiring
   components/                SlidePicker, SlideCard, TagPicker, TagManager,
                              ToolsDrawer, ImportMenu, SelectionOrderPanel,
-                             DuplicatesPanel, SelectionAssistant, TopicsPanel,
+                             DuplicatesPanel, SelectionAssistant, TagsTopicsPanel,
                              SlideDetailsEditor, SlideThumb, RenderedSlide,
                              HistoryPanel, SettingsPanel, SidePanelHeader,
                              ExportPanel, WorkspacePanel, StorageBanner, SaveStatus,
@@ -771,8 +774,8 @@ workspace (`01-workspace`), selected-only scope (`03-selected-filter`),
 grid/list and ungrouped views (`04-list-layout`, `05-ungrouped`), the custom
 filter menu and active-filter state (`11a-filters-menu`, `11-boilerplate-and-context`),
 Assistant with embedded duplicate review (`15-duplicates`,
-`16-selection-assistant`), the tag manager with aggregated suggested tags
-(`13-tag-manager-suggestions`), the unified selection-order panel
+`16-selection-assistant`), the Tags & Topics panel with aggregated suggested
+tags (`13-tag-manager-suggestions`), the unified selection-order panel
 (`17-selection-order`), and narrow layout
 (`14-narrow`).
 

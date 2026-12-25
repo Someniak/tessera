@@ -54,10 +54,14 @@ top when cutting a release — do not edit a released section.
   when no filters are active) so activating filters never shifts the bar.
 - Remove the source deck filename from card meta lines, keeping section and
   slide position with deck names reserved for provenance/version history.
+- Merge tag management into the header **Tags & Topics** tool as **Topics**,
+  **Tags** and **Suggestions** tabs, removing the tag-manager gear button from
+  the filter bar and the standalone Tags drawer. Tag-popover review links open
+  the Suggestions tab directly.
 - Reorganize the library toolbar into a left **selection actions** group
   (`N selected`, Tag, Classify, Trash, Clear) that only appears when slides are
   selected, and a right-aligned **filters & view** side (scope, compact
-  tag/type/source filter group and view controls), with a clear divider and
+  tag/type filter group and view controls), with a clear divider and
   wrapping action row on narrower screens.
 - Add a permanent card star button for the current version that pins or unpins
   it directly from the card while preserving its version note. Cards also expose

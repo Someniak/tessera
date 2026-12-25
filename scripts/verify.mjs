@@ -341,7 +341,31 @@ const filterMenuOptionTexts = async (filter) => {
   return texts.map((text) => text.trim());
 };
 const toolsButton = (tool) => toolButton(page, tool);
-const openTool = (tool) => openToolPanel(page, tool);
+const openTaxonomyTab = async (tab) => {
+  const button = page.locator(`.tags-topics__tabs [data-taxonomy-tab="${tab}"]`);
+  if ((await button.getAttribute('aria-selected')) !== 'true') {
+    await button.click();
+    await page.waitForTimeout(60);
+  }
+  await page.waitForSelector('#tags-topics-panel');
+};
+const openTool = async (tool) => {
+  await openToolPanel(page, tool);
+  if (tool === 'topics') {
+    await page.waitForSelector('#topics-panel');
+    await openTaxonomyTab('topics');
+  }
+};
+const openTagsTopics = async (tab = 'topics') => {
+  await openTool('topics');
+  await openTaxonomyTab(tab);
+};
+const closeToolsPanel = async () => {
+  if ((await page.locator('#tools-panel').count()) > 0) {
+    await page.locator('.tools-panel__close').click();
+    await page.waitForSelector('#tools-panel', { state: 'detached' });
+  }
+};
 
 const twoPath = await writeDeck('two-slides', ['New Topic', 'Second Topic']);
 const twoRevisedPath = await writeDeck('two-revised', ['New Topic', 'Second Topic'], true);
@@ -991,8 +1015,7 @@ check(
   (await page.locator('.group__title').allTextContents()).filter((title) => title === 'Risk')
     .length === 1 && (await cardWithTitle('Mitigations').getByText('Risk').count()) > 0,
 );
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 check(
   'section import adds only meaningful new tags to the vocabulary',
   (await page.locator('.tag-manager__row').count()) === 5 &&
@@ -1007,8 +1030,7 @@ check(
   (await page.locator('.tag-manager__suggestion[data-tag-id="section-1"]').count()) === 0 &&
     (await page.locator('.tag-manager__suggestion[data-tag-id="default-section"]').count()) === 0,
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 const reviewSectionGroup = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
@@ -1151,17 +1173,18 @@ check(
 await fresh();
 await openFilterMenu('tag');
 check(
-  'tag filter has one manage entry point outside the custom menu',
+  'tag filter has no settings entry and tags live under the header Tags & Topics tool',
   (await page.locator('.menu-select[data-filter="tag"] .menu-select__option[data-value="__manage__"]').count()) === 0 &&
     (await page.locator('.menu-select[data-filter="tag"] .menu-select__option', { hasText: 'Manage tags' }).count()) === 0 &&
     (await page.locator('.menu-select[data-filter="tag"] .menu-select__menu[aria-multiselectable="true"]').count()) === 1 &&
     (await page.locator('.menu-select[data-filter="tag"] .menu-select__check').count()) > 3 &&
-    (await page.getByRole('button', { name: 'Tags', exact: true }).count()) === 1,
+    (await page.getByRole('button', { name: 'Tags', exact: true }).count()) === 0 &&
+    (await page.locator('.toolbar__tags-btn').count()) === 0 &&
+    (await page.getByRole('button', { name: 'Tags & Topics', exact: true }).count()) === 1,
 );
 await page.keyboard.press('Escape');
 await page.waitForTimeout(80);
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 check(
   'tag manager opens with the seeded vocabulary',
   (await page.locator('.tag-manager__row').count()) === 4,
@@ -1237,8 +1260,7 @@ check(
     (await page.getByRole('textbox', { name: 'Rename tag Risk' }).count()) === 0,
   String(await page.locator('.tag-manager__row').count()),
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 const titlesAfterTagDelete = await page.locator('.group__title').allTextContents();
 check(
   'renamed tag updates groups and deleted tag is purged from slides',
@@ -1588,13 +1610,14 @@ check(
 );
 
 check(
-  'toolbar filters keep only multi-select tag and type menus without source filters',
+  'toolbar filters keep only filter controls without source filters or tag settings',
   (await page.locator('.toolbar__filter-group .menu-select').count()) === 2 &&
     (await page.locator('.toolbar__filter-group .menu-select[data-filter="tag"]').count()) === 1 &&
     (await page.locator('.toolbar__filter-group .menu-select[data-filter="type"]').count()) === 1 &&
     (await page.locator('.toolbar__filter-group .menu-select[data-filter="deck"], .toolbar__filter-group .menu-select[data-filter="section"]').count()) === 0 &&
     (await page.locator('.toolbar__filter-group select').count()) === 0 &&
-    (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Tags', exact: true }).count()) === 1 &&
+    (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Tags', exact: true }).count()) === 0 &&
+    (await page.locator('.toolbar__filter-group .toolbar__tags-btn').count()) === 0 &&
     (await page.locator('.toolbar__filter-group').getByRole('button', { name: 'Hide boilerplate', exact: true }).count()) === 1 &&
     (await page.locator('.filters-trigger, .filters-popover').count()) === 0 &&
     (await page.locator('.toolbar__filter-group .filter__label').count()) === 0,
@@ -1716,18 +1739,35 @@ check(
 await page.locator('input[type="search"]').fill('');
 await page.waitForTimeout(120);
 
-// ---------- topics explorer ----------
+// ---------- tags & topics explorer ----------
 await fresh();
 check(
-  'tools panel starts closed and Topics lives in the header',
+  'tools panel starts closed and Tags & Topics lives in the header',
   (await page.locator('#tools-panel').count()) === 0 &&
     (await toolsButton('topics').count()) === 1 &&
+    (await page.getByRole('button', { name: 'Tags & Topics', exact: true }).count()) === 1 &&
     (await page.locator('.toolbar .tool-btn', { hasText: /^Topics$/ }).count()) === 0 &&
     (await page.locator('#topics-panel').count()) === 0 &&
     (await page.locator('.topics-active').count()) === 0,
 );
 await openTool('topics');
 await page.waitForSelector('#topics-panel');
+check(
+  'merged panel exposes Topics, Tags and Suggestions tabs',
+  (await page.locator('.tags-topics__tabs [role="tab"]').count()) === 3 &&
+    (await page.locator('.tags-topics__tabs [data-taxonomy-tab="topics"]').getAttribute('aria-selected')) === 'true' &&
+    /^Topics/.test(
+      (await page.locator('.tags-topics__tabs [data-taxonomy-tab="topics"]').innerText()) ?? '',
+    ) &&
+    /^Tags/.test(
+      (await page.locator('.tags-topics__tabs [data-taxonomy-tab="tags"]').innerText()) ?? '',
+    ) &&
+    /^Suggestions/.test(
+      (await page.locator('.tags-topics__tabs [data-taxonomy-tab="suggestions"]').innerText()) ??
+        '',
+    ),
+  await page.locator('.tags-topics__tabs').innerText(),
+);
 const topicChips = page.locator('#topics-panel .topic-chip[data-topic-phrase]');
 const topicPhrases = await topicChips.evaluateAll((chips) =>
   chips.map((chip) => chip.getAttribute('data-topic-phrase') ?? ''),
@@ -2228,15 +2268,13 @@ check(
 );
 await toolsButton('assistant').click();
 await page.waitForSelector('#selection-assistant', { state: 'detached' });
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 check(
   'disabled section auto-tagging creates no section tags',
   (await page.locator('.tag-manager__row[data-tag-id="launch-plan"]').count()) === 0 &&
     (await page.locator('.tag-manager__row[data-tag-id="board-pack"]').count()) === 0,
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 
 await fresh();
 await openSettings();
@@ -2271,16 +2309,14 @@ check(
 );
 await toolsButton('assistant').click();
 await page.waitForSelector('#selection-assistant', { state: 'detached' });
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 check(
   'custom ignored section names do not enter the tag vocabulary',
   (await page.locator('.tag-manager__row[data-tag-id="launch-plan"]').count()) === 1 &&
     (await page.locator('.tag-manager__row[data-tag-id="board-pack"]').count()) === 0,
   String(await page.locator('.tag-manager__row').count()),
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 
 // ---------- delete, trash, restore and changelog ----------
 await fresh();
@@ -2445,8 +2481,7 @@ await page.waitForSelector('.drawer', { state: 'detached' });
 
 // ---------- manage tags: aggregated suggestions and Needs review auto-tag ----------
 await fresh({ review: true });
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 await page.getByRole('tab', { name: /Suggestions/ }).click();
 check(
   'tags manager suggestion inbox aggregates stored suggestions',
@@ -2495,8 +2530,7 @@ check(
   (await page.locator('.tag-manager__suggestion').count()) === 0 &&
     (await page.locator('.tag-manager__suggestions-empty').isVisible()),
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 const acceptedAppendixCard = cardWithTitle('Review queue');
 const acceptedAppendixChip = acceptedAppendixCard.locator('.card__tag', {
   hasText: 'Appendix',
@@ -2518,8 +2552,7 @@ check(
   (await cards()) === 12 && (await untaggedReview.locator('.card').count()) === 3,
   `${await cards()} cards, ${await untaggedReview.locator('.card').count()} review`,
 );
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 await page.getByRole('tab', { name: /Suggestions/ }).click();
 const suggestTagsButton = page.getByRole('button', {
   name: 'Suggest tags for slides needing review',
@@ -2553,8 +2586,7 @@ check(
   'Undo clears the generated suggestion',
   (await page.locator('.tag-manager__suggestion[data-tag-id="field-readiness"]').count()) === 0,
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 const restoredReview = page.locator('.group').filter({
   has: page.locator('.group__title', { hasText: /^Needs review$/ }),
 });
@@ -3028,29 +3060,38 @@ check(
 );
 await page.locator('.tools-tab[data-tool-tab="topics"]').click();
 await page.waitForSelector('#topics-panel');
+await openTaxonomyTab('topics');
 const overflowTopics = await page.evaluate(
   () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
 );
 check(
-  'narrow Topics panel filters and closes without horizontal overflow',
+  'narrow Tags & Topics panel shows topics without horizontal overflow',
   (await page.locator('#topics-panel').isVisible()) &&
     (await page.locator('#topics-panel .topic-chip').count()) >= 4 &&
     overflowTopics <= 1,
   String(overflowTopics),
+);
+await openTaxonomyTab('tags');
+const overflowTags = await page.evaluate(
+  () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+);
+check(
+  'narrow Tags tab fits without horizontal overflow',
+  (await page.locator('#topics-panel .tag-manager__row').count()) === 4 &&
+    overflowTags <= 1,
+  String(overflowTags),
 );
 await page.locator('.tools-panel__close').click();
 check('tools panel close button closes the panel', (await page.locator('#tools-panel').count()) === 0);
 
 // ---------- workspace bundle ----------
 await fresh();
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 const planningAliasInput = page.getByRole('textbox', { name: 'Aliases for Planning' });
 await planningAliasInput.fill('roadmap');
 await planningAliasInput.press('Enter');
 await page.waitForTimeout(150);
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 const sessionAria = await page
   .getByRole('button', { name: /^Workspace/ })
   .getAttribute('aria-label');
@@ -3131,14 +3172,12 @@ check(
   /^Workspace/.test(restoredFocus),
   restoredFocus,
 );
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 const importedAlias = await page
   .getByRole('textbox', { name: 'Aliases for Planning' })
   .inputValue();
 check('workspace import preserves tag aliases', importedAlias === 'roadmap', importedAlias);
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 await page.getByRole('button', { name: /Switch library/ }).click();
 await page.waitForSelector('.library-switcher__menu');
 check(
@@ -3408,8 +3447,7 @@ check(
 );
 
 // Tag vocabulary, aliases and slide tags persist through the same store.
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 check(
   'a new library starts with an empty tag vocabulary',
   (await page.locator('.tag-manager__row').count()) === 0 &&
@@ -3423,8 +3461,7 @@ const persistedAliasInput = page.getByRole('textbox', { name: 'Aliases for Board
 await persistedAliasInput.fill('deck, pack');
 await persistedAliasInput.press('Enter');
 await page.waitForTimeout(150);
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 const newTopicCard = cardWithTitle('New Topic');
 await newTopicCard.getByRole('button', { name: 'Edit tags for New Topic' }).click();
 await newTopicCard
@@ -3438,8 +3475,7 @@ check(
   'tag vocabulary and slide tags survive a reload',
   (await page.locator('.card__tag', { hasText: 'Board Pack' }).count()) === 1,
 );
-await page.getByRole('button', { name: 'Tags', exact: true }).click();
-await page.waitForSelector('#tags-title');
+await openTagsTopics('tags');
 const persistedAliasValue = await page
   .getByRole('textbox', { name: 'Aliases for Board Pack' })
   .inputValue();
@@ -3448,8 +3484,7 @@ check(
   /deck/.test(persistedAliasValue) && /pack/.test(persistedAliasValue),
   persistedAliasValue,
 );
-await page.locator('.dialog__close').click();
-await page.waitForSelector('.drawer', { state: 'detached' });
+await closeToolsPanel();
 await page.locator('.header__history').click();
 await page.waitForSelector('#history-title');
 await page.getByRole('tab', { name: /Changelog/ }).click();

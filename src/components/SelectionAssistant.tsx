@@ -171,7 +171,8 @@ export function SelectionAssistant({
           {suggestionSlides.length === 0 ? (
             <p className="assistant-section__empty">
               No pending tag suggestions. Use “Suggest tags for slides needing
-              review” in the Tags drawer to scan untagged slides.
+              review” in the Tags tab of the Tags &amp; Topics panel to scan untagged
+              slides.
             </p>
           ) : (
             <ul className="assistant-list">

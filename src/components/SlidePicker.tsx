@@ -71,7 +71,8 @@ import { splitReturnInfo, type VersionAnnotationUpdate } from '../lib/versions.t
 import { SlideLightbox } from './SlidePreviewOverlay.tsx';
 import { MenuSelect } from './MenuSelect.tsx';
 import { ToolsDrawer } from './ToolsDrawer.tsx';
-import { TopicsPanel } from './TopicsPanel.tsx';
+import { TagsTopicsPanel, type TaxonomyTab } from './TagsTopicsPanel.tsx';
+import type { TagManagerProps } from './TagManager.tsx';
 import { BulkClassificationPicker } from './BulkClassificationPicker.tsx';
 import { useIsNarrow } from './Drawer.tsx';
 import {
@@ -82,7 +83,6 @@ import {
   GridIcon,
   ImportIcon,
   ListIcon,
-  SettingsIcon,
   TrashIcon,
 } from './icons.tsx';
 
@@ -159,7 +159,7 @@ interface SlidePickerProps {
   onClearSelection: () => void;
   onClearQuery: () => void;
   onImport: () => void;
-  onManageTags: () => void;
+  tagManager: Omit<TagManagerProps, 'tab'>;
   onAddTag: (slideIds: readonly string[], tagId: string) => void;
   onRemoveTag: (slideIds: readonly string[], tagId: string) => void;
   onCreateAndAddTag: (slideIds: readonly string[], title: string) => void;
@@ -202,7 +202,7 @@ interface SlidePickerProps {
   onActiveToolChange: (tool: ToolId | null) => void;
   onAssistantBadgeChange: (count: number, warning: boolean) => void;
   classifierSettings: ClassifierSettings;
-  /** An Export/Workspace/Tags drawer is open, so close the tools panel. */
+  /** An Export/Workspace/Settings/History drawer is open, so close the tools panel. */
   drawerOpen: boolean;
 }
 
@@ -218,7 +218,7 @@ export function SlidePicker({
   onClearSelection,
   onClearQuery,
   onImport,
-  onManageTags,
+  tagManager,
   onAddTag,
   onRemoveTag,
   onCreateAndAddTag,
@@ -254,6 +254,7 @@ export function SlidePicker({
   const [typeFilters, setTypeFilters] = useState<readonly SlideContentType[]>([]);
   const [hideBoilerplate, setHideBoilerplate] = useState(false);
   const [activeTopicIds, setActiveTopicIds] = useState<readonly string[]>(() => []);
+  const [taxonomyTab, setTaxonomyTab] = useState<TaxonomyTab>('topics');
   const [grouped, setGrouped] = useState(true);
   const [previewSlideId, setPreviewSlideId] = useState<string | null>(null);
   const [previewStartCompare, setPreviewStartCompare] = useState(false);
@@ -438,6 +439,19 @@ export function SlidePicker({
   const handleClearTopics = useCallback(() => {
     setActiveTopicIds(clearActiveTopics());
   }, []);
+  const openTaxonomyTab = useCallback(
+    (tab: TaxonomyTab) => {
+      setTaxonomyTab(tab);
+      onActiveToolChange('topics');
+    },
+    [onActiveToolChange],
+  );
+  const openTagSuggestions = useCallback(() => {
+    openTaxonomyTab('suggestions');
+  }, [openTaxonomyTab]);
+  useEffect(() => {
+    if (activeTool !== 'topics') setTaxonomyTab('topics');
+  }, [activeTool]);
 
   const assistantOpen = activeTool === 'assistant';
   // More-like-this and coverage ideas are only visible while the assistant
@@ -455,7 +469,7 @@ export function SlidePicker({
     [assistantOpen, repository, selected, classifierSettings],
   );
 
-  // Export, Workspace and tag manager drawers own the right edge while open.
+  // Export, Workspace, Settings and History drawers own the right edge while open.
   useEffect(() => {
     if (drawerOpen) onActiveToolChange(null);
   }, [drawerOpen, onActiveToolChange]);
@@ -1018,7 +1032,7 @@ export function SlidePicker({
             onDismissSuggestion={(slideIds, tagId) =>
               onDismissSuggestions(slideIds, tagId)
             }
-            onReviewSuggestions={onManageTags}
+            onReviewSuggestions={openTagSuggestions}
           />
           <button
             type="button"
@@ -1138,7 +1152,7 @@ export function SlidePicker({
                   onDismissSuggestion={(slideIds, tagId) =>
                     onDismissSuggestions(slideIds, tagId)
                   }
-                  onReviewSuggestions={onManageTags}
+                  onReviewSuggestions={openTagSuggestions}
                 />
                 <BulkClassificationPicker
                   selectedCount={selectedSlides.length}
@@ -1215,15 +1229,6 @@ export function SlidePicker({
                 summaryLabel={(count) => `${count} tags`}
                 onChange={setTagFilters}
               />
-              <button
-                type="button"
-                className="toolbar__tags-btn toolbar__tags-btn--icon"
-                aria-label="Tags"
-                title="Manage tags and review suggestions"
-                onClick={onManageTags}
-              >
-                <SettingsIcon size={14} />
-              </button>
               <MenuSelect
                 label="Filter by type"
                 filterId="type"
@@ -1470,7 +1475,9 @@ export function SlidePicker({
             onClose={() => onActiveToolChange(null)}
           >
             {activeTool === 'topics' ? (
-              <TopicsPanel
+              <TagsTopicsPanel
+                tab={taxonomyTab}
+                onTabChange={setTaxonomyTab}
                 topics={topics}
                 activeTopicIds={activeTopicIds}
                 onToggleTopic={handleToggleTopic}
@@ -1479,6 +1486,7 @@ export function SlidePicker({
                 selected={selected}
                 onSelectVisible={onAddToSelection}
                 onDeselectVisible={onDeselectSlides}
+                tagManager={tagManager}
                 onClose={panelClose}
               />
             ) : null}

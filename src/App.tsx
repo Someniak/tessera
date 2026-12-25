@@ -92,7 +92,6 @@ import {
   setTagAliasesInLibrary,
 } from './lib/tags.ts';
 import { autoTagUntaggedSlides } from './lib/topicTags.ts';
-import { TagManager } from './components/TagManager.tsx';
 import {
   classifierSettingsEqual,
   normalizeClassifierSettings,
@@ -204,7 +203,6 @@ export function App() {
   const [activeTool, setActiveTool] = useState<ToolId | null>(null);
   const [assistantBadge, setAssistantBadge] = useState({ count: 0, warning: false });
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaceBusy, setWorkspaceBusy] = useState<'export' | 'import' | null>(null);
@@ -247,7 +245,6 @@ export function App() {
   const drawerOpen =
     exportOpen ||
     workspaceOpen ||
-    tagManagerOpen ||
     settingsOpen ||
     historyOpen ||
     pendingImport !== null;
@@ -1606,7 +1603,6 @@ export function App() {
 
       const review = previewImportBatch(collectionRef.current, requests);
       setWorkspaceOpen(false);
-      setTagManagerOpen(false);
       setExportOpen(false);
       setSettingsOpen(false);
       setHistoryOpen(false);
@@ -1902,18 +1898,9 @@ export function App() {
 
   const openWorkspace = useCallback(() => {
     setExportOpen(false);
-    setTagManagerOpen(false);
     setSettingsOpen(false);
     setHistoryOpen(false);
     setWorkspaceOpen(true);
-  }, []);
-
-  const openTagManager = useCallback(() => {
-    setExportOpen(false);
-    setWorkspaceOpen(false);
-    setSettingsOpen(false);
-    setHistoryOpen(false);
-    setTagManagerOpen(true);
   }, []);
 
   const openImport = useCallback(() => {
@@ -1922,7 +1909,6 @@ export function App() {
 
   const openExport = useCallback(() => {
     setWorkspaceOpen(false);
-    setTagManagerOpen(false);
     setSettingsOpen(false);
     setHistoryOpen(false);
     setExportOpen(true);
@@ -1930,7 +1916,6 @@ export function App() {
 
   const selectHeaderTool = useCallback((tool: ToolId) => {
     setWorkspaceOpen(false);
-    setTagManagerOpen(false);
     setExportOpen(false);
     setSettingsOpen(false);
     setHistoryOpen(false);
@@ -1939,7 +1924,6 @@ export function App() {
 
   const toggleSettings = useCallback(() => {
     setWorkspaceOpen(false);
-    setTagManagerOpen(false);
     setExportOpen(false);
     setHistoryOpen(false);
     setSettingsOpen((previous) => {
@@ -1951,7 +1935,6 @@ export function App() {
 
   const toggleHistory = useCallback(() => {
     setWorkspaceOpen(false);
-    setTagManagerOpen(false);
     setExportOpen(false);
     setSettingsOpen(false);
     setHistoryOpen((previous) => {
@@ -2237,15 +2220,15 @@ export function App() {
             type="button"
             className="btn btn--ghost btn--sm header__topics"
             data-tool="topics"
-            aria-label="Topics"
-            title="Explore salient topic phrases from slide text"
+            aria-label="Tags & Topics"
+            title="Manage tags and explore salient topic phrases from slide text"
             aria-pressed={activeTool === 'topics'}
             aria-expanded={activeTool === 'topics'}
             aria-controls="tools-panel"
             onClick={() => selectHeaderTool('topics')}
           >
             <HashIcon size={16} />
-            <span className="btn__label">Topics</span>
+            <span className="btn__label">Tags &amp; Topics</span>
           </button>
 
           <button
@@ -2333,7 +2316,18 @@ export function App() {
             onClearSelection={handleClearSelection}
             onClearQuery={() => setQuery('')}
             onImport={openImport}
-            onManageTags={openTagManager}
+            tagManager={{
+              tags: repository.tags,
+              slides: repository.slides,
+              suggestions: suggestedTagGroups,
+              onCreate: handleCreateTag,
+              onRename: handleRenameTag,
+              onSetAliases: handleSetTagAliases,
+              onDelete: handleDeleteTag,
+              onAcceptSuggestion: handleAcceptSuggestionGroup,
+              onDismissSuggestion: handleDismissSuggestionGroup,
+              onSuggestForUntagged: handleSuggestForUntagged,
+            }}
             onAddTag={handleAddTag}
             onRemoveTag={handleRemoveTag}
             onCreateAndAddTag={handleCreateAndAddTag}
@@ -2452,33 +2446,6 @@ export function App() {
           </div>
         </Drawer>
 
-        <Drawer
-          open={tagManagerOpen}
-          onClose={() => setTagManagerOpen(false)}
-          labelledBy="tags-title"
-        >
-          <SidePanelHeader
-            id="tags-title"
-            title="Tags"
-            subtitle="Manage this library's vocabulary and review suggested tags."
-            icon={<SettingsIcon size={18} />}
-            onClose={() => setTagManagerOpen(false)}
-          />
-          <div className="drawer__body">
-            <TagManager
-              tags={repository.tags}
-              slides={repository.slides}
-              suggestions={suggestedTagGroups}
-              onCreate={handleCreateTag}
-              onRename={handleRenameTag}
-              onSetAliases={handleSetTagAliases}
-              onDelete={handleDeleteTag}
-              onAcceptSuggestion={handleAcceptSuggestionGroup}
-              onDismissSuggestion={handleDismissSuggestionGroup}
-              onSuggestForUntagged={handleSuggestForUntagged}
-            />
-          </div>
-        </Drawer>
         <Drawer
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
