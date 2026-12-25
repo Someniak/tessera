@@ -190,7 +190,7 @@ existing version current without deleting or renumbering any newer versions),
 marking the source version gray as **moved off** with an option to return it
 unless the split slide has since gained versions or been matched/merged away)
 and **compare** as symbol buttons separated from the view controls in the
-toolbar. Cards carry the same amber compare button permanently: multi-version
+toolbar. Cards carry the same compare icon button permanently: multi-version
 cards open compare mode directly (so any two versions can be selected), while
 single-version cards open the slide preview. Comparisons are read-only,
 deterministic and offline.
