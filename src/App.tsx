@@ -30,6 +30,7 @@ import {
   CheckIcon,
   CloseIcon,
   ExportIcon,
+  GitHubIcon,
   HashIcon,
   HistoryIcon,
   ImportIcon,
@@ -2274,6 +2275,18 @@ export function App() {
             <SettingsIcon size={16} />
             <span className="btn__label">Settings</span>
           </button>
+
+          <a
+            className="btn btn--ghost btn--sm header__github"
+            href="https://github.com/Someniak/tessera"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Tessera on GitHub (opens in a new tab)"
+            title="Source, releases and docs on GitHub"
+          >
+            <GitHubIcon size={16} />
+            <span className="btn__label">GitHub</span>
+          </a>
 
           <button
             type="button"
