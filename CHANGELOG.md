@@ -73,6 +73,10 @@ top when cutting a release — do not edit a released section.
   and tables match the library thumbnails. Pending preview presentations live
   in a separate in-memory cache and are discarded when the review closes.
 
+### Chores
+
+- Ignore `test_data/` in Git.
+
 ## v0.2.0 — 2026-12-24
 
 ### Features
