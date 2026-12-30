@@ -761,6 +761,10 @@ directory. The trade-off is that the page is one ~1.6 MB file (JS is not cached
 separately between deploys) and the app must not rely on runtime `fetch()` of
 files shipped next to `index.html`.
 
+The site is published to GitHub Pages at
+<https://someniak.github.io/tessera/> by
+`.github/workflows/pages.yml` on every push to `main`.
+
 `.github/workflows/release.yml` owns tagging. On a `CHANGELOG.md` change to
 `main` it reads the newest `## vX.Y.Z` heading, extracts that section as the
 release notes, builds the bundle, and creates the tag and GitHub Release with

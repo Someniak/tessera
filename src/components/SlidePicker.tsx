@@ -1359,6 +1359,14 @@ export function SlidePicker({
               <ImportIcon size={16} />
               Import slides
             </button>
+            <a
+              className="empty__link"
+              href="https://github.com/Someniak/tessera"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Source, docs and releases on GitHub
+            </a>
           </div>
         ) : visible.length === 0 ? (
           <div className="empty empty--filtered">

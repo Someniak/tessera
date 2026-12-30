@@ -7,7 +7,8 @@ Stop rebuilding decks from scratch. Import `.pptx` files once, and every slide
 becomes a versioned, tagged, reusable piece. Search, compare versions, merge
 duplicates, then compose only the slides you need into a fresh deck.
 
-[**Download the latest release**](https://github.com/Someniak/tessera/releases/latest) ·
+[**Open Tessera**](https://someniak.github.io/tessera/) ·
+[Download the latest release](https://github.com/Someniak/tessera/releases/latest) ·
 [Run locally](#run-locally) · [Architecture docs](docs/architecture.md)
 
 ![Tessera slide library](docs/screenshots/workspace.png)

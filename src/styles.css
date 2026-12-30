@@ -243,6 +243,7 @@ select {
 
 .header__brand {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -283,6 +284,7 @@ select {
 
 .header__library {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -573,6 +575,7 @@ select {
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
+  text-decoration: none;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
@@ -634,6 +637,14 @@ select {
 
 .header .btn--ghost:hover {
   background: var(--chrome-hover);
+}
+
+.header__github {
+  padding-inline: 10px;
+}
+
+.header__github .btn__label {
+  display: none;
 }
 
 .icon-btn {
@@ -5047,6 +5058,14 @@ select {
   color: var(--text-muted);
 }
 
+.empty__link {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+
 .empty--filtered {
   gap: 8px;
   padding: 56px 28px 60px;
@@ -7170,6 +7189,67 @@ select {
   }
 }
 
+@media (max-width: 1750px) {
+  .header {
+    gap: 10px;
+  }
+
+  .header__save-text {
+    display: none;
+  }
+
+  .header__save-badge {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 1400px) {
+  .header__assistant .btn__label,
+  .header__settings .btn__label {
+    display: none;
+  }
+
+  .header__assistant,
+  .header__settings {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 1300px) {
+  .header__topics .btn__label {
+    display: none;
+  }
+
+  .header__topics {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 1150px) {
+  .header__import .btn__label {
+    display: none;
+  }
+
+  .header__import {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .header__history .btn__label,
+  .header__workspace .btn__label {
+    display: none;
+  }
+
+  .header__history,
+  .header__workspace {
+    padding-inline: 10px;
+  }
+}
+
 @media (max-width: 1100px) {
   .header__brand-tag {
     display: none;
@@ -7196,6 +7276,14 @@ select {
   }
 
   .header__topics {
+    padding-inline: 10px;
+  }
+
+  .header__github .btn__label {
+    display: none;
+  }
+
+  .header__github {
     padding-inline: 10px;
   }
 
@@ -7330,7 +7418,8 @@ select {
   .header__history,
   .header__topics,
   .header__assistant,
-  .header__settings {
+  .header__settings,
+  .header__github {
     order: 5;
   }
 
@@ -7423,6 +7512,7 @@ select {
   .header__topics,
   .header__import,
   .header__folder,
+  .header__github,
   .header__export {
     width: 42px;
     height: 42px;
@@ -7455,6 +7545,7 @@ select {
   .header__topics,
   .header__import,
   .header__folder,
+  .header__github,
   .header__export {
     padding: 9px 10px;
   }
