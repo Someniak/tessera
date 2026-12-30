@@ -8,7 +8,7 @@ The release workflow reads the newest `## vX.Y.Z` heading below, tags it, and
 publishes a GitHub Release from that section's body. Add a new section at the
 top when cutting a release — do not edit a released section.
 
-## Unreleased
+## v0.3.0 — 2026-12-30
 
 ### Features
 
@@ -39,7 +39,7 @@ top when cutting a release — do not edit a released section.
   metadata syncs via a `slide.version.annotate` CRDT op without creating or
   mutating version content.
 
-### Fixes
+### Bug Fixes
 
 - Replace the native Tag/Type dropdowns with a custom accessible multi-select
   `MenuSelect` listbox menu (checkbox marks, stays open while toggling options,
